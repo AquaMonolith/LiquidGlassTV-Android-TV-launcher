@@ -13,7 +13,7 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 
 public class GlassEdgeDrawable extends Drawable {
-    private static final int MAX_GLOW_ALPHA = 0x45;
+    private static final int MAX_GLOW_ALPHA = 0x99;
 
     private final float density;
     private final float rimWidth;
@@ -64,7 +64,7 @@ public class GlassEdgeDrawable extends Drawable {
         rim.setStrokeWidth(w);
         inner.setStrokeWidth(Math.max(1f, Math.min(w * 0.8f, 1.6f * density)));
         rim.setShader(new LinearGradient(0, b.top, b.right, b.bottom,
-                new int[]{white(0xEE), white(0x35), coolBlue(0x38)},
+                new int[]{white(0xFF), white(0xE8), white(0xC8)},
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         sheen.setShader(new LinearGradient(0, b.top, 0, b.top + h * 0.5f,
                 new int[]{white(0x2E), 0x00FFFFFF}, null, Shader.TileMode.CLAMP));

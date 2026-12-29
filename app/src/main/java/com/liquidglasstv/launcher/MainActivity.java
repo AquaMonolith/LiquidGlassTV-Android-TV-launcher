@@ -2207,11 +2207,9 @@ public class MainActivity extends Activity {
         final TextView label = (TextView) item.findViewById(R.id.dockLabel);
         AppleIcons.applyOutline(frame);
         final float density = getResources().getDisplayMetrics().density;
-        final GlassEdgeDrawable edge = new GlassEdgeDrawable(density, 1, 80, 0);
+        final GlassEdgeDrawable edge = new GlassEdgeDrawable(density, 2, 100, 0);
+        edge.setAlpha(0);
         frame.setForeground(edge);
-        ImageView iconView = (ImageView) item.findViewById(R.id.dockIcon);
-        final int accent = GlassUiHelper.extractAccentColor(
-                iconView != null ? iconView.getDrawable() : null, 0xFF64B5F6);
         FocusScale.bind(item, frame,
                 new FocusScale.ScaleSource() {
                     @Override public float focusedScale() {
@@ -2224,7 +2222,7 @@ public class MainActivity extends Activity {
                 false,
                 new FocusScale.ExtraListener() {
                     @Override public void onFocus(View v, boolean hasFocus) {
-                        edge.setAmbientGlow(accent, hasFocus ? 1f : 0f);
+                        edge.setAlpha(hasFocus ? 255 : 0);
                         if (hasFocus) scrollDockToFocused(v);
                         if (label != null) {
                             label.animate().cancel();
