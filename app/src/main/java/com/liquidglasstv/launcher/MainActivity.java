@@ -26,6 +26,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.SurfaceTexture;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
@@ -1213,6 +1214,18 @@ public class MainActivity extends Activity {
 
             View focused = getCurrentFocus();
             int id = focused == null ? 0 : focused.getId();
+            if (focused != null && focused.getParent() == favoritesContainer
+                    && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                int idx = favoritesContainer.indexOfChild(focused);
+                int next = idx + (code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                if (next >= 0 && next < favoritesContainer.getChildCount()) {
+                    View target = favoritesContainer.getChildAt(next);
+                    if (target.requestFocus()) {
+                        scrollDockToFocused(target);
+                    }
+                }
+                return true;
+            }
             View cpBtn = findViewById(R.id.settingsButton);
             boolean cpShown = cpBtn != null && cpBtn.getVisibility() == View.VISIBLE;
             boolean wifiShown = wifiButton != null && wifiButton.getVisibility() == View.VISIBLE;
@@ -2245,6 +2258,12 @@ public class MainActivity extends Activity {
             if (item.getId() == View.NO_ID) item.setId(View.generateViewId());
             favoritesContainer.addView(item);
         }
+        View allAppsTile = makeAllAppsTile(dpToPx(dock), ratio);
+        LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(dpToPx(dock), dpToPx(dock));
+        allLp.setMargins(0, 0, Math.round(dpToPx(18) * ratio), 0);
+        allAppsTile.setLayoutParams(allLp);
+        favoritesContainer.addView(allAppsTile);
+
         int childCount = favoritesContainer.getChildCount();
         for (int i = 0; i < childCount; i++) {
             View child = favoritesContainer.getChildAt(i);
@@ -2266,6 +2285,82 @@ public class MainActivity extends Activity {
                 favoritesScroll.setLayoutParams(slp);
             }
         }
+        favoritesScroll.post(new Runnable() {
+            @Override public void run() { centerDockScroll(); }
+        });
+    }
+
+    private void centerDockScroll() {
+        if (favoritesScroll == null || favoritesContainer == null) return;
+        int scrollW = favoritesScroll.getWidth();
+        int contentW = favoritesContainer.getMeasuredWidth();
+        if (scrollW <= 0 || contentW <= 0) return;
+        int side = Math.max(0, (scrollW - contentW) / 2);
+        int top = favoritesScroll.getPaddingTop();
+        if (favoritesScroll.getPaddingLeft() != side || favoritesScroll.getPaddingRight() != side
+                || favoritesScroll.getPaddingBottom() != 0) {
+            favoritesScroll.setPadding(side, top, side, 0);
+        }
+    }
+
+    private View makeAllAppsTile(final int dockPx, final float ratio) {
+        View view = LayoutInflater.from(this).inflate(R.layout.dock_item, null);
+        view.setId(View.generateViewId());
+        FrameLayout frame = view.findViewById(R.id.dockIconFrame);
+        frame.setLayoutParams(new FrameLayout.LayoutParams(dockPx, dockPx));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.RECTANGLE);
+        bg.setColor(0xB81C2430);
+        bg.setCornerRadius(AppleIcons.cornerRadius(dockPx));
+        Drawable glyph = getResources().getDrawable(R.drawable.ic_tab_apps);
+        int inset = Math.round(dockPx * 0.24f);
+        LayerDrawable icon = new LayerDrawable(new Drawable[]{
+                bg, new android.graphics.drawable.InsetDrawable(glyph, inset, inset, inset, inset)
+        });
+        ((ImageView) view.findViewById(R.id.dockIcon)).setImageDrawable(icon);
+        if (prefs.getBoolean(KEY_DOCK_LABELS, false)) {
+            TextView labelView = new TextView(this);
+            labelView.setId(R.id.dockLabel);
+            labelView.setText(R.string.all_apps);
+            labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+            labelView.setTextColor(0xF2FFFFFF);
+            labelView.setSingleLine(true);
+            labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            labelView.setIncludeFontPadding(false);
+            labelView.setShadowLayer(4f, 1f, 1f, 0x99000000);
+            labelView.setAlpha(0f);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = -Math.round(dpToPx(28) * ratio);
+            ((FrameLayout) view).addView(labelView, lp);
+        }
+        view.setDefaultFocusHighlightEnabled(false);
+        view.setNextFocusUpId(R.id.settingsButton);
+        view.setContentDescription(getString(R.string.all_apps));
+        bindDockFocus(view);
+        view.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                pauseEffectsForDialog();
+                showAppsGrid();
+            }
+        });
+        view.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                if (hasFocus) scrollDockToFocused(v);
+            }
+        });
+        return view;
+    }
+
+    private void scrollDockToFocused(View v) {
+        if (favoritesScroll == null || v == null) return;
+        int[] childLoc = new int[2];
+        int[] scrollLoc = new int[2];
+        v.getLocationInWindow(childLoc);
+        favoritesScroll.getLocationInWindow(scrollLoc);
+        int targetX = childLoc[0] - scrollLoc[0] + v.getWidth() / 2 - favoritesScroll.getWidth() / 2;
+        ((android.widget.HorizontalScrollView) favoritesScroll).smoothScrollTo(Math.max(0, targetX), 0);
     }
 
     private View makeDockView(final AppInfo app) {
@@ -2308,6 +2403,11 @@ public class MainActivity extends Activity {
         });
         view.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) { toggleFavorite((AppInfo) v.getTag()); return true; }
+        });
+        view.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                if (hasFocus) scrollDockToFocused(v);
+            }
         });
         return view;
     }
@@ -5211,9 +5311,13 @@ public class MainActivity extends Activity {
             }
         }
         AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) { resumeEffectsAfterDialog(); }
+        });
         dialog.show();
         android.view.Window w = dialog.getWindow();
         if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             WindowManager.LayoutParams wlp = w.getAttributes();
             wlp.width = dialogW;
             wlp.height = WindowManager.LayoutParams.WRAP_CONTENT;
