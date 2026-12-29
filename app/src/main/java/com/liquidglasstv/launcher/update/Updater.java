@@ -19,6 +19,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Самообновление оболочки (ревью, P0-3).
@@ -85,7 +87,10 @@ public final class Updater {
         if (release == null) return Outcome.FAILED_NETWORK;
         if (release.apkUrl == null) return Outcome.FAILED_NO_APK;
         if (release.sha256 == null || release.sha256.trim().length() != 64) return Outcome.FAILED_NO_DIGEST;
-        if (!release.version.isValid() || !release.version.isNewerThan(installedVersion())) {
+        boolean newer = release.versionCode > 0
+                ? release.versionCode > installedVersionCode()
+                : (release.version.isValid() && release.version.isNewerThan(installedVersion()));
+        if (!newer) {
             return Outcome.UP_TO_DATE;
         }
         if (cancelled) return Outcome.CANCELLED;
@@ -153,7 +158,8 @@ public final class Updater {
                     break;
                 }
             }
-            return new Release(Version.parse(tag), apkUrl, sha256);
+            int code = parseVersionCode(json.optString("body", ""));
+            return new Release(Version.parse(tag), apkUrl, sha256, code);
         } finally {
             conn.disconnect();
         }
@@ -238,15 +244,29 @@ public final class Updater {
         return outcome;
     }
 
+    /** Читает versionCode из тела релиза, чтобы сравнение не зависело от смены линии версий. */
+    public static int parseVersionCode(String releaseBody) {
+        if (releaseBody == null) return -1;
+        Matcher m = Pattern.compile("(?m)^\\s*versionCode\\s*[:=]\\s*(\\d+)\\s*$").matcher(releaseBody);
+        if (!m.find()) return -1;
+        try {
+            return Integer.parseInt(m.group(1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     private static final class Release {
         final Version version;
         final String apkUrl;
         final String sha256;
+        final int versionCode;
 
-        Release(Version version, String apkUrl, String sha256) {
+        Release(Version version, String apkUrl, String sha256, int versionCode) {
             this.version = version;
             this.apkUrl = apkUrl;
             this.sha256 = sha256;
+            this.versionCode = versionCode;
         }
     }
 }

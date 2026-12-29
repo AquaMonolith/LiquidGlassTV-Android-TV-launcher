@@ -138,6 +138,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SLEEP_STATUS = "sleep_status";
     private static final String KEY_UPDATE_AVAILABLE = "update_available";
     private static final String KEY_UPDATE_VERSION = "update_version";
+    private static final String KEY_UPDATE_CODE = "update_code";
     private static final String KEY_UPDATE_CHANGELOG = "update_changelog";
     private static final String KEY_UPDATE_APK_URL = "update_apk_url";
     private static final String KEY_UPDATE_SHA256 = "update_sha256";
@@ -3757,8 +3758,11 @@ public class MainActivity extends Activity {
 
     private void maybeAutoCheckUpdates() {
         if (prefs.getBoolean(KEY_UPDATE_AVAILABLE, false)) {
-            String v = prefs.getString(KEY_UPDATE_VERSION, "");
-            if (versionNewer(v, APP_VERSION)) return;
+            int code = prefs.getInt(KEY_UPDATE_CODE, -1);
+            boolean stillNewer = code > 0
+                    ? code > APP_VERSION_CODE
+                    : versionNewer(prefs.getString(KEY_UPDATE_VERSION, ""), APP_VERSION);
+            if (stillNewer) return;
             prefs.edit().putBoolean(KEY_UPDATE_AVAILABLE, false)
                     .putLong(KEY_UPDATE_LAST_CHECK, 0L).apply();
             applyUpdateBadge(false);
@@ -3796,7 +3800,10 @@ public class MainActivity extends Activity {
                         }
                     }
                     Version latest = Version.parse(vname);
-                    boolean newer = latest.isValid() && latest.isNewerThan(Version.parse(APP_VERSION));
+                    int remoteCode = Updater.parseVersionCode(notes);
+                    boolean newer = remoteCode > 0
+                            ? remoteCode > APP_VERSION_CODE
+                            : (latest.isValid() && latest.isNewerThan(Version.parse(APP_VERSION)));
                     available = newer && apkUrl.startsWith("https://") && sha.length() == 64;
                     if (newer && sha.length() != 64) {
                         error = getString(R.string.lgt_143);
@@ -3808,11 +3815,13 @@ public class MainActivity extends Activity {
                     e.putLong(KEY_UPDATE_LAST_CHECK, System.currentTimeMillis());
                     if (available) {
                         e.putString(KEY_UPDATE_VERSION, vname);
+                        e.putInt(KEY_UPDATE_CODE, remoteCode);
                         e.putString(KEY_UPDATE_CHANGELOG, notes);
                         e.putString(KEY_UPDATE_APK_URL, apkUrl);
                         e.putString(KEY_UPDATE_SHA256, sha);
                     } else {
-                        e.remove(KEY_UPDATE_VERSION).remove(KEY_UPDATE_CHANGELOG)
+                        e.remove(KEY_UPDATE_VERSION).remove(KEY_UPDATE_CODE)
+                                .remove(KEY_UPDATE_CHANGELOG)
                                 .remove(KEY_UPDATE_APK_URL).remove(KEY_UPDATE_SHA256);
                     }
                     e.apply();
@@ -4020,6 +4029,7 @@ public class MainActivity extends Activity {
     private static boolean isRestoreDenied(String key) {
         return KEY_UPDATE_AVAILABLE.equals(key)
                 || KEY_UPDATE_VERSION.equals(key)
+                || KEY_UPDATE_CODE.equals(key)
                 || KEY_UPDATE_CHANGELOG.equals(key)
                 || KEY_UPDATE_APK_URL.equals(key)
                 || KEY_UPDATE_SHA256.equals(key)
