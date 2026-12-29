@@ -2,15 +2,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/cc_panel_glass"
+    android:background="@android:color/transparent"
     android:orientation="vertical"
-    android:padding="10dp">
+    android:padding="10dp" android:clipChildren="false" android:clipToPadding="false">
 
     <!-- Row 1: Bluetooth / Sound -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
 
         <LinearLayout
             android:id="@+id/ccBluetooth"
@@ -25,13 +25,13 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="9dp"
-            android:paddingEnd="9dp">
+            android:paddingEnd="9dp" android:clipChildren="false" android:clipToPadding="false">
 
             <FrameLayout
                 android:id="@+id/ccIconBluetooth"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_badge_bt">
+                android:background="@drawable/cc_badge_bt" android:clipChildren="false" android:clipToPadding="false">
 
                 <ImageView
                     android:layout_width="18dp"
@@ -46,7 +46,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -82,13 +82,13 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="9dp"
-            android:paddingEnd="9dp">
+            android:paddingEnd="9dp" android:clipChildren="false" android:clipToPadding="false">
 
             <FrameLayout
                 android:id="@+id/ccIconSound"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_badge_sound">
+                android:background="@drawable/cc_badge_sound" android:clipChildren="false" android:clipToPadding="false">
 
                 <ImageView
                     android:layout_width="18dp"
@@ -103,7 +103,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -132,7 +132,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:orientation="horizontal">
+        android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
 
         <LinearLayout
             android:id="@+id/ccMemory"
@@ -147,13 +147,13 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="9dp"
-            android:paddingEnd="9dp">
+            android:paddingEnd="9dp" android:clipChildren="false" android:clipToPadding="false">
 
             <FrameLayout
                 android:id="@+id/ccIconMemory"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_badge_memory">
+                android:background="@drawable/cc_badge_memory" android:clipChildren="false" android:clipToPadding="false">
 
                 <ImageView
                     android:layout_width="18dp"
@@ -168,7 +168,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -204,13 +204,13 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="9dp"
-            android:paddingEnd="9dp">
+            android:paddingEnd="9dp" android:clipChildren="false" android:clipToPadding="false">
 
             <FrameLayout
                 android:id="@+id/ccIconChannels"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_badge_hdmi">
+                android:background="@drawable/cc_badge_hdmi" android:clipChildren="false" android:clipToPadding="false">
 
                 <ImageView
                     android:layout_width="18dp"
@@ -225,7 +225,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -254,7 +254,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:orientation="horizontal">
+        android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
 
         <LinearLayout
             android:id="@+id/ccLauncher"
@@ -269,13 +269,13 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="9dp"
-            android:paddingEnd="9dp">
+            android:paddingEnd="9dp" android:clipChildren="false" android:clipToPadding="false">
 
             <FrameLayout
                 android:id="@+id/ccIconLauncher"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_badge_launcher">
+                android:background="@drawable/cc_badge_launcher" android:clipChildren="false" android:clipToPadding="false">
 
                 <ImageView
                     android:layout_width="18dp"
@@ -290,7 +290,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -324,19 +324,19 @@
             android:defaultFocusHighlightEnabled="false"
             android:focusable="true"
             android:paddingStart="9dp"
-            android:paddingEnd="9dp">
+            android:paddingEnd="9dp" android:clipChildren="false" android:clipToPadding="false">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
 
                 <FrameLayout
                     android:id="@+id/ccIconUpdates"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
-                    android:background="@drawable/cc_badge_updates">
+                    android:background="@drawable/cc_badge_updates" android:clipChildren="false" android:clipToPadding="false">
 
                     <ImageView
                         android:layout_width="18dp"
@@ -351,7 +351,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
 
                     <TextView
                         android:layout_width="match_parent"
@@ -396,7 +396,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:orientation="horizontal">
+        android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
 
         <LinearLayout
             android:id="@+id/ccSystem"
@@ -411,13 +411,13 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="9dp"
-            android:paddingEnd="9dp">
+            android:paddingEnd="9dp" android:clipChildren="false" android:clipToPadding="false">
 
             <FrameLayout
                 android:id="@+id/ccIconSystem"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_badge_system">
+                android:background="@drawable/cc_badge_system" android:clipChildren="false" android:clipToPadding="false">
 
                 <ImageView
                     android:layout_width="18dp"
@@ -432,7 +432,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -468,13 +468,13 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="9dp"
-            android:paddingEnd="9dp">
+            android:paddingEnd="9dp" android:clipChildren="false" android:clipToPadding="false">
 
             <FrameLayout
                 android:id="@+id/ccIconSleep"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_badge_sleep">
+                android:background="@drawable/cc_badge_sleep" android:clipChildren="false" android:clipToPadding="false">
 
                 <ImageView
                     android:layout_width="18dp"
@@ -489,7 +489,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -526,13 +526,13 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="9dp"
-        android:paddingEnd="9dp">
+        android:paddingEnd="9dp" android:clipChildren="false" android:clipToPadding="false">
 
         <FrameLayout
             android:id="@+id/ccIconAirPlay"
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:background="@drawable/cc_badge_memory">
+            android:background="@drawable/cc_badge_memory" android:clipChildren="false" android:clipToPadding="false">
 
             <ImageView
                 android:layout_width="18dp"
@@ -547,7 +547,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:orientation="vertical" android:clipChildren="false" android:clipToPadding="false">
 
             <TextView
                 android:layout_width="match_parent"

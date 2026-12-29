@@ -118,8 +118,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.9";
-    private static final int APP_VERSION_CODE = 187;
+    private static final String APP_VERSION = "0.10";
+    private static final int APP_VERSION_CODE = 188;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -133,6 +133,7 @@ public class MainActivity extends Activity {
     private static final String RECEIVER_URL = "https://github.com/AquaMonolith/LiquidGlassTV-Android-TV-launcher/releases/download/receiver-1.2.21/receiver.apk";
     private static final String RECEIVER_SHA256 = "ffa16674ee50e14db057fb2f6a311876028eb383d8195b743d254e29f63bdf00";
     private static final String KEY_MIGRATED_LEGACY = "migrated_legacy_prefs";
+    private static final String KEY_DI_PROMPTED = "di_permission_prompted_v1";
     private static final String KEY_FAVORITES = "favorites_order";
     private static final String KEY_VOLUME = "media_volume";
     private static final String KEY_APP_SORT = "app_sort";
@@ -644,6 +645,9 @@ public class MainActivity extends Activity {
         scheduleAmbient();
         applyUpdateBadge(prefs.getBoolean(KEY_UPDATE_AVAILABLE, false));
         maybeAutoCheckUpdates();
+        handler.postDelayed(new Runnable() {
+            @Override public void run() { maybeAskDynamicIslandPermission(); }
+        }, 1200L);
     }
 
     @Override
@@ -2243,23 +2247,27 @@ public class MainActivity extends Activity {
     private void bindControlCenterFocus(final View tile, final View iconView, final boolean rotateGear) {
         if (tile == null) return;
         FocusScale.bind(tile, tile, new FocusScale.ScaleSource() {
-            @Override public float focusedScale() { return 1.04f; }
-        }, 0f, 0f, 160L, 140L,
-                new android.view.animation.DecelerateInterpolator(),
+            @Override public float focusedScale() { return 1.06f; }
+        }, -2f, 8f, 180L, 140L,
+                new android.view.animation.OvershootInterpolator(1.2f),
                 new android.view.animation.DecelerateInterpolator(),
                 false,
                 new FocusScale.ExtraListener() {
                     @Override public void onFocus(View v, boolean hasFocus) {
                         if (iconView == null) return;
-                        long dur = AnimPolicy.duration(v.getContext(), hasFocus ? 160L : 140L);
-                        float iconScale = hasFocus ? 1.14f : 1.0f;
+                        long dur = AnimPolicy.duration(v.getContext(), hasFocus ? 200L : 140L);
+                        float iconScale = hasFocus ? 1.24f : 1.0f;
                         float rot = rotateGear ? (hasFocus ? 35f : 0f) : 0f;
+                        float lift = hasFocus ? -dpToPx(2) : 0f;
                         iconView.animate().cancel();
                         iconView.animate()
                                 .scaleX(iconScale).scaleY(iconScale)
+                                .translationY(lift)
                                 .rotation(rot)
                                 .setDuration(dur)
-                                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                                .setInterpolator(hasFocus
+                                        ? new android.view.animation.OvershootInterpolator(1.5f)
+                                        : new android.view.animation.DecelerateInterpolator())
                                 .start();
                     }
                 });
@@ -3606,6 +3614,12 @@ public class MainActivity extends Activity {
             settingsRow(g2, getString(R.string.check_update), "", R.drawable.ic_tab_info, false, dialog, new Runnable() {
                 @Override public void run() { showUpdateCheck(); }
             });
+            settingsRow(g2, getString(R.string.di_permission_title),
+                    MediaIslandListener.hasNotificationAccess(MainActivity.this)
+                            ? getString(R.string.di_permission_on) : getString(R.string.di_permission_off),
+                    R.drawable.ic_tab_info, true, dialog, new Runnable() {
+                        @Override public void run() { openNotificationListenerSettings(); }
+                    }, true);
         }
     }
 
@@ -4409,6 +4423,73 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void maybeAskDynamicIslandPermission() {
+        if (MediaIslandListener.hasNotificationAccess(this)) return;
+        if (prefs.getBoolean(KEY_DI_PROMPTED, false)) return;
+        if (isFinishing() || isDestroyed()) return;
+        prefs.edit().putBoolean(KEY_DI_PROMPTED, true).commit();
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(R.string.di_permission_title)
+                .setMessage(R.string.di_permission_msg)
+                .setPositiveButton(R.string.di_permission_open, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        openNotificationListenerSettings();
+                    }
+                })
+                .setNegativeButton(R.string.di_permission_later, null)
+                .create();
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) { resumeEffectsAfterDialog(); }
+        });
+        d.show();
+        pauseEffectsForDialog();
+    }
+
+    private void openNotificationListenerSettings() {
+        String[] actions = {
+                Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
+                "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"
+        };
+        try {
+            Intent i;
+            if (Build.VERSION.SDK_INT >= 30) {
+                i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
+                i.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        new ComponentName(this, MediaIslandListener.class).flattenToString());
+            } else {
+                i = new Intent(actions[0]);
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (i.resolveActivity(getPackageManager()) != null) {
+                startActivity(i);
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        for (String action : actions) {
+            try {
+                Intent i = new Intent(action);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (i.resolveActivity(getPackageManager()) != null) {
+                    startActivity(i);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static void disableClippingRecursively(ViewGroup group) {
+        group.setClipChildren(false);
+        group.setClipToPadding(false);
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof ViewGroup) {
+                disableClippingRecursively((ViewGroup) child);
+            }
+        }
+    }
+
     private void showControlCenter() {
         hubOpen = true;
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -4495,11 +4576,17 @@ public class MainActivity extends Activity {
             wlp.y = dpToPx(118);
             wlp.width = dpToPx(340);
             wlp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            wlp.dimAmount = 0.25f;
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            wlp.dimAmount = 0f;
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            ((ViewGroup) view).setClipChildren(false);
+            ((ViewGroup) view).setClipToPadding(false);
             w.setAttributes(wlp);
         }
         dialog.show();
+        android.view.Window shownWindow = dialog.getWindow();
+        if (shownWindow != null && shownWindow.getDecorView() instanceof ViewGroup) {
+            disableClippingRecursively((ViewGroup) shownWindow.getDecorView());
+        }
         pauseEffectsForDialog();
         View first = view.findViewById(R.id.ccBluetooth);
         if (first != null) {
@@ -5460,8 +5547,8 @@ public class MainActivity extends Activity {
         }
         count.setText(visible.size() + getString(R.string.lgt_187));
         int maxW = getResources().getDisplayMetrics().widthPixels - dpToPx(48);
-        int dialogW = Math.min(maxW, dpToPx(1520));
-        int tileW = Math.max(dpToPx(160), (dialogW - dpToPx(44) - dpToPx(60)) / 5);
+        int dialogW = Math.min(maxW, dpToPx(440));
+        int tileW = Math.max(dpToPx(76), (dialogW - dpToPx(24) - dpToPx(24)) / 5);
         for (final AppInfo app : visible) {
             View tile = LayoutInflater.from(this).inflate(R.layout.app_tile, null);
             ((ImageView) tile.findViewById(R.id.appTileIcon)).setImageDrawable(app.icon);
@@ -5470,7 +5557,7 @@ public class MainActivity extends Activity {
             lp.width = tileW;
             lp.height = GridLayout.LayoutParams.WRAP_CONTENT;
             lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED);
-            lp.setMargins(dpToPx(6), dpToPx(6), dpToPx(6), dpToPx(6));
+            lp.setMargins(dpToPx(3), dpToPx(3), dpToPx(3), dpToPx(3));
             tile.setLayoutParams(lp);
             tile.setId(View.generateViewId());
             tile.setClickable(true);

@@ -4,7 +4,7 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="@drawable/dialog_panel"
-    android:padding="22dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -17,7 +17,7 @@
             android:layout_weight="1"
             android:text="@string/all_apps"
             android:textColor="#FFFFFFFF"
-            android:textSize="24sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
 
         <TextView
@@ -26,7 +26,7 @@
             android:layout_height="wrap_content"
             android:text=""
             android:textColor="#B3FFFFFF"
-            android:textSize="14sp" 
+            android:textSize="11sp" 
             android:contentDescription="@string/lgt_214"/>
     </LinearLayout>
 
@@ -34,7 +34,7 @@
         android:id="@+id/appsGrid"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="8dp"
         android:columnCount="5"
         android:rowCount="8"
         android:alignmentMode="alignMargins"

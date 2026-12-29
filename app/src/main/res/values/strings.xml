@@ -474,4 +474,10 @@
     <string name="cc_airplay_sub">Трансляция экрана</string>
     <string name="cc_ready">Готов</string>
     <string name="inputs_open_error">Не удалось открыть входы ТВ</string>
+    <string name="di_permission_title">Dynamic Island</string>
+    <string name="di_permission_msg">Чтобы показывать музыку и видео над главным экраном, разрешите лаунчеру доступ к уведомлениям.</string>
+    <string name="di_permission_open">Открыть настройки</string>
+    <string name="di_permission_later">Позже</string>
+    <string name="di_permission_on">Доступ включён</string>
+    <string name="di_permission_off">Нужно разрешение</string>
 </resources>

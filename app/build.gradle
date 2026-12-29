@@ -10,8 +10,8 @@ android {
         applicationId 'com.liquidglasstv.launcher'
         minSdk 26
         targetSdk 34
-        versionCode 187
-        versionName '0.9'
+        versionCode 188
+        versionName '0.10'
     }
 
     sourceSets {

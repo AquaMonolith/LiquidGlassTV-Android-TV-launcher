@@ -2,6 +2,7 @@ package com.liquidglasstv.launcher.system;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.provider.Settings;
 import android.graphics.Bitmap;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
@@ -25,6 +26,21 @@ public class MediaIslandListener extends NotificationListenerService {
 
     public static void setCallback(Callback cb) {
         listener = cb;
+    }
+
+    public static boolean hasNotificationAccess(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            String enabled = Settings.Secure.getString(
+                    ctx.getContentResolver(), "enabled_notification_listeners");
+            if (enabled == null || enabled.isEmpty()) return false;
+            String self = new ComponentName(ctx, MediaIslandListener.class).flattenToString();
+            for (String entry : enabled.split(":")) {
+                if (self.equals(entry.trim())) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     public static void togglePlayPause() {

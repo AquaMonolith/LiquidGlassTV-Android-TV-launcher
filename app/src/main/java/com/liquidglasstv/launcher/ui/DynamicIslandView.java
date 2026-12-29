@@ -52,7 +52,13 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
             String action = intent.getAction();
             if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(action)) {
                 BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-                String name = (dev != null && dev.getName() != null) ? dev.getName() : "Bluetooth";
+                String name = "Bluetooth";
+                if (dev != null) {
+                    try {
+                        if (dev.getName() != null) name = dev.getName();
+                    } catch (SecurityException ignored) {
+                    }
+                }
                 showTemporaryAlert("Bluetooth", name, "♫");
             } else if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(action)) {
                 showTemporaryAlert("USB", context.getString(R.string.app_name), "▣");

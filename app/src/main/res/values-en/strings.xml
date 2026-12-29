@@ -473,4 +473,10 @@
     <string name="cc_airplay_sub">Screen cast</string>
     <string name="cc_ready">Ready</string>
     <string name="inputs_open_error">Failed to open TV inputs</string>
+    <string name="di_permission_title">Dynamic Island</string>
+    <string name="di_permission_msg">Allow the launcher notification access to show music and video above the home screen.</string>
+    <string name="di_permission_open">Open settings</string>
+    <string name="di_permission_later">Later</string>
+    <string name="di_permission_on">Access enabled</string>
+    <string name="di_permission_off">Permission needed</string>
 </resources>

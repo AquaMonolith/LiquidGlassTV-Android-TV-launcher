@@ -4,7 +4,7 @@ English | [Русский](README.md)
 
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static and video wallpapers, inline settings, and built-in update checks.
 
-The new version line starts at 0.8 (build 186). Current release: 0.9 (build 187).
+The new version line starts at 0.8 (build 186). Current release: 0.10 (build 188).
 
 ## Features
 
