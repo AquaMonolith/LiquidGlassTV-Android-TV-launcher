@@ -1,0 +1,464 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LiquidGlassTV</string>
+    <string name="favorites">Избранное</string>
+    <string name="all_apps">Все приложения</string>
+    <string name="settings">Настройки</string>
+    <string name="wallpaper">Фон экрана</string>
+    <string name="solid_background">Однотонный фон</string>
+    <string name="manage_favorites">Управление избранным</string>
+    <string name="refresh_apps">Обновить список</string>
+    <string name="added_favorite">Добавлено в избранное</string>
+    <string name="removed_favorite">Удалено из избранного</string>
+    <string name="launch_error">Не удалось открыть приложение</string>
+    <string name="home_hint">Это домашний экран</string>
+    <string name="dock_hint">Долгое нажатие на иконку - в избранное</string>
+    <string name="choose_wallpaper">Выберите фон</string>
+    <string name="weather_settings">Погода</string>
+    <string name="weather_auto">Авто (по IP)</string>
+    <string name="weather_city">Выбрать город</string>
+    <string name="weather_coords">Ввести координаты</string>
+    <string name="weather_refresh">Обновить погоду</string>
+    <string name="weather_unknown">Погода недоступна</string>
+    <string name="slideshow">Слайдшоу обоев</string>
+    <string name="slideshow_on">Включить слайдшоу</string>
+    <string name="slideshow_off">Выключить слайдшоу</string>
+    <string name="slideshow_pick">Обои для слайдшоу</string>
+    <string name="slideshow_interval">Интервал слайдшоу</string>
+    <string name="reorder_hint">Влево/вправо - переместить иконку</string>
+    <string name="preview_prev">Предыдущее</string>
+    <string name="preview_next">Следующее</string>
+    <string name="preview_choose">Выбрать</string>
+    <string name="cancel">Отмена</string>
+    <string name="constructor">Конструктор</string>
+    <string name="constructor_move">Стрелками двигайте панель, ОК - готово</string>
+    <string name="constructor_reset">Сбросить расположение</string>
+    <string name="constructor_done">Готово</string>
+    <string name="panel_wifi">Wi-Fi</string>
+    <string name="top_inputs">Вход HDMI</string>
+    <string name="top_inputs_line1">Вход</string>
+    <string name="top_inputs_line2">HDMI</string>
+    <string name="top_wifi">Wi-Fi</string>
+    <string name="top_cp_line1">Панель</string>
+    <string name="top_cp_line2">управления</string>
+    <string name="panel_buttons">Кнопки</string>
+    <string name="panel_clock">Часы и дата</string>
+    <string name="panel_weather">Погода</string>
+    <string name="panel_favorites">Избранное</string>
+    <string name="weather_provider">Погода: Open-Meteo</string>
+    <string name="restart_launcher">Перезапустить лаунчер</string>
+    <string name="launcher_restarted">Лаунчер перезапущен</string>
+    <string name="apps_refreshed">Список приложений обновлён</string>
+    <string name="sort_apps">Сортировка приложений</string>
+    <string name="sort_name">По имени</string>
+    <string name="sort_frequency">По частоте запуска</string>
+    <string name="sort_date">По дате установки</string>
+    <string name="sort_applied">Сортировка: %1$s</string>
+    <string name="hide_app">Скрыть приложение</string>
+    <string name="restore_hidden">Вернуть скрытые</string>
+    <string name="app_hidden">Приложение скрыто</string>
+    <string name="app_restored">Приложение возвращено</string>
+    <string name="no_hidden_apps">Скрытых приложений нет</string>
+
+    <string-array name="background_names">
+        <item>Тёмный</item>
+        <item>Синий</item>
+        <item>Зелёный</item>
+        <item>Фиолетовый</item>
+    </string-array>
+
+    <string-array name="weather_cities">
+        <item>Москва</item>
+        <item>Санкт-Петербург</item>
+        <item>Казань</item>
+        <item>Екатеринбург</item>
+        <item>Новосибирск</item>
+        <item>Сочи</item>
+        <item>Владивосток</item>
+        <item>Янино</item>
+    </string-array>
+    <string-array name="weather_city_slugs">
+        <item>55.7558,37.6173</item>
+        <item>59.9311,30.3609</item>
+        <item>55.7961,49.1064</item>
+        <item>56.8389,60.6057</item>
+        <item>55.0084,82.9357</item>
+        <item>43.5855,39.7231</item>
+        <item>43.1155,131.8855</item>
+        <item>59.94667,30.55667</item>
+    </string-array>
+    <string-array name="slideshow_intervals">
+        <item>30 секунд</item>
+        <item>1 минута</item>
+        <item>5 минут</item>
+        <item>15 минут</item>
+    </string-array>
+
+    <string-array name="wallpaper_names">
+        <item>Кэл Хэмптон</item>
+        <item>Ледниковый период</item>
+        <item>Грут в наушниках</item>
+        <item>Шоколадное сердце</item>
+        <item>Пираты Карибского моря</item>
+        <item>Человек-паук</item>
+        <item>Новогодняя ёлка</item>
+        <item>Красный шар</item>
+        <item>Ночные фонтаны</item>
+        <item>Новогодний дом</item>
+        <item>Новогодний камин</item>
+        <item>Бокалы шампанского</item>
+        <item>Золотистая игрушка</item>
+        <item>Новогодние свечи</item>
+        <item>Новогодняя улица</item>
+        <item>Ёлочная гирлянда</item>
+        <item>Жёлтый цветок</item>
+        <item>Капли на листе</item>
+        <item>Осенние капли</item>
+        <item>Побережье</item>
+        <item>Закат в горах</item>
+        <item>Мох и камни</item>
+        <item>Цветные шарики</item>
+        <item>Джейсон и Лусия - 1</item>
+        <item>Брайан Хедер</item>
+        <item>Джейсон и Лусия - крыша</item>
+        <item>Джейсон и Лусия - перестрелка</item>
+        <item>Пляж Джейсона и Лусии</item>
+        <item>Джейсон и Лусия - 2</item>
+        <item>Вайс-Сити</item>
+        <item>Мотел</item>
+        <item>Ограбление</item>
+        <item>Дюны (Glass Home)</item>
+        <item>Лес на закате</item>
+        <item>Снег в лесу (видео)</item>
+        <item>Световые волны (видео)</item>
+        <item>Тёмный профиль (видео)</item>
+        <item>Кот и птица (видео)</item>
+    </string-array>
+    <string name="settings_backup">Резервная копия настроек</string>
+    <string name="settings_restore">Восстановить настройки</string>
+    <string name="settings_backup_done">Настройки сохранены</string>
+    <string name="settings_restore_done">Настройки восстановлены</string>
+    <string name="settings_no_backup">Резервная копия не найдена</string>
+    <string name="sleep_timer">Таймер сна</string>
+    <string name="sleep_off">Выключен</string>
+    <string name="sleep_5">Через 5 минут</string>
+    <string name="sleep_10">Через 10 минут</string>
+    <string name="sleep_30">Через 30 минут</string>
+    <string name="sleep_dimmed">Экран приглушён</string>
+    <string name="check_update">Проверить обновления</string>
+    <string name="airplay">AirPlay</string>
+    <string name="airplay_started">AirPlay-приёмник запущен</string>
+    <string name="airplay_missing">Установите AirPlay-приёмник из TV_OTA</string>
+    <string name="miracast_missing">Настройки Wi-Fi Display недоступны на этом устройстве</string>
+
+    <string name="receiver_waiting">Приёмник готов</string>
+    <string name="receiver_off">Приёмник выключен</string>
+    <string name="receiver_not_installed">Не установлен</string>
+    <string name="receiver_connected">Подключено</string>
+    <string name="receiver_mir_waiting">Ожидание</string>
+    <string name="receiver_open">Открыть приёмник</string>
+    <string name="miracast_receiver_missing">Приёмник Miracast не установлен. Установите Miracast Receiver (top.jast.miracastreceiver) из TV_OTA.</string>
+    <string name="update_manual_info">Текущая версия: %1$s. Проверка и установка обновлений выполняются через GitHub.</string>
+    <string name="version_installed">%1$s · версия установлена</string>
+    <string name="update_available">Доступна версия %1$s</string>
+    <string name="update_up_to_date">Установлена последняя версия (%1$s)</string>
+    <string name="update_checking">Проверка обновлений…</string>
+    <string name="update_downloading">Загрузка обновления…</string>
+    <string name="update_install">Скачать и установить</string>
+    <string name="update_installed">Обновление установлено</string>
+    <string name="update_failed">Не удалось установить обновление</string>
+    <string name="update_hash_failed">Контрольная сумма APK не совпала - установка отменена</string>
+    <string name="receiver_name_title">Название приёмника</string>
+    <string name="receiver_name_hint">LiquidGlassTV</string>
+    <string name="receiver_name_saved">Название приёмника: %1$s</string>
+    <string name="receiver_name_root_needed">Имя сохранено. Для применения на приёмнике требуется root-доступ на этом устройстве.</string>
+    <string name="receiver_name_applied">Название приёмника обновлено: %1$s</string>
+
+    <string name="greeting_night">Доброй ночи</string>
+    <string name="greeting_morning">Доброе утро</string>
+    <string name="greeting_day">Добрый день</string>
+    <string name="greeting_evening">Добрый вечер</string>
+    <string name="cc_wifi_signal">Подключен · %1$s · Сигнал %2$d/5</string>
+    <string name="cc_wifi_no_signal">Подключен · %1$s</string>
+    <string name="cc_bluetooth_hint">Настройки Bluetooth</string>
+    <string name="clock_format_24">Формат времени: 24 часа</string>
+    <string name="control_center">Панель управления</string>
+    <string name="date_placeholder">Суббота, 21 ноября</string>
+    <string name="apps_grid_hint">← → ↑ ↓ - выбрать  ·  ОК - открыть  ·  Назад - закрыть</string>
+    <string name="cc_memory">Память</string>
+    <string name="cc_sound">Звук</string>
+    <string name="cc_volume">40% · громкость</string>
+    <string name="cc_updates">Обновления</string>
+    <string name="cc_home">Главный экран</string>
+    <string name="cc_launcher_settings">Настройки лаунчера</string>
+    <string name="cc_tv_settings">Настройки ТВ</string>
+    <string name="cc_system_params">Системные параметры</string>
+    <string name="cc_tv_inputs">Входы ТВ</string>
+    <string name="cc_hdmi_sources">HDMI и источники</string>
+    <string name="cc_tv_channels">ТВ-каналы</string>
+    <string name="cc_channel_list">Список каналов</string>
+    <string name="cc_receiver_hint">Приёмник экрана и звука</string>
+    <string name="cc_display_sound">Экран и звук</string>
+    <string name="cc_cast_title">Трансляция</string>
+    <string name="cc_cast_hint">AirPlay / Miracast</string>
+    <string name="hub_system">Система</string>
+    <string name="hub_status">Состояние</string>
+    <string name="hub_ram">ОЗУ: -</string>
+    <string name="hub_storage">Память: -</string>
+    <string name="hub_wifi_settings">Настройки Wi-Fi</string>
+    <string name="hub_android_settings">Настройки Android</string>
+    <string name="hub_about">О приложении</string>
+    <string name="hub_apps">Приложения</string>
+    <string name="close">Закрыть</string>
+    <string name="loading">Загрузка…</string>
+    <string name="weather_high_low_placeholder">Макс. --°   Мин. --°</string>
+    <string name="lgt_001" formatted="false">Снег</string>
+    <string name="lgt_002" formatted="false">Дождь</string>
+    <string name="lgt_003" formatted="false">Солнце</string>
+    <string name="lgt_004" formatted="false">Облачно</string>
+    <string name="lgt_005" formatted="false">Туман</string>
+    <string name="lgt_006" formatted="false">Гроза</string>
+    <string name="lgt_007" formatted="false">Выключено</string>
+    <string name="lgt_008" formatted="false">Авто по погоде</string>
+    <string name="lgt_009" formatted="false">Wi-Fi Direct недоступен на этом устройстве</string>
+    <string name="lgt_010" formatted="false">Wi-Fi Direct недоступен</string>
+    <string name="lgt_011" formatted="false">Не удалось инициализировать Wi-Fi Direct</string>
+    <string name="lgt_012" formatted="false">Miracast: группа 2.4 ГГц создана</string>
+    <string name="lgt_013" formatted="false">Не удалось создать группу 2.4 ГГц</string>
+    <string name="lgt_014" formatted="false">Не удалось сбросить группу Wi-Fi Direct</string>
+    <string name="lgt_015" formatted="false">Ошибка Wi-Fi Direct</string>
+    <string name="lgt_016" formatted="false">Приёмник AirPlay / Miracast</string>
+    <string name="lgt_017" formatted="false">Скачать и установить приёмник экрана? Он нужен для трансляции с телефона и ПК, потребуется интернет. Установка только с вашего подтверждения.</string>
+    <string name="lgt_018" formatted="false">Установить</string>
+    <string name="lgt_019" formatted="false">Позже</string>
+    <string name="lgt_020" formatted="false">Не удалось проверить файл приёмника</string>
+    <string name="lgt_021" formatted="false">Подтвердите установку приёмника</string>
+    <string name="lgt_022" formatted="false">Не удалось запустить установку приёмника</string>
+    <string name="lgt_023" formatted="false">30 секунд</string>
+    <string name="lgt_024" formatted="false">1 минута</string>
+    <string name="lgt_025" formatted="false">2 минуты</string>
+    <string name="lgt_026" formatted="false">5 минут</string>
+    <string name="lgt_027" formatted="false">10 минут</string>
+    <string name="lgt_028" formatted="false">15 минут</string>
+    <string name="lgt_029" formatted="false"> секунд</string>
+    <string name="lgt_030" formatted="false">Нажмите ОК, чтобы вернуться</string>
+    <string name="lgt_031" formatted="false">Погода загружается…</string>
+    <string name="lgt_032" formatted="false">Вернуть яркость</string>
+    <string name="lgt_033" formatted="false">Вкл</string>
+    <string name="lgt_034" formatted="false">Выкл</string>
+    <string name="lgt_035" formatted="false">Стрелками выберите плитку, ОК - взять за центр</string>
+    <string name="lgt_036" formatted="false">Плитка зафиксирована. Стрелками выберите другую.</string>
+    <string name="lgt_037" formatted="false">Плитка взята за центр - стрелками перемещайте по ячейкам, ОК зафиксировать</string>
+    <string name="lgt_038" formatted="false">Кнопки</string>
+    <string name="lgt_039" formatted="false">Часы</string>
+    <string name="lgt_040" formatted="false">Погода</string>
+    <string name="lgt_041" formatted="false">Док</string>
+    <string name="lgt_042" formatted="false"> выбрано</string>
+    <string name="lgt_043" formatted="false">h:mm</string>
+    <string name="lgt_044" formatted="false">Приложения</string>
+    <string name="lgt_045" formatted="false">Главный экран</string>
+    <string name="lgt_046" formatted="false">Обои</string>
+    <string name="lgt_047" formatted="false">О приложении</string>
+    <string name="lgt_048" formatted="false">Док и список приложений</string>
+    <string name="lgt_049" formatted="false">Вид, погода, часы и док</string>
+    <string name="lgt_050" formatted="false">Фон и слайдшоу</string>
+    <string name="lgt_051" formatted="false">Версия, данные и обновления</string>
+    <string name="lgt_052" formatted="false">Настройки главного экрана</string>
+    <string name="lgt_053" formatted="false">приложений</string>
+    <string name="lgt_054" formatted="false">приложение</string>
+    <string name="lgt_055" formatted="false">приложения</string>
+    <string name="lgt_056" formatted="false">Строка</string>
+    <string name="lgt_057" formatted="false">Полоса</string>
+    <string name="lgt_058" formatted="false">Карточка</string>
+    <string name="lgt_059" formatted="false">Выбрать приложения</string>
+    <string name="lgt_060" formatted="false"> в доке</string>
+    <string name="lgt_061" formatted="false">Сортировка</string>
+    <string name="lgt_062" formatted="false">Скрытые приложения</string>
+    <string name="lgt_063" formatted="false">Система</string>
+    <string name="lgt_064" formatted="false">Открыть все приложения</string>
+    <string name="lgt_065" formatted="false">Удалить или отключить приложение</string>
+    <string name="lgt_066" formatted="false">Все приложения в настройках ТВ</string>
+    <string name="lgt_067" formatted="false">Вид</string>
+    <string name="lgt_068" formatted="false">Кнопка пункта управления</string>
+    <string name="lgt_069" formatted="false">Показывать погоду</string>
+    <string name="lgt_070" formatted="false">Стиль погоды</string>
+    <string name="lgt_071" formatted="false">Размер погоды</string>
+    <string name="lgt_072" formatted="false">Смещение погоды</string>
+    <string name="lgt_073" formatted="false">Смещение погоды по вертикали</string>
+    <string name="lgt_074" formatted="false">Погода и местоположение</string>
+    <string name="lgt_075" formatted="false">Анимация погоды</string>
+    <string name="lgt_076" formatted="false">Часы и дата</string>
+    <string name="lgt_077" formatted="false">Показывать время</string>
+    <string name="lgt_078" formatted="false">Показывать дату и день недели</string>
+    <string name="lgt_079" formatted="false">Показывать приветствие</string>
+    <string name="lgt_080" formatted="false">Размер часов</string>
+    <string name="lgt_081" formatted="false">Вертикальное смещение времени</string>
+    <string name="lgt_082" formatted="false">Начертание часов</string>
+    <string name="lgt_083" formatted="false">Обычное</string>
+    <string name="lgt_084" formatted="false">Жирное</string>
+    <string name="lgt_085" formatted="false">Стиль дока</string>
+    <string name="lgt_086" formatted="false">Размер дока</string>
+    <string name="lgt_087" formatted="false">Положение дока по вертикали</string>
+    <string name="lgt_088" formatted="false">Стиль отображения дока</string>
+    <string name="lgt_089" formatted="false">С названиями</string>
+    <string name="lgt_090" formatted="false">Без названий</string>
+    <string name="lgt_091" formatted="false">Праздник</string>
+    <string name="lgt_092" formatted="false">Новогодняя гирлянда</string>
+    <string name="lgt_093" formatted="false">Новогодняя ёлка</string>
+    <string name="lgt_094" formatted="false">Поведение</string>
+    <string name="lgt_095" formatted="false">Ночное приглушение</string>
+    <string name="lgt_096" formatted="false">Режим ожидания</string>
+    <string name="lgt_097" formatted="false">Время до режима ожидания</string>
+    <string name="lgt_098" formatted="false">Канал Miracast (2.4 ГГц)</string>
+    <string name="lgt_099" formatted="false">Фон</string>
+    <string name="lgt_100" formatted="false">Статичные обои</string>
+    <string name="lgt_101" formatted="false">Живые обои</string>
+    <string name="lgt_102" formatted="false">Слайдшоу</string>
+    <string name="lgt_103" formatted="false">Слайдшоу обоев</string>
+    <string name="lgt_104" formatted="false">Интервал слайдшоу</string>
+    <string name="lgt_105" formatted="false">Приложение</string>
+    <string name="lgt_106" formatted="false">Версия</string>
+    <string name="lgt_107" formatted="false">Название приёмника</string>
+    <string name="lgt_108" formatted="false">Оценить проект</string>
+    <string name="lgt_109" formatted="false">QR-код GitHub</string>
+    <string name="lgt_110" formatted="false">Разрешения приложения</string>
+    <string name="lgt_111" formatted="false">Системные настройки</string>
+    <string name="lgt_112" formatted="false">Оптимизация системы</string>
+    <string name="lgt_113" formatted="false">Полная очистка</string>
+    <string name="lgt_114" formatted="false">Скрытие в оболочке</string>
+    <string name="lgt_115" formatted="false">Функция появится в следующем обновлении</string>
+    <string name="lgt_116" formatted="false">Текущий формат: 24 часа, дата включена</string>
+    <string name="lgt_117" formatted="false">Фон Glass Home восстановлен</string>
+    <string name="lgt_118" formatted="false">Прозрачность панелей уже настроена</string>
+    <string name="lgt_119" formatted="false">Классика</string>
+    <string name="lgt_120" formatted="false">Стиль главного экрана</string>
+    <string name="lgt_121" formatted="false">Предпросмотр</string>
+    <string name="lgt_122" formatted="false">Готово</string>
+    <string name="lgt_123" formatted="false">На этом устройстве Android не даёт оболочке отключать системные приложения </string>
+    <string name="lgt_124" formatted="false">напрямую. Сделано максимум доступного: лишние приложения скрыты из всех </string>
+    <string name="lgt_125" formatted="false">списков оболочки и не запускаются из неё.</string>
+    <string name="lgt_126" formatted="false">Применить скрытие</string>
+    <string name="lgt_127" formatted="false">Лишние приложения скрыты из оболочки</string>
+    <string name="lgt_128" formatted="false">Разрешите изменение системных настроек для ускорения анимаций</string>
+    <string name="lgt_129" formatted="false">Восстановить</string>
+    <string name="lgt_130" formatted="false">Список приложений восстановлен</string>
+    <string name="lgt_131" formatted="false">Анализ приложений…</string>
+    <string name="lgt_132" formatted="false">Лишних системных приложений не найдено.</string>
+    <string name="lgt_133" formatted="false">Будут отключены только системные приложения из списка. Ничего не удаляется, всё можно вернуть кнопкой «Восстановить».</string>
+    <string name="lgt_134" formatted="false">и ещё </string>
+    <string name="lgt_135" formatted="false">Отключить</string>
+    <string name="lgt_136" formatted="false">Системные приложения отключены</string>
+    <string name="lgt_137" formatted="false">Нет прав для отключения приложений</string>
+    <string name="lgt_138" formatted="false">Не все приложения удалось отключить</string>
+    <string name="lgt_139" formatted="false">Системные приложения восстановлены</string>
+    <string name="lgt_140" formatted="false">Не удалось восстановить приложения</string>
+    <string name="lgt_141" formatted="false">Имя, которое видно при подключении по AirPlay / Miracast</string>
+    <string name="lgt_142" formatted="false">Сохранить</string>
+    <string name="lgt_143" formatted="false">В релизе нет контрольной суммы SHA-256</string>
+    <string name="lgt_144" formatted="false">В релизе нет APK-файла</string>
+    <string name="lgt_145" formatted="false">Оценить LiquidGlassTV на GitHub</string>
+    <string name="lgt_146" formatted="false">Отсканируйте телефоном, чтобы оставить отзыв и оценку проекту</string>
+    <string name="lgt_147" formatted="false">Поддержать проект</string>
+    <string name="lgt_148" formatted="false">Проверить сейчас</string>
+    <string name="lgt_149" formatted="false">Загрузка обновления… 0%</string>
+    <string name="lgt_150" formatted="false">Загрузка обновления… </string>
+    <string name="lgt_151" formatted="false">Подтвердите установку обновления</string>
+    <string name="lgt_152" formatted="false">Подпись обновления не совпадает</string>
+    <string name="lgt_153" formatted="false">недоступно</string>
+    <string name="lgt_154" formatted="false">  ·  сигнал </string>
+    <string name="lgt_155" formatted="false">ОЗУ: свободно </string>
+    <string name="lgt_156" formatted="false"> из </string>
+    <string name="lgt_157" formatted="false">ОЗУ: недоступно</string>
+    <string name="lgt_158" formatted="false">Память: свободно </string>
+    <string name="lgt_159" formatted="false">Память: недоступно</string>
+    <string name="lgt_160" formatted="false">ОЗУ </string>
+    <string name="lgt_161" formatted="false">% свободно</string>
+    <string name="lgt_162" formatted="false">Память: </string>
+    <string name="lgt_163" formatted="false">Каналы доступны в приложении ТВ</string>
+    <string name="lgt_164" formatted="false">%.1f ГБ</string>
+    <string name="lgt_165" formatted="false">%.0f МБ</string>
+    <string name="lgt_166" formatted="false">Координаты</string>
+    <string name="lgt_167" formatted="false">Санкт-Петербург</string>
+    <string name="lgt_168" formatted="false">Не удалось обновить погоду</string>
+    <string name="lgt_169" formatted="false">Москва</string>
+    <string name="lgt_170" formatted="false">Авто</string>
+    <string name="lgt_171" formatted="false">Ясно</string>
+    <string name="lgt_172" formatted="false">Малооблачно</string>
+    <string name="lgt_173" formatted="false">Переменная облачность</string>
+    <string name="lgt_174" formatted="false">Пасмурно</string>
+    <string name="lgt_175" formatted="false">Морось</string>
+    <string name="lgt_176" formatted="false">Ливень</string>
+    <string name="lgt_177" formatted="false">Снегопад</string>
+    <string name="lgt_178" formatted="false"> · Макс. </string>
+    <string name="lgt_179" formatted="false">° Мин. </string>
+    <string name="lgt_180" formatted="false">Облачно с прояснениями</string>
+    <string name="lgt_181" formatted="false">Макс. </string>
+    <string name="lgt_182" formatted="false">°   Мин. </string>
+    <string name="lgt_183" formatted="false">Пн</string>
+    <string name="lgt_184" formatted="false">Вт</string>
+    <string name="lgt_185" formatted="false">Ср</string>
+    <string name="lgt_186" formatted="false">Чт</string>
+    <string name="lgt_187" formatted="false"> прилож.</string>
+    <string name="update_cancelled">Загрузка обновления отменена</string>
+    <string name="lang_title">Язык</string>
+    <string name="lang_system">Как в системе</string>
+    <string name="lang_ru">Русский</string>
+    <string name="lang_en">English</string>
+    <string name="lgt_188" formatted="false">Пункт управления Wi-Fi</string>
+    <string name="lgt_189" formatted="false">Панель управления</string>
+    <string name="lgt_190" formatted="false">Состояние Wi-Fi</string>
+    <string name="lgt_191" formatted="false">Уведомление об обновлении</string>
+    <string name="lgt_192" formatted="false">Текущее время</string>
+    <string name="lgt_193" formatted="false">Текущая дата</string>
+    <string name="lgt_194" formatted="false">Bluetooth</string>
+    <string name="lgt_195" formatted="false">Память</string>
+    <string name="lgt_196" formatted="false">Звук</string>
+    <string name="lgt_197" formatted="false">Обновления</string>
+    <string name="lgt_198" formatted="false">Настройки лаунчера</string>
+    <string name="lgt_199" formatted="false">Системные настройки</string>
+    <string name="lgt_200" formatted="false">ТВ-каналы</string>
+    <string name="lgt_201" formatted="false">Таймер сна</string>
+    <string name="lgt_202" formatted="false">Пункт управления Bluetooth</string>
+    <string name="lgt_203" formatted="false">Пункт управления памятью</string>
+    <string name="lgt_204" formatted="false">Пункт управления звуком</string>
+    <string name="lgt_205" formatted="false">Пункт управления обновлениями</string>
+    <string name="lgt_206" formatted="false">Пункт управления лаунчером</string>
+    <string name="lgt_207" formatted="false">Пункт управления системой</string>
+    <string name="lgt_208" formatted="false">Пункт управления ТВ-каналами</string>
+    <string name="lgt_209" formatted="false">Пункт управления таймером сна</string>
+    <string name="lgt_210" formatted="false">Пункт управления трансляцией</string>
+    <string name="lgt_211" formatted="false">Состояние памяти</string>
+    <string name="lgt_212" formatted="false">Состояние таймера сна</string>
+    <string name="lgt_213" formatted="false">Доступно обновление</string>
+    <string name="lgt_214" formatted="false">Количество приложений</string>
+    <string name="lgt_215" formatted="false">Открыть настройки лаунчера</string>
+    <string name="lgt_216" formatted="false">Открыть настройки Wi-Fi</string>
+    <string name="lgt_217" formatted="false">Открыть настройки Android</string>
+    <string name="lgt_218" formatted="false">О приложении</string>
+    <string name="lgt_219" formatted="false">Закрыть окно</string>
+    <string name="lgt_220" formatted="false">Использование оперативной памяти</string>
+    <string name="lgt_221" formatted="false">Использование хранилища</string>
+    <string name="lgt_222" formatted="false">Предыдущие обои</string>
+    <string name="lgt_223" formatted="false">Выбрать обои</string>
+    <string name="lgt_224" formatted="false">Следующие обои</string>
+    <string name="lgt_225" formatted="false">Название обоев</string>
+    <string name="lgt_226" formatted="false">Значок погоды</string>
+    <string name="lgt_227" formatted="false">Температура</string>
+    <string name="lgt_228" formatted="false">Погодные условия</string>
+    <string name="lgt_229" formatted="false">Максимальная и минимальная температура</string>
+    <string name="lgt_230" formatted="false">Местоположение</string>
+    <string name="lgt_231" formatted="false">Пункт приложения</string>
+    <string name="lgt_232" formatted="false">Плитка приложения</string>
+    <string name="lgt_233" formatted="false">Приложение в панели избранного</string>
+    <string name="lgt_234" formatted="false">Элемент избранного</string>
+    <string name="lgt_235" formatted="false">Список избранных приложений</string>
+    <string name="lgt_236" formatted="false">Сетка приложений</string>
+    <string name="lgt_237" formatted="false">Содержимое настроек лаунчера</string>
+    <string name="lgt_238" formatted="false">Строка прогноза погоды</string>
+    <string name="lgt_241" formatted="false">Загрузка приёмника AirPlay / Miracast</string>
+    <string name="lgt_242" formatted="false">Загрузка приёмника: </string>
+    <string name="lgt_243" formatted="false">Загрузка приёмника отменена</string>
+    <string name="lgt_244" formatted="false">Нажмите, чтобы установить</string>
+    <string name="lgt_245" formatted="false">Открыть %1$s</string>
+    <string name="lgt_246" formatted="false">Приёмник AirPlay / Miracast: %1$s</string>
+</resources>

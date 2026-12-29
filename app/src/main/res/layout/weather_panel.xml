@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/weatherPanel"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@null"
+    android:padding="10dp"
+    android:defaultFocusHighlightEnabled="false"
+    android:clickable="false"
+    android:focusable="false">
+
+    <LinearLayout
+        android:id="@+id/weatherLine"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/lineIcon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="☀"
+                android:textColor="#B5D4F4"
+                android:textSize="22sp" 
+                android:contentDescription="@string/lgt_226"/>
+
+            <TextView
+                android:id="@+id/lineTemp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="--°"
+                android:textColor="#FFFFFFFF"
+                android:textSize="22sp"
+                android:textStyle="bold" 
+                android:contentDescription="@string/lgt_227"/>
+
+            <TextView
+                android:id="@+id/lineText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="10dp"
+                android:text="@string/loading"
+                android:textColor="#E6FFFFFF"
+                android:textSize="13sp"
+                android:maxLines="1"
+                android:ellipsize="end" 
+                android:contentDescription="@string/lgt_228"/>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/lineLocation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginStart="2dp"
+            android:text=""
+            android:textColor="#B3C7D9"
+            android:textSize="11sp"
+            android:maxLines="1"
+            android:ellipsize="end" 
+            android:contentDescription="@string/lgt_230"/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/weatherCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/weatherIcon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="☀"
+                android:textColor="#B5D4F4"
+                android:textSize="21sp" 
+                android:contentDescription="@string/lgt_226"/>
+
+            <TextView
+                android:id="@+id/weatherTemp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="--°"
+                android:textColor="#FFFFFFFF"
+                android:textSize="28sp"
+                android:textStyle="bold" 
+                android:contentDescription="@string/lgt_227"/>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/weatherLocation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:gravity="start"
+            android:text=""
+            android:textColor="#9FB3C8"
+            android:textSize="11sp"
+            android:maxLines="1"
+            android:ellipsize="end" 
+            android:contentDescription="@string/lgt_230"/>
+
+        <TextView
+            android:id="@+id/weatherCondition"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="@string/loading"
+            android:textColor="#F2FFFFFF"
+            android:textSize="12sp"
+            android:maxLines="1"
+            android:ellipsize="end" 
+            android:contentDescription="@string/lgt_228"/>
+
+        <TextView
+            android:id="@+id/weatherHighLow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="@string/weather_high_low_placeholder"
+            android:textColor="#B3C7D9"
+            android:textSize="11sp" 
+            android:contentDescription="@string/lgt_229"/>
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/weatherStrip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/weatherStripRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" 
+            android:contentDescription="@string/lgt_238"/>
+    </LinearLayout>
+</LinearLayout>

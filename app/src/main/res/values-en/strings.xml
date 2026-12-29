@@ -1,0 +1,463 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LiquidGlassTV</string>
+    <string name="favorites">Favorites</string>
+    <string name="all_apps">All apps</string>
+    <string name="settings">Settings</string>
+    <string name="wallpaper">Wallpaper</string>
+    <string name="solid_background">Solid background</string>
+    <string name="manage_favorites">Manage favorites</string>
+    <string name="refresh_apps">Refresh app list</string>
+    <string name="added_favorite">Added to favorites</string>
+    <string name="removed_favorite">Removed from favorites</string>
+    <string name="launch_error">Could not open the app</string>
+    <string name="home_hint">This is the home screen</string>
+    <string name="dock_hint">Long press an icon to add it to favorites</string>
+    <string name="choose_wallpaper">Choose a wallpaper</string>
+    <string name="weather_settings">Weather</string>
+    <string name="weather_auto">Auto (by IP)</string>
+    <string name="weather_city">Choose a city</string>
+    <string name="weather_coords">Enter coordinates</string>
+    <string name="weather_refresh">Refresh weather</string>
+    <string name="weather_unknown">Weather unavailable</string>
+    <string name="slideshow">Wallpaper slideshow</string>
+    <string name="slideshow_on">Turn on slideshow</string>
+    <string name="slideshow_off">Turn off slideshow</string>
+    <string name="slideshow_pick">Slideshow wallpapers</string>
+    <string name="slideshow_interval">Slideshow interval</string>
+    <string name="reorder_hint">Left/right to move an icon</string>
+    <string name="preview_prev">Previous</string>
+    <string name="preview_next">Next</string>
+    <string name="preview_choose">Select</string>
+    <string name="cancel">Cancel</string>
+    <string name="constructor">Layout</string>
+    <string name="constructor_move">Use arrows to move the panel, OK to finish</string>
+    <string name="constructor_reset">Reset position</string>
+    <string name="constructor_done">Done</string>
+    <string name="panel_wifi">Wi-Fi</string>
+    <string name="top_inputs">Inputs</string>
+    <string name="top_inputs_line1">Input</string>
+    <string name="top_inputs_line2">HDMI</string>
+    <string name="top_wifi">Wi-Fi</string>
+    <string name="top_cp_line1">Control</string>
+    <string name="top_cp_line2">Center</string>
+    <string name="panel_buttons">Buttons</string>
+    <string name="panel_clock">Clock and date</string>
+    <string name="panel_weather">Weather</string>
+    <string name="panel_favorites">Favorites</string>
+    <string name="weather_provider">Weather: Open-Meteo</string>
+    <string name="restart_launcher">Restart launcher</string>
+    <string name="launcher_restarted">Launcher restarted</string>
+    <string name="apps_refreshed">App list refreshed</string>
+    <string name="sort_apps">Sort apps</string>
+    <string name="sort_name">By name</string>
+    <string name="sort_frequency">By launch frequency</string>
+    <string name="sort_date">By install date</string>
+    <string name="sort_applied">Sorting: %1$s</string>
+    <string name="hide_app">Hide app</string>
+    <string name="restore_hidden">Restore hidden apps</string>
+    <string name="app_hidden">App hidden</string>
+    <string name="app_restored">App restored</string>
+    <string name="no_hidden_apps">No hidden apps</string>
+
+    <string-array name="background_names">
+        <item>Dark</item>
+        <item>Blue</item>
+        <item>Green</item>
+        <item>Purple</item>
+    </string-array>
+
+    <string-array name="weather_cities">
+        <item>Moscow</item>
+        <item>Saint Petersburg</item>
+        <item>Kazan</item>
+        <item>Yekaterinburg</item>
+        <item>Novosibirsk</item>
+        <item>Sochi</item>
+        <item>Vladivostok</item>
+        <item>Yanino</item>
+    </string-array>
+    <string-array name="weather_city_slugs">
+        <item>55.7558,37.6173</item>
+        <item>59.9311,30.3609</item>
+        <item>55.7961,49.1064</item>
+        <item>56.8389,60.6057</item>
+        <item>55.0084,82.9357</item>
+        <item>43.5855,39.7231</item>
+        <item>43.1155,131.8855</item>
+        <item>59.94667,30.55667</item>
+    </string-array>
+    <string-array name="slideshow_intervals">
+        <item>30 seconds</item>
+        <item>1 minute</item>
+        <item>5 minutes</item>
+        <item>15 minutes</item>
+    </string-array>
+
+    <string-array name="wallpaper_names">
+        <item>Cal Hampton</item>
+        <item>Ice Age</item>
+        <item>Groot with Headphones</item>
+        <item>Chocolate Heart</item>
+        <item>Pirates of the Caribbean</item>
+        <item>Spider-Man</item>
+        <item>New Year Tree</item>
+        <item>Red Balloon</item>
+        <item>Night Fountains</item>
+        <item>New Year House</item>
+        <item>New Year Fireplace</item>
+        <item>Champagne Glasses</item>
+        <item>Golden Ornament</item>
+        <item>New Year Candles</item>
+        <item>New Year Street</item>
+        <item>Fairy Lights</item>
+        <item>Yellow Flower</item>
+        <item>Drops on a Leaf</item>
+        <item>Autumn Drops</item>
+        <item>Coastline</item>
+        <item>Sunset in the Mountains</item>
+        <item>Moss and Stones</item>
+        <item>Colorful Balloons</item>
+        <item>Jason and Lucia - 1</item>
+        <item>Brian Heather</item>
+        <item>Jason and Lucia - Rooftop</item>
+        <item>Jason and Lucia - Shootout</item>
+        <item>Jason and Lucia Beach</item>
+        <item>Jason and Lucia - 2</item>
+        <item>Vice City</item>
+        <item>Motel</item>
+        <item>Robbery</item>
+        <item>Dunes (Glass Home)</item>
+        <item>Forest at Sunset</item>
+        <item>Snowfall in Forest (video)</item>
+        <item>Light Waves (video)</item>
+        <item>Dark Profile (video)</item>
+        <item>Cat and Bird (video)</item>
+    </string-array>
+    <string name="settings_backup">Backup settings</string>
+    <string name="settings_restore">Restore settings</string>
+    <string name="settings_backup_done">Settings saved</string>
+    <string name="settings_restore_done">Settings restored</string>
+    <string name="settings_no_backup">No backup found</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_off">Off</string>
+    <string name="sleep_5">In 5 minutes</string>
+    <string name="sleep_10">In 10 minutes</string>
+    <string name="sleep_30">In 30 minutes</string>
+    <string name="sleep_dimmed">Screen dimmed</string>
+    <string name="check_update">Check for updates</string>
+    <string name="airplay">AirPlay</string>
+    <string name="airplay_started">AirPlay receiver started</string>
+    <string name="airplay_missing">Install the AirPlay receiver from TV_OTA</string>
+    <string name="miracast_missing">Wi-Fi Display settings are unavailable on this device</string>
+    <string name="receiver_waiting">Receiver ready</string>
+    <string name="receiver_off">Receiver off</string>
+    <string name="receiver_not_installed">Not installed</string>
+    <string name="receiver_connected">Connected</string>
+    <string name="receiver_mir_waiting">Waiting</string>
+    <string name="receiver_open">Open receiver</string>
+    <string name="miracast_receiver_missing">Miracast receiver is not installed. Install Miracast Receiver (top.jast.miracastreceiver) from TV_OTA.</string>
+    <string name="update_manual_info">Current version: %1$s. Updates are checked and installed through GitHub.</string>
+    <string name="version_installed">%1$s · version installed</string>
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_up_to_date">Latest version installed (%1$s)</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_install">Download and install</string>
+    <string name="update_installed">Update installed</string>
+    <string name="update_failed">Could not install update</string>
+    <string name="update_hash_failed">APK checksum mismatch - installation cancelled</string>
+    <string name="receiver_name_title">Receiver name</string>
+    <string name="receiver_name_hint">LiquidGlassTV</string>
+    <string name="receiver_name_saved">Receiver name: %1$s</string>
+    <string name="receiver_name_root_needed">Name saved. Root access on this device is required to apply it to the receiver.</string>
+    <string name="receiver_name_applied">Receiver name updated: %1$s</string>
+
+    <string name="greeting_night">Good night</string>
+    <string name="greeting_morning">Good morning</string>
+    <string name="greeting_day">Good afternoon</string>
+    <string name="greeting_evening">Good evening</string>
+    <string name="cc_wifi_signal">Connected · %1$s · Signal %2$d/5</string>
+    <string name="cc_wifi_no_signal">Connected · %1$s</string>
+    <string name="cc_bluetooth_hint">Bluetooth settings</string>
+    <string name="clock_format_24">Time format: 24 hours</string>
+    <string name="control_center">Control Center</string>
+    <string name="date_placeholder">Saturday, November 21</string>
+    <string name="apps_grid_hint">← → ↑ ↓ - select  ·  OK - open  ·  Back - close</string>
+    <string name="cc_memory">Memory</string>
+    <string name="cc_sound">Sound</string>
+    <string name="cc_volume">40% · volume</string>
+    <string name="cc_updates">Updates</string>
+    <string name="cc_home">Home</string>
+    <string name="cc_launcher_settings">Launcher settings</string>
+    <string name="cc_tv_settings">TV settings</string>
+    <string name="cc_system_params">System preferences</string>
+    <string name="cc_tv_inputs">TV inputs</string>
+    <string name="cc_hdmi_sources">HDMI and sources</string>
+    <string name="cc_tv_channels">TV channels</string>
+    <string name="cc_channel_list">Channel list</string>
+    <string name="cc_receiver_hint">Screen and audio receiver</string>
+    <string name="cc_display_sound">Display &amp; sound</string>
+    <string name="cc_cast_title">Cast</string>
+    <string name="cc_cast_hint">AirPlay / Miracast</string>
+    <string name="hub_system">System</string>
+    <string name="hub_status">Status</string>
+    <string name="hub_ram">RAM: -</string>
+    <string name="hub_storage">Storage: -</string>
+    <string name="hub_wifi_settings">Wi-Fi settings</string>
+    <string name="hub_android_settings">Android settings</string>
+    <string name="hub_about">About</string>
+    <string name="hub_apps">Apps</string>
+    <string name="close">Close</string>
+    <string name="loading">Loading…</string>
+    <string name="weather_high_low_placeholder">High --°   Low --°</string>
+    <string name="lgt_001" formatted="false">Snow</string>
+    <string name="lgt_002" formatted="false">Rain</string>
+    <string name="lgt_003" formatted="false">Sun</string>
+    <string name="lgt_004" formatted="false">Cloudy</string>
+    <string name="lgt_005" formatted="false">Fog</string>
+    <string name="lgt_006" formatted="false">Thunderstorm</string>
+    <string name="lgt_007" formatted="false">Off</string>
+    <string name="lgt_008" formatted="false">Follow weather</string>
+    <string name="lgt_009" formatted="false">Wi-Fi Direct is not available on this device</string>
+    <string name="lgt_010" formatted="false">Wi-Fi Direct unavailable</string>
+    <string name="lgt_011" formatted="false">Could not initialize Wi-Fi Direct</string>
+    <string name="lgt_012" formatted="false">Miracast: 2.4 GHz group created</string>
+    <string name="lgt_013" formatted="false">Could not create 2.4 GHz group</string>
+    <string name="lgt_014" formatted="false">Could not reset Wi-Fi Direct group</string>
+    <string name="lgt_015" formatted="false">Wi-Fi Direct error</string>
+    <string name="lgt_016" formatted="false">AirPlay / Miracast receiver</string>
+    <string name="lgt_017" formatted="false">Download and install the screen receiver? It is needed for casting from phone and PC and requires internet. Installation only with your confirmation.</string>
+    <string name="lgt_018" formatted="false">Install</string>
+    <string name="lgt_019" formatted="false">Later</string>
+    <string name="lgt_020" formatted="false">Could not verify receiver file</string>
+    <string name="lgt_021" formatted="false">Please confirm receiver installation</string>
+    <string name="lgt_022" formatted="false">Could not start receiver installation</string>
+    <string name="lgt_023" formatted="false">30 seconds</string>
+    <string name="lgt_024" formatted="false">1 minute</string>
+    <string name="lgt_025" formatted="false">2 minutes</string>
+    <string name="lgt_026" formatted="false">5 minutes</string>
+    <string name="lgt_027" formatted="false">10 minutes</string>
+    <string name="lgt_028" formatted="false">15 minutes</string>
+    <string name="lgt_029" formatted="false"> sec</string>
+    <string name="lgt_030" formatted="false">Press OK to return</string>
+    <string name="lgt_031" formatted="false">Loading weather…</string>
+    <string name="lgt_032" formatted="false">Restore brightness</string>
+    <string name="lgt_033" formatted="false">On</string>
+    <string name="lgt_034" formatted="false">Off</string>
+    <string name="lgt_035" formatted="false">Use arrows to select a tile, OK to set as center</string>
+    <string name="lgt_036" formatted="false">Tile locked. Use arrows to choose another one.</string>
+    <string name="lgt_037" formatted="false">Tile selected as center - use arrows to move across cells, OK to lock</string>
+    <string name="lgt_038" formatted="false">Buttons</string>
+    <string name="lgt_039" formatted="false">Clock</string>
+    <string name="lgt_040" formatted="false">Weather</string>
+    <string name="lgt_041" formatted="false">Dock</string>
+    <string name="lgt_042" formatted="false"> selected</string>
+    <string name="lgt_043" formatted="false">h:mm a</string>
+    <string name="lgt_044" formatted="false">Apps</string>
+    <string name="lgt_045" formatted="false">Home screen</string>
+    <string name="lgt_046" formatted="false">Wallpaper</string>
+    <string name="lgt_047" formatted="false">About</string>
+    <string name="lgt_048" formatted="false">Dock and app list</string>
+    <string name="lgt_049" formatted="false">Appearance, weather, clock and dock</string>
+    <string name="lgt_050" formatted="false">Background and slideshow</string>
+    <string name="lgt_051" formatted="false">Version, data and updates</string>
+    <string name="lgt_052" formatted="false">Home settings</string>
+    <string name="lgt_053" formatted="false">apps</string>
+    <string name="lgt_054" formatted="false">app</string>
+    <string name="lgt_055" formatted="false">apps</string>
+    <string name="lgt_056" formatted="false">Line</string>
+    <string name="lgt_057" formatted="false">Strip</string>
+    <string name="lgt_058" formatted="false">Card</string>
+    <string name="lgt_059" formatted="false">Choose apps</string>
+    <string name="lgt_060" formatted="false"> in dock</string>
+    <string name="lgt_061" formatted="false">Sorting</string>
+    <string name="lgt_062" formatted="false">Hidden apps</string>
+    <string name="lgt_063" formatted="false">System</string>
+    <string name="lgt_064" formatted="false">Open all apps</string>
+    <string name="lgt_065" formatted="false">Uninstall or disable an app</string>
+    <string name="lgt_066" formatted="false">All apps in TV settings</string>
+    <string name="lgt_067" formatted="false">Appearance</string>
+    <string name="lgt_068" formatted="false">Control Center button</string>
+    <string name="lgt_069" formatted="false">Show weather</string>
+    <string name="lgt_070" formatted="false">Weather style</string>
+    <string name="lgt_071" formatted="false">Weather size</string>
+    <string name="lgt_072" formatted="false">Weather offset</string>
+    <string name="lgt_073" formatted="false">Weather vertical offset</string>
+    <string name="lgt_074" formatted="false">Weather and location</string>
+    <string name="lgt_075" formatted="false">Weather animation</string>
+    <string name="lgt_076" formatted="false">Clock and date</string>
+    <string name="lgt_077" formatted="false">Show clock</string>
+    <string name="lgt_078" formatted="false">Show date and weekday</string>
+    <string name="lgt_079" formatted="false">Show greeting</string>
+    <string name="lgt_080" formatted="false">Clock size</string>
+    <string name="lgt_081" formatted="false">Time vertical offset</string>
+    <string name="lgt_082" formatted="false">Clock weight</string>
+    <string name="lgt_083" formatted="false">Regular</string>
+    <string name="lgt_084" formatted="false">Bold</string>
+    <string name="lgt_085" formatted="false">Dock style</string>
+    <string name="lgt_086" formatted="false">Dock size</string>
+    <string name="lgt_087" formatted="false">Dock vertical position</string>
+    <string name="lgt_088" formatted="false">Dock display style</string>
+    <string name="lgt_089" formatted="false">With names</string>
+    <string name="lgt_090" formatted="false">No names</string>
+    <string name="lgt_091" formatted="false">Holiday</string>
+    <string name="lgt_092" formatted="false">New Year garland</string>
+    <string name="lgt_093" formatted="false">Christmas tree</string>
+    <string name="lgt_094" formatted="false">Behavior</string>
+    <string name="lgt_095" formatted="false">Night dimming</string>
+    <string name="lgt_096" formatted="false">Ambient mode</string>
+    <string name="lgt_097" formatted="false">Ambient mode delay</string>
+    <string name="lgt_098" formatted="false">Miracast channel (2.4 GHz)</string>
+    <string name="lgt_099" formatted="false">Background</string>
+    <string name="lgt_100" formatted="false">Static wallpapers</string>
+    <string name="lgt_101" formatted="false">Live wallpapers</string>
+    <string name="lgt_102" formatted="false">Slideshow</string>
+    <string name="lgt_103" formatted="false">Wallpaper slideshow</string>
+    <string name="lgt_104" formatted="false">Slideshow interval</string>
+    <string name="lgt_105" formatted="false">App</string>
+    <string name="lgt_106" formatted="false">Version</string>
+    <string name="lgt_107" formatted="false">Receiver name</string>
+    <string name="lgt_108" formatted="false">Rate the project</string>
+    <string name="lgt_109" formatted="false">GitHub QR code</string>
+    <string name="lgt_110" formatted="false">App permissions</string>
+    <string name="lgt_111" formatted="false">System settings</string>
+    <string name="lgt_112" formatted="false">System optimization</string>
+    <string name="lgt_113" formatted="false">Full cleanup</string>
+    <string name="lgt_114" formatted="false">Hide in launcher</string>
+    <string name="lgt_115" formatted="false">This feature will appear in the next update</string>
+    <string name="lgt_116" formatted="false">Current format: 24 hours, date enabled</string>
+    <string name="lgt_117" formatted="false">Glass Home wallpaper restored</string>
+    <string name="lgt_118" formatted="false">Panel transparency is already configured</string>
+    <string name="lgt_119" formatted="false">Classic</string>
+    <string name="lgt_120" formatted="false">Home screen style</string>
+    <string name="lgt_121" formatted="false">Preview</string>
+    <string name="lgt_122" formatted="false">Done</string>
+    <string name="lgt_123" formatted="false">Android does not allow the launcher on this device to disable system apps </string>
+    <string name="lgt_124" formatted="false">directly. The maximum available has been done: unused apps are hidden from all </string>
+    <string name="lgt_125" formatted="false">launcher lists and cannot be launched from it.</string>
+    <string name="lgt_126" formatted="false">Apply hiding</string>
+    <string name="lgt_127" formatted="false">Unused apps are hidden from the launcher</string>
+    <string name="lgt_128" formatted="false">Allow modifying system settings to speed up animations</string>
+    <string name="lgt_129" formatted="false">Restore</string>
+    <string name="lgt_130" formatted="false">App list restored</string>
+    <string name="lgt_131" formatted="false">Analyzing apps…</string>
+    <string name="lgt_132" formatted="false">No unused system apps found.</string>
+    <string name="lgt_133" formatted="false">Only system apps from the list will be disabled. Nothing is removed, use Restore to bring them back.</string>
+    <string name="lgt_134" formatted="false">and </string>
+    <string name="lgt_135" formatted="false">Disable</string>
+    <string name="lgt_136" formatted="false">System apps disabled</string>
+    <string name="lgt_137" formatted="false">No permission to disable apps</string>
+    <string name="lgt_138" formatted="false">Some apps could not be disabled</string>
+    <string name="lgt_139" formatted="false">System apps restored</string>
+    <string name="lgt_140" formatted="false">Could not restore apps</string>
+    <string name="lgt_141" formatted="false">Name shown when connecting over AirPlay / Miracast</string>
+    <string name="lgt_142" formatted="false">Save</string>
+    <string name="lgt_143" formatted="false">The release has no SHA-256 digest</string>
+    <string name="lgt_144" formatted="false">The release has no APK file</string>
+    <string name="lgt_145" formatted="false">Rate LiquidGlassTV on GitHub</string>
+    <string name="lgt_146" formatted="false">Scan with your phone to leave a review and rate the project</string>
+    <string name="lgt_147" formatted="false">Support the project</string>
+    <string name="lgt_148" formatted="false">Check now</string>
+    <string name="lgt_149" formatted="false">Downloading update… 0%</string>
+    <string name="lgt_150" formatted="false">Downloading update… </string>
+    <string name="lgt_151" formatted="false">Please confirm update installation</string>
+    <string name="lgt_152" formatted="false">Update signature mismatch</string>
+    <string name="lgt_153" formatted="false">unavailable</string>
+    <string name="lgt_154" formatted="false">  ·  signal </string>
+    <string name="lgt_155" formatted="false">RAM: free </string>
+    <string name="lgt_156" formatted="false"> of </string>
+    <string name="lgt_157" formatted="false">RAM: unavailable</string>
+    <string name="lgt_158" formatted="false">Storage: free </string>
+    <string name="lgt_159" formatted="false">Storage: unavailable</string>
+    <string name="lgt_160" formatted="false">RAM </string>
+    <string name="lgt_161" formatted="false">% free</string>
+    <string name="lgt_162" formatted="false">Storage: </string>
+    <string name="lgt_163" formatted="false">Channels are available in the TV app</string>
+    <string name="lgt_164" formatted="false">%.1f GB</string>
+    <string name="lgt_165" formatted="false">%.0f MB</string>
+    <string name="lgt_166" formatted="false">Coordinates</string>
+    <string name="lgt_167" formatted="false">Saint Petersburg</string>
+    <string name="lgt_168" formatted="false">Could not refresh weather</string>
+    <string name="lgt_169" formatted="false">Moscow</string>
+    <string name="lgt_170" formatted="false">Auto</string>
+    <string name="lgt_171" formatted="false">Clear</string>
+    <string name="lgt_172" formatted="false">Mostly clear</string>
+    <string name="lgt_173" formatted="false">Partly cloudy</string>
+    <string name="lgt_174" formatted="false">Overcast</string>
+    <string name="lgt_175" formatted="false">Drizzle</string>
+    <string name="lgt_176" formatted="false">Showers</string>
+    <string name="lgt_177" formatted="false">Snowfall</string>
+    <string name="lgt_178" formatted="false"> · High </string>
+    <string name="lgt_179" formatted="false">° Low </string>
+    <string name="lgt_180" formatted="false">Partly cloudy</string>
+    <string name="lgt_181" formatted="false">High </string>
+    <string name="lgt_182" formatted="false">°   Low </string>
+    <string name="lgt_183" formatted="false">Mon</string>
+    <string name="lgt_184" formatted="false">Tue</string>
+    <string name="lgt_185" formatted="false">Wed</string>
+    <string name="lgt_186" formatted="false">Thu</string>
+    <string name="lgt_187" formatted="false"> apps</string>
+    <string name="update_cancelled">Update download cancelled</string>
+    <string name="lang_title">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_ru">Russian</string>
+    <string name="lang_en">English</string>
+    <string name="lgt_188" formatted="false">Wi-Fi control</string>
+    <string name="lgt_189" formatted="false">Control center</string>
+    <string name="lgt_190" formatted="false">Wi-Fi status</string>
+    <string name="lgt_191" formatted="false">Update notification</string>
+    <string name="lgt_192" formatted="false">Current time</string>
+    <string name="lgt_193" formatted="false">Current date</string>
+    <string name="lgt_194" formatted="false">Bluetooth</string>
+    <string name="lgt_195" formatted="false">Memory</string>
+    <string name="lgt_196" formatted="false">Sound</string>
+    <string name="lgt_197" formatted="false">Updates</string>
+    <string name="lgt_198" formatted="false">Launcher settings</string>
+    <string name="lgt_199" formatted="false">System settings</string>
+    <string name="lgt_200" formatted="false">TV channels</string>
+    <string name="lgt_201" formatted="false">Sleep timer</string>
+    <string name="lgt_202" formatted="false">Bluetooth control</string>
+    <string name="lgt_203" formatted="false">Memory control</string>
+    <string name="lgt_204" formatted="false">Sound control</string>
+    <string name="lgt_205" formatted="false">Updates control</string>
+    <string name="lgt_206" formatted="false">Launcher settings control</string>
+    <string name="lgt_207" formatted="false">System settings control</string>
+    <string name="lgt_208" formatted="false">TV channels control</string>
+    <string name="lgt_209" formatted="false">Sleep timer control</string>
+    <string name="lgt_210" formatted="false">Casting control</string>
+    <string name="lgt_211" formatted="false">Memory status</string>
+    <string name="lgt_212" formatted="false">Sleep timer status</string>
+    <string name="lgt_213" formatted="false">Update available</string>
+    <string name="lgt_214" formatted="false">Number of apps</string>
+    <string name="lgt_215" formatted="false">Open launcher settings</string>
+    <string name="lgt_216" formatted="false">Open Wi-Fi settings</string>
+    <string name="lgt_217" formatted="false">Open Android settings</string>
+    <string name="lgt_218" formatted="false">About the app</string>
+    <string name="lgt_219" formatted="false">Close dialog</string>
+    <string name="lgt_220" formatted="false">RAM usage</string>
+    <string name="lgt_221" formatted="false">Storage usage</string>
+    <string name="lgt_222" formatted="false">Previous wallpaper</string>
+    <string name="lgt_223" formatted="false">Choose wallpaper</string>
+    <string name="lgt_224" formatted="false">Next wallpaper</string>
+    <string name="lgt_225" formatted="false">Wallpaper name</string>
+    <string name="lgt_226" formatted="false">Weather icon</string>
+    <string name="lgt_227" formatted="false">Temperature</string>
+    <string name="lgt_228" formatted="false">Weather conditions</string>
+    <string name="lgt_229" formatted="false">High and low temperature</string>
+    <string name="lgt_230" formatted="false">Location</string>
+    <string name="lgt_231" formatted="false">App item</string>
+    <string name="lgt_232" formatted="false">App tile</string>
+    <string name="lgt_233" formatted="false">Favorite dock app</string>
+    <string name="lgt_234" formatted="false">Favorite item</string>
+    <string name="lgt_235" formatted="false">Favorite apps list</string>
+    <string name="lgt_236" formatted="false">Apps grid</string>
+    <string name="lgt_237" formatted="false">Launcher settings content</string>
+    <string name="lgt_238" formatted="false">Weather forecast row</string>
+    <string name="lgt_241" formatted="false">Downloading AirPlay / Miracast receiver</string>
+    <string name="lgt_242" formatted="false">Downloading receiver: </string>
+    <string name="lgt_243" formatted="false">Receiver download cancelled</string>
+    <string name="lgt_244" formatted="false">Tap to install</string>
+    <string name="lgt_245" formatted="false">Open %1$s</string>
+    <string name="lgt_246" formatted="false">AirPlay / Miracast receiver: %1$s</string>
+</resources>

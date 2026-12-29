@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="720dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/glass_panel">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/hub_system"
+            android:textColor="#FFFFFFFF"
+            android:textSize="26sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/hub_status"
+            android:textColor="#8AB4F8"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/hubWifi"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Wi-Fi: -"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp" 
+            android:contentDescription="@string/lgt_190"/>
+
+        <TextView
+            android:id="@+id/hubMemory"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/hub_ram"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp" 
+            android:contentDescription="@string/lgt_220"/>
+
+        <TextView
+            android:id="@+id/hubStorage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/hub_storage"
+            android:textColor="#FFFFFFFF"
+            android:textSize="18sp" 
+            android:contentDescription="@string/lgt_221"/>
+
+        <Button
+            android:id="@+id/hubLauncherSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/cc_launcher_settings" 
+            android:contentDescription="@string/lgt_215"
+            android:nextFocusLeft="@id/hubLauncherSettings"
+            android:nextFocusRight="@id/hubLauncherSettings"
+            android:nextFocusUp="@id/hubLauncherSettings"
+            android:nextFocusDown="@id/hubWifiSettings"/>
+
+        <Button
+            android:id="@+id/hubWifiSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/hub_wifi_settings" 
+            android:contentDescription="@string/lgt_216"
+            android:nextFocusLeft="@id/hubWifiSettings"
+            android:nextFocusRight="@id/hubWifiSettings"
+            android:nextFocusUp="@id/hubLauncherSettings"
+            android:nextFocusDown="@id/hubAndroidSettings"/>
+
+        <Button
+            android:id="@+id/hubAndroidSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/hub_android_settings" 
+            android:contentDescription="@string/lgt_217"
+            android:nextFocusLeft="@id/hubAndroidSettings"
+            android:nextFocusRight="@id/hubAndroidSettings"
+            android:nextFocusUp="@id/hubWifiSettings"
+            android:nextFocusDown="@id/hubAppSettings"/>
+
+        <Button
+            android:id="@+id/hubAppSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/hub_about" 
+            android:contentDescription="@string/lgt_218"
+            android:nextFocusLeft="@id/hubAppSettings"
+            android:nextFocusRight="@id/hubAppSettings"
+            android:nextFocusUp="@id/hubAndroidSettings"
+            android:nextFocusDown="@id/hubClose"/>
+
+        <Button
+            android:id="@+id/hubClose"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/cancel" 
+            android:contentDescription="@string/lgt_219"
+            android:nextFocusLeft="@id/hubClose"
+            android:nextFocusRight="@id/hubClose"
+            android:nextFocusUp="@id/hubAppSettings"
+            android:nextFocusDown="@id/hubClose"/>
+    </LinearLayout>
+</ScrollView>

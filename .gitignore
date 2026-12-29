@@ -1,0 +1,10 @@
+/build/
+/app/build/
+/.gradle/
+/LiquidGlassTV.apk
+*.idsig
+*.jks
+*.keystore
+.idea/
+.DS_Store
+local.properties

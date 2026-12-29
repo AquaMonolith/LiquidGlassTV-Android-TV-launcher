@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dockItem"
+    android:layout_width="66dp"
+    android:layout_height="66dp"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:defaultFocusHighlightEnabled="false"
+    android:clickable="true"
+    android:focusable="true"
+    android:contentDescription="@string/lgt_233">
+
+    <FrameLayout
+        android:id="@+id/dockIconFrame"
+        android:layout_width="66dp"
+        android:layout_height="66dp"
+        android:background="@drawable/tile_bg"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <ImageView
+            android:id="@+id/dockIcon"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+</FrameLayout>
