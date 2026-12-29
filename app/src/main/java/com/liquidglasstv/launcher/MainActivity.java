@@ -2225,6 +2225,7 @@ public class MainActivity extends Activity {
                 new FocusScale.ExtraListener() {
                     @Override public void onFocus(View v, boolean hasFocus) {
                         edge.setAmbientGlow(accent, hasFocus ? 1f : 0f);
+                        if (hasFocus) scrollDockToFocused(v);
                         if (label != null) {
                             label.animate().cancel();
                             long d = AnimPolicy.duration(MainActivity.this, 180L);
@@ -2345,11 +2346,6 @@ public class MainActivity extends Activity {
                 showAppsGrid();
             }
         });
-        view.setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override public void onFocusChange(View v, boolean hasFocus) {
-                if (hasFocus) scrollDockToFocused(v);
-            }
-        });
         return view;
     }
 
@@ -2403,11 +2399,6 @@ public class MainActivity extends Activity {
         });
         view.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) { toggleFavorite((AppInfo) v.getTag()); return true; }
-        });
-        view.setOnFocusChangeListener(new View.OnFocusChangeListener() {
-            @Override public void onFocusChange(View v, boolean hasFocus) {
-                if (hasFocus) scrollDockToFocused(v);
-            }
         });
         return view;
     }
