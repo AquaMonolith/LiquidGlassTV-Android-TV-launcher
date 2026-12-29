@@ -1,261 +1,379 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="340dp"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/cc_panel_glass"
     android:orientation="vertical"
-    android:background="@android:color/transparent"
-    android:clipChildren="false"
-    android:clipToPadding="false"
-    android:padding="6dp">
+    android:padding="10dp">
 
-    <GridLayout
+    <!-- Row 1: Bluetooth / Sound -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:columnCount="2"
-        android:alignmentMode="alignMargins"
-        android:columnOrderPreserved="false"
-        android:clipChildren="false">
+        android:orientation="horizontal">
 
         <LinearLayout
             android:id="@+id/ccBluetooth"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
             android:layout_width="0dp"
             android:layout_height="54dp"
-            android:layout_columnWeight="1"
-            android:layout_marginStart="0dp"
             android:layout_marginEnd="8dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/control_card"
-            android:paddingStart="9dp"
-            android:paddingEnd="12dp"
-            android:clipChildren="false"
+            android:layout_weight="1"
+            android:background="@drawable/cc_tile_glass"
             android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
             android:focusable="true"
-            android:contentDescription="@string/lgt_202"
-            android:nextFocusLeft="@id/ccBluetooth"
-            android:nextFocusRight="@id/ccMemory"
-            android:nextFocusUp="@id/ccBluetooth"
-            android:nextFocusDown="@id/ccSound">
-            <FrameLayout
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:background="@drawable/cc_tile_circle">
-                <ImageView
-                    android:src="@drawable/ic_bluetooth"
-                    android:tint="#FF0A84FF"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:layout_gravity="center"
-                    android:scaleType="fitCenter" 
-                    android:contentDescription="@string/lgt_194"/>
-            </FrameLayout>
-            <LinearLayout
-                android:orientation="vertical"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:paddingStart="10dp">
-                <TextView
-                    android:text="Bluetooth"
-                    android:textColor="@drawable/cc_tile_title"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-                <TextView
-                    android:text="@string/cc_bluetooth_hint"
-                    android:textColor="@drawable/cc_tile_sub"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/ccMemory"
-            android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_width="0dp"
-            android:layout_height="54dp"
-            android:layout_columnWeight="1"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="0dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/control_card"
+            android:orientation="horizontal"
             android:paddingStart="9dp"
-            android:paddingEnd="12dp"
-            android:clipChildren="false"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/lgt_203"
-            android:nextFocusLeft="@id/ccBluetooth"
-            android:nextFocusRight="@id/ccMemory"
-            android:nextFocusUp="@id/ccMemory"
-            android:nextFocusDown="@id/ccUpdates">
+            android:paddingEnd="9dp">
+
             <FrameLayout
+                android:id="@+id/ccIconBluetooth"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_tile_circle">
+                android:background="@drawable/cc_badge_bt">
+
                 <ImageView
-                    android:src="@drawable/ic_cc_memory"
-                    android:tint="#FF8E8E93"
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
-                    android:scaleType="fitCenter" 
-                    android:contentDescription="@string/lgt_195"/>
+                    android:src="@drawable/ic_cc_bluetooth"
+                    android:tint="#FF64B5F6" />
             </FrameLayout>
+
             <LinearLayout
-                android:orientation="vertical"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:paddingStart="10dp">
+                android:orientation="vertical">
+
                 <TextView
-                    android:text="@string/cc_memory"
-                    android:textColor="@drawable/cc_tile_title"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:singleLine="true"
-                    android:ellipsize="end"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_bluetooth"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
                 <TextView
-                    android:id="@+id/ccMemoryStatus"
-                    android:text="-"
-                    android:textColor="@drawable/cc_tile_sub"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" 
-                    android:contentDescription="@string/lgt_211"/>
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_bluetooth_sub"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/ccSound"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
             android:layout_width="0dp"
             android:layout_height="54dp"
-            android:layout_columnWeight="1"
-            android:layout_marginStart="0dp"
-            android:layout_marginEnd="8dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/control_card"
-            android:paddingStart="9dp"
-            android:paddingEnd="12dp"
-            android:clipChildren="false"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/cc_tile_glass"
             android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
             android:focusable="true"
-            android:contentDescription="@string/lgt_204"
-            android:nextFocusLeft="@id/ccSound"
-            android:nextFocusRight="@id/ccUpdates"
-            android:nextFocusUp="@id/ccBluetooth"
-            android:nextFocusDown="@id/ccLauncher">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp">
+
             <FrameLayout
+                android:id="@+id/ccIconSound"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_tile_circle">
+                android:background="@drawable/cc_badge_sound">
+
                 <ImageView
-                    android:src="@drawable/ic_speaker"
-                    android:tint="#FF8E8E93"
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
-                    android:scaleType="fitCenter" 
-                    android:contentDescription="@string/lgt_196"/>
+                    android:src="@drawable/ic_cc_sound"
+                    android:tint="#FFFF6B8A" />
             </FrameLayout>
+
             <LinearLayout
-                android:orientation="vertical"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:paddingStart="10dp">
+                android:orientation="vertical">
+
                 <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="@string/cc_sound"
-                    android:textColor="@drawable/cc_tile_title"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
                 <TextView
-                    android:text="@string/cc_display_sound"
-                    android:textColor="@drawable/cc_tile_sub"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_sound_sub"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Row 2: Memory / HDMI inputs -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/ccMemory"
+            android:layout_width="0dp"
+            android:layout_height="54dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/cc_tile_glass"
+            android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp">
+
+            <FrameLayout
+                android:id="@+id/ccIconMemory"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/cc_badge_memory">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_cc_memory"
+                    android:tint="#FF4CE07A" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_memory"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/ccMemoryStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/ccUpdates"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
+            android:id="@+id/ccChannels"
             android:layout_width="0dp"
             android:layout_height="54dp"
-            android:layout_columnWeight="1"
             android:layout_marginStart="8dp"
-            android:layout_marginEnd="0dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/control_card"
-            android:paddingStart="9dp"
-            android:paddingEnd="12dp"
-            android:clipChildren="false"
+            android:layout_weight="1"
+            android:background="@drawable/cc_tile_glass"
             android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
             android:focusable="true"
-            android:contentDescription="@string/lgt_205"
-            android:nextFocusLeft="@id/ccSound"
-            android:nextFocusRight="@id/ccUpdates"
-            android:nextFocusUp="@id/ccMemory"
-            android:nextFocusDown="@id/ccSystem">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp">
+
             <FrameLayout
+                android:id="@+id/ccIconChannels"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_tile_circle">
+                android:background="@drawable/cc_badge_hdmi">
+
                 <ImageView
-                    android:src="@drawable/ic_cc_updates"
-                    android:tint="#FFFF9F0A"
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
-                    android:scaleType="fitCenter" 
-                    android:contentDescription="@string/lgt_197"/>
+                    android:src="@drawable/ic_cc_inputs"
+                    android:tint="#FFDDA0FF" />
             </FrameLayout>
+
             <LinearLayout
-                android:orientation="vertical"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:paddingStart="10dp">
+                android:orientation="vertical">
+
                 <TextView
-                    android:text="@string/cc_updates"
-                    android:textColor="@drawable/cc_tile_title"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:singleLine="true"
-                    android:ellipsize="end"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_tv_channels"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
                 <TextView
-                    android:text="@string/check_update"
-                    android:textColor="@drawable/cc_tile_sub"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_inputs_sub"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="11sp" />
             </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Row 3: Launcher / Updates -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/ccLauncher"
+            android:layout_width="0dp"
+            android:layout_height="54dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/cc_tile_glass"
+            android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp">
+
+            <FrameLayout
+                android:id="@+id/ccIconLauncher"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/cc_badge_launcher">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_cc_launcher"
+                    android:tint="#FF8CE0FF" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_launcher"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_launcher_sub"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/ccUpdates"
+            android:layout_width="0dp"
+            android:layout_height="54dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/cc_tile_glass"
+            android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
+            android:focusable="true"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <FrameLayout
+                    android:id="@+id/ccIconUpdates"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="@drawable/cc_badge_updates">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_cc_updates"
+                        android:tint="#FFFFC554" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/cc_updates"
+                        android:textColor="#FFFFFFFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/cc_updates_sub"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/ccUpdatesBadge"
                 android:layout_width="18dp"
@@ -269,332 +387,199 @@
                 android:textColor="#FFFFFFFF"
                 android:textSize="10sp"
                 android:textStyle="bold"
-                android:visibility="gone" 
-                android:contentDescription="@string/lgt_213"/>
-        </LinearLayout>
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/ccLauncher"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_width="0dp"
-            android:layout_height="54dp"
-            android:layout_columnWeight="1"
-            android:layout_marginStart="0dp"
-            android:layout_marginEnd="8dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/control_card"
-            android:paddingStart="9dp"
-            android:paddingEnd="12dp"
-            android:clipChildren="false"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/lgt_206"
-            android:nextFocusLeft="@id/ccLauncher"
-            android:nextFocusRight="@id/ccSystem"
-            android:nextFocusUp="@id/ccSound"
-            android:nextFocusDown="@id/ccChannels">
-            <FrameLayout
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:background="@drawable/cc_tile_circle">
-                <ImageView
-                    android:src="@drawable/ic_home_settings"
-                    android:tint="#FF0A84FF"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:layout_gravity="center"
-                    android:scaleType="fitCenter" 
-                    android:contentDescription="@string/lgt_198"/>
-            </FrameLayout>
-            <LinearLayout
-                android:orientation="vertical"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:paddingStart="10dp">
-                <TextView
-                    android:text="@string/cc_home"
-                    android:textColor="@drawable/cc_tile_title"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-                <TextView
-                    android:text="@string/cc_launcher_settings"
-                    android:textColor="@drawable/cc_tile_sub"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-        </LinearLayout>
+    <!-- Row 4: System / Sleep -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
 
         <LinearLayout
             android:id="@+id/ccSystem"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
             android:layout_width="0dp"
             android:layout_height="54dp"
-            android:layout_columnWeight="1"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="0dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/control_card"
-            android:paddingStart="9dp"
-            android:paddingEnd="12dp"
-            android:clipChildren="false"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/lgt_207"
-            android:nextFocusLeft="@id/ccLauncher"
-            android:nextFocusRight="@id/ccSystem"
-            android:nextFocusUp="@id/ccUpdates"
-            android:nextFocusDown="@id/ccSleep">
-            <FrameLayout
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:background="@drawable/cc_tile_circle">
-                <ImageView
-                    android:src="@drawable/ic_settings"
-                    android:tint="#FF8E8E93"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:layout_gravity="center"
-                    android:scaleType="fitCenter" 
-                    android:contentDescription="@string/lgt_199"/>
-            </FrameLayout>
-            <LinearLayout
-                android:orientation="vertical"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:paddingStart="10dp">
-                <TextView
-                    android:text="@string/cc_tv_settings"
-                    android:textColor="@drawable/cc_tile_title"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-                <TextView
-                    android:text="@string/cc_system_params"
-                    android:textColor="@drawable/cc_tile_sub"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/ccChannels"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_width="0dp"
-            android:layout_height="54dp"
-            android:layout_columnWeight="1"
-            android:layout_marginStart="0dp"
             android:layout_marginEnd="8dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/control_card"
-            android:paddingStart="9dp"
-            android:paddingEnd="12dp"
-            android:clipChildren="false"
+            android:layout_weight="1"
+            android:background="@drawable/cc_tile_glass"
             android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
             android:focusable="true"
-            android:contentDescription="@string/lgt_208"
-            android:nextFocusLeft="@id/ccChannels"
-            android:nextFocusRight="@id/ccSleep"
-            android:nextFocusUp="@id/ccLauncher"
-            android:nextFocusDown="@id/ccAirPlay">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp">
+
             <FrameLayout
+                android:id="@+id/ccIconSystem"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_tile_circle">
+                android:background="@drawable/cc_badge_system">
+
                 <ImageView
-                    android:src="@drawable/ic_livetv"
-                    android:tint="#FF0A84FF"
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
-                    android:scaleType="fitCenter" 
-                    android:contentDescription="@string/lgt_200"/>
+                    android:src="@drawable/ic_cc_settings"
+                    android:tint="#FFD8DBE2" />
             </FrameLayout>
+
             <LinearLayout
-                android:orientation="vertical"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:paddingStart="10dp">
+                android:orientation="vertical">
+
                 <TextView
-                    android:text="@string/cc_tv_channels"
-                    android:textColor="@drawable/cc_tile_title"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:singleLine="true"
-                    android:ellipsize="end"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_system"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
                 <TextView
-                    android:text="@string/cc_channel_list"
-                    android:textColor="@drawable/cc_tile_sub"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/cc_system_sub"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/ccSleep"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
             android:layout_width="0dp"
             android:layout_height="54dp"
-            android:layout_columnWeight="1"
             android:layout_marginStart="8dp"
-            android:layout_marginEnd="0dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/control_card"
-            android:paddingStart="9dp"
-            android:paddingEnd="12dp"
-            android:clipChildren="false"
+            android:layout_weight="1"
+            android:background="@drawable/cc_tile_glass"
             android:clickable="true"
+            android:defaultFocusHighlightEnabled="false"
             android:focusable="true"
-            android:contentDescription="@string/lgt_209"
-            android:nextFocusLeft="@id/ccChannels"
-            android:nextFocusRight="@id/ccSleep"
-            android:nextFocusUp="@id/ccSystem"
-            android:nextFocusDown="@id/ccAirPlay">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp">
+
             <FrameLayout
+                android:id="@+id/ccIconSleep"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/cc_tile_circle">
+                android:background="@drawable/cc_badge_sleep">
+
                 <ImageView
-                    android:src="@drawable/ic_screensaver"
-                    android:tint="#FF5E5CE6"
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
-                    android:scaleType="fitCenter" 
-                    android:contentDescription="@string/lgt_201"/>
+                    android:src="@drawable/ic_cc_sleep"
+                    android:tint="#FF9A98FF" />
             </FrameLayout>
+
             <LinearLayout
-                android:orientation="vertical"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:paddingStart="10dp">
+                android:orientation="vertical">
+
                 <TextView
-                    android:text="@string/sleep_timer"
-                    android:textColor="@drawable/cc_tile_title"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:singleLine="true"
-                    android:ellipsize="end"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/sleep_timer"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
                 <TextView
                     android:id="@+id/ccSleepStatus"
-                    android:text="@string/sleep_off"
-                    android:textColor="@drawable/cc_tile_sub"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" 
-                    android:contentDescription="@string/lgt_212"/>
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Row 5: wide AirPlay / Miracast card -->
+    <LinearLayout
+        android:id="@+id/ccAirPlay"
+        android:layout_width="match_parent"
+        android:layout_height="54dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/cc_tile_glass"
+        android:clickable="true"
+        android:defaultFocusHighlightEnabled="false"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="9dp"
+        android:paddingEnd="9dp">
+
+        <FrameLayout
+            android:id="@+id/ccIconAirPlay"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/cc_badge_memory">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_cc_airplay"
+                android:tint="#FF4CE07A" />
+        </FrameLayout>
 
         <LinearLayout
-            android:id="@+id/ccAirPlay"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
             android:layout_width="0dp"
-            android:layout_height="54dp"
-            android:layout_columnSpan="2"
-            android:layout_columnWeight="1"
-            android:layout_marginStart="0dp"
-            android:layout_marginEnd="0dp"
-            android:layout_marginBottom="0dp"
-            android:background="@drawable/control_card"
-            android:paddingStart="9dp"
-            android:paddingEnd="12dp"
-            android:clipChildren="false"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="@string/lgt_210"
-            android:nextFocusLeft="@id/ccAirPlay"
-            android:nextFocusRight="@id/ccAirPlay"
-            android:nextFocusUp="@id/ccSleep"
-            android:nextFocusDown="@id/ccAirPlay">
-            <LinearLayout
-                android:orientation="horizontal"
-                android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical">
-                <FrameLayout
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/cc_tile_circle">
-                    <ImageView
-                        android:src="@drawable/ic_screen_mirroring"
-                        android:tint="#FF30D158"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:scaleType="fitCenter"
-                        android:contentDescription="@string/cc_cast_title" />
-                </FrameLayout>
-                <FrameLayout
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/cc_tile_circle">
-                    <ImageView
-                        android:src="@drawable/ic_cc_miracast"
-                        android:tint="#FFFF9F0A"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:scaleType="fitCenter"
-                        android:contentDescription="@string/cc_cast_hint" />
-                </FrameLayout>
-            </LinearLayout>
-            <LinearLayout
-                android:orientation="vertical"
-                android:layout_width="0dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/cc_airplay"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:paddingStart="10dp">
-                <TextView
-                    android:text="@string/cc_cast_title"
-                    android:textColor="@drawable/cc_tile_title"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-                <TextView
-                    android:text="AirPlay / Miracast"
-                    android:textColor="@drawable/cc_tile_sub"
-                    android:textSize="11sp"
-                    android:singleLine="true"
-                    android:ellipsize="end"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/cc_airplay_sub"
+                android:textColor="#B3FFFFFF"
+                android:textSize="11sp" />
         </LinearLayout>
 
-    </GridLayout>
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/cc_ready_pill"
+            android:paddingStart="10dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp"
+            android:text="@string/cc_ready"
+            android:textColor="#FF4CE07A"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>

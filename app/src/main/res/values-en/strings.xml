@@ -460,4 +460,17 @@
     <string name="lgt_244" formatted="false">Tap to install</string>
     <string name="lgt_245" formatted="false">Open %1$s</string>
     <string name="lgt_246" formatted="false">AirPlay / Miracast receiver: %1$s</string>
+    <string name="cc_bluetooth">Bluetooth</string>
+    <string name="cc_bluetooth_sub">Devices</string>
+    <string name="cc_sound_sub">Output &amp; volume</string>
+    <string name="cc_inputs_sub">HDMI / AV</string>
+    <string name="cc_launcher">Launcher</string>
+    <string name="cc_launcher_sub">Appearance</string>
+    <string name="cc_updates_sub">Check version</string>
+    <string name="cc_system">TV Settings</string>
+    <string name="cc_system_sub">Android system</string>
+    <string name="cc_airplay">AirPlay / Miracast</string>
+    <string name="cc_airplay_sub">Screen cast</string>
+    <string name="cc_ready">Ready</string>
+    <string name="inputs_open_error">Failed to open TV inputs</string>
 </resources>

@@ -5,7 +5,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:clipChildren="false"
-    android:background="@drawable/wp33">
+    android:background="#FF0B0E14">
+
+    <View
+        android:id="@+id/staticWallpaperView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/wp33" />
 
     <TextureView
         android:id="@+id/animatedWallpaper"

@@ -1,8 +1,12 @@
 package com.liquidglasstv.launcher;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -11,6 +15,8 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
 
 public class GlassEdgeDrawable extends Drawable {
     private static final int MAX_GLOW_ALPHA = 0x99;
@@ -24,10 +30,15 @@ public class GlassEdgeDrawable extends Drawable {
     private final Paint inner = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint sweepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clipPath = new Path();
     private final RectF rect = new RectF();
+    private final Matrix sweepMatrix = new Matrix();
     private int glowColor;
     private float glowIntensity;
+    private float sweepProgress = -1f;
+    private ValueAnimator pulseAnimator;
+    private ValueAnimator sweepAnimator;
 
     public GlassEdgeDrawable(float density, int thicknessSteps, int brightnessPercent, boolean capsule) {
         this(density, thicknessSteps, brightnessPercent, capsule, 0f);
@@ -48,13 +59,96 @@ public class GlassEdgeDrawable extends Drawable {
         inner.setStyle(Paint.Style.STROKE);
         inner.setColor(0x26000000);
         glowPaint.setStyle(Paint.Style.FILL);
+        sweepPaint.setStyle(Paint.Style.FILL);
     }
 
     public void setAmbientGlow(int color, float intensity) {
+        setAmbientGlow(color, intensity, false);
+    }
+
+    public void setAmbientGlow(int color, float intensity, boolean animatePulse) {
+        stopPulse();
         glowColor = color;
         glowIntensity = Math.max(0f, Math.min(1f, intensity));
-        updateGlowShader(getBounds());
-        invalidateSelf();
+        boolean canPulse = animatePulse && glowIntensity > 0.01f
+                && ValueAnimator.areAnimatorsEnabled();
+        if (canPulse) {
+            pulseAnimator = ValueAnimator.ofFloat(0.65f, 1.0f);
+            pulseAnimator.setDuration(1400L);
+            pulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            pulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
+            pulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+            pulseAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator animation) {
+                    if (getCallback() == null) {
+                        stopPulse();
+                        return;
+                    }
+                    glowIntensity = (Float) animation.getAnimatedValue();
+                    updateGlowShader(getBounds());
+                    invalidateSelf();
+                }
+            });
+            pulseAnimator.start();
+        } else {
+            updateGlowShader(getBounds());
+            invalidateSelf();
+        }
+    }
+
+    /** One-shot diagonal light sweep across the glass when the tile receives focus. */
+    public void triggerSweep() {
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        stopSweep();
+        sweepProgress = 0f;
+        sweepAnimator = ValueAnimator.ofFloat(0f, 1f);
+        sweepAnimator.setDuration(360L);
+        sweepAnimator.setInterpolator(new DecelerateInterpolator());
+        sweepAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                if (getCallback() == null) {
+                    stopSweep();
+                    return;
+                }
+                sweepProgress = (Float) animation.getAnimatedValue();
+                invalidateSelf();
+            }
+        });
+        sweepAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                sweepProgress = -1f;
+                sweepAnimator = null;
+                invalidateSelf();
+            }
+        });
+        sweepAnimator.start();
+    }
+
+    private void stopPulse() {
+        if (pulseAnimator != null) {
+            pulseAnimator.cancel();
+            pulseAnimator = null;
+        }
+        glowIntensity = 0f;
+        glowPaint.setShader(null);
+    }
+
+    private void stopSweep() {
+        if (sweepAnimator != null) {
+            sweepAnimator.cancel();
+            sweepAnimator = null;
+        }
+        sweepProgress = -1f;
+    }
+
+    @Override
+    public boolean setVisible(boolean visible, boolean restart) {
+        if (!visible) {
+            stopPulse();
+            stopSweep();
+            invalidateSelf();
+        }
+        return super.setVisible(visible, restart);
     }
 
     @Override
@@ -68,6 +162,12 @@ public class GlassEdgeDrawable extends Drawable {
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         sheen.setShader(new LinearGradient(0, b.top, 0, b.top + h * 0.5f,
                 new int[]{white(0x2E), 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
+
+        float bandW = Math.max(24f, b.width() * 0.55f);
+        sweepPaint.setShader(new LinearGradient(0, 0, bandW, bandW * 0.45f,
+                new int[]{0x00FFFFFF, white(0x58), 0x00FFFFFF},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+
         updateGlowShader(b);
     }
 
@@ -100,17 +200,34 @@ public class GlassEdgeDrawable extends Drawable {
     @Override
     public void draw(Canvas c) {
         Rect b = getBounds();
+        if (b.isEmpty()) return;
+
         float radius = cornerPx > 0 ? cornerPx
                 : capsule ? Math.min(b.width(), b.height()) / 2f : 0.225f * b.width();
         rect.set(b);
-        if (glowIntensity > 0.01f && glowPaint.getShader() != null) {
+
+        boolean needClip = (glowIntensity > 0.01f && glowPaint.getShader() != null)
+                || (sweepProgress >= 0f && sweepPaint.getShader() != null);
+
+        if (needClip) {
             clipPath.reset();
             clipPath.addRoundRect(rect, radius, radius, Path.Direction.CW);
             c.save();
             c.clipPath(clipPath);
-            c.drawRect(rect, glowPaint);
+
+            if (glowIntensity > 0.01f && glowPaint.getShader() != null) {
+                c.drawRect(rect, glowPaint);
+            }
+            if (sweepProgress >= 0f && sweepPaint.getShader() != null) {
+                float span = b.width() * 1.6f;
+                float offset = -b.width() * 0.55f + span * sweepProgress;
+                sweepMatrix.setTranslate(b.left + offset, b.top);
+                sweepPaint.getShader().setLocalMatrix(sweepMatrix);
+                c.drawRect(rect, sweepPaint);
+            }
             c.restore();
         }
+
         c.drawRoundRect(rect, radius, radius, sheen);
         float half = rim.getStrokeWidth() / 2f;
         rect.inset(half, half);
@@ -127,6 +244,7 @@ public class GlassEdgeDrawable extends Drawable {
         inner.setAlpha(alpha);
         sheen.setAlpha(alpha);
         glowPaint.setAlpha(alpha);
+        sweepPaint.setAlpha(alpha);
         invalidateSelf();
     }
 
@@ -136,6 +254,7 @@ public class GlassEdgeDrawable extends Drawable {
         inner.setColorFilter(colorFilter);
         sheen.setColorFilter(colorFilter);
         glowPaint.setColorFilter(colorFilter);
+        sweepPaint.setColorFilter(colorFilter);
         invalidateSelf();
     }
 

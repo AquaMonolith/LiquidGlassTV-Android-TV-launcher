@@ -461,4 +461,17 @@
     <string name="lgt_244" formatted="false">Нажмите, чтобы установить</string>
     <string name="lgt_245" formatted="false">Открыть %1$s</string>
     <string name="lgt_246" formatted="false">Приёмник AirPlay / Miracast: %1$s</string>
+    <string name="cc_bluetooth">Bluetooth</string>
+    <string name="cc_bluetooth_sub">Устройства</string>
+    <string name="cc_sound_sub">Вывод и громкость</string>
+    <string name="cc_inputs_sub">HDMI / AV</string>
+    <string name="cc_launcher">Лаунчер</string>
+    <string name="cc_launcher_sub">Настройки вида</string>
+    <string name="cc_updates_sub">Проверить версию</string>
+    <string name="cc_system">Настройки ТВ</string>
+    <string name="cc_system_sub">Система Android</string>
+    <string name="cc_airplay">AirPlay / Miracast</string>
+    <string name="cc_airplay_sub">Трансляция экрана</string>
+    <string name="cc_ready">Готов</string>
+    <string name="inputs_open_error">Не удалось открыть входы ТВ</string>
 </resources>

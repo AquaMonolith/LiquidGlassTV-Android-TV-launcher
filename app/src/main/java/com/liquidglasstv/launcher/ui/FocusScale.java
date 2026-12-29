@@ -1,6 +1,7 @@
 package com.liquidglasstv.launcher.ui;
 
 import android.content.Context;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewPropertyAnimator;
 import android.view.animation.Interpolator;
@@ -57,6 +58,29 @@ public final class FocusScale {
                 Interpolator interpolator = hasFocus ? focusInterpolator : unfocusInterpolator;
                 apply(target, scale, ty, tz, duration, interpolator);
                 if (extra != null) extra.onFocus(v, hasFocus);
+            }
+        });
+    }
+
+    /** Тактильное «вдавливание» плитки при нажатии OK / Enter на пульте. */
+    public static void bindPressFeedback(final View card, final View target, final ScaleSource scaleSource) {
+        if (card == null || target == null) return;
+        card.setOnKeyListener(new View.OnKeyListener() {
+            @Override public boolean onKey(View v, int keyCode, KeyEvent event) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                    if (!AnimPolicy.enabled(v.getContext())) return false;
+                    long downMs = AnimPolicy.duration(v.getContext(), 80L);
+                    long upMs = AnimPolicy.duration(v.getContext(), 140L);
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                        target.animate().cancel();
+                        target.animate().scaleX(0.94f).scaleY(0.94f).setDuration(downMs).start();
+                    } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                        target.animate().cancel();
+                        float restore = v.hasFocus() && scaleSource != null ? scaleSource.focusedScale() : 1f;
+                        target.animate().scaleX(restore).scaleY(restore).setDuration(upMs).start();
+                    }
+                }
+                return false;
             }
         });
     }

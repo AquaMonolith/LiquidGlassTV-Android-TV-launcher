@@ -73,7 +73,9 @@ import android.widget.Toast;
 import com.liquidglasstv.launcher.compat.DeviceQuirks;
 import com.liquidglasstv.launcher.compat.RootShell;
 import com.liquidglasstv.launcher.perf.DeviceProfile;
+import com.liquidglasstv.launcher.system.MediaIslandListener;
 import com.liquidglasstv.launcher.ui.AnimPolicy;
+import com.liquidglasstv.launcher.ui.DynamicIslandView;
 import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
@@ -116,8 +118,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.8";
-    private static final int APP_VERSION_CODE = 186;
+    private static final String APP_VERSION = "0.9";
+    private static final int APP_VERSION_CODE = 187;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -246,8 +248,10 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
     private View rootView;
+    private View staticWallpaperView;
     private View uiSafeContainer;
     private View sleepOverlay;
+    private DynamicIslandView dynamicIsland;
     private TextureView animatedWallpaper;
     private MediaPlayer animPlayer;
     private Surface animSurface;
@@ -540,6 +544,15 @@ public class MainActivity extends Activity {
             e.apply();
         }
         rootView = findViewById(R.id.root);
+        staticWallpaperView = findViewById(R.id.staticWallpaperView);
+        if (staticWallpaperView != null) {
+            staticWallpaperView.setScaleX(1.03f);
+            staticWallpaperView.setScaleY(1.03f);
+        }
+        if (animatedWallpaper != null) {
+            animatedWallpaper.setScaleX(1.03f);
+            animatedWallpaper.setScaleY(1.03f);
+        }
         iconCache.resize(DeviceProfile.get(this).iconCacheKb());
         // Overscan safe area: 5% по краям только для UI, обои и эффекты занимают весь экран (U-1).
         uiSafeContainer = findViewById(R.id.uiSafeContainer);
@@ -550,9 +563,19 @@ public class MainActivity extends Activity {
         } else {
             rootView.setPadding(overscanX, overscanY, overscanX, overscanY);
         }
+        dynamicIsland = new DynamicIslandView(this);
+        dynamicIsland.setId(View.generateViewId());
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        dlp.topMargin = dpToPx(2);
+        ((ViewGroup) (uiSafeContainer != null ? uiSafeContainer : rootView)).addView(dynamicIsland, dlp);
+        dynamicIsland.setNextFocusDownId(R.id.settingsButton);
+        dynamicIsland.attach();
         wifiButton = findViewById(R.id.wifiButton);
         wifiText = (TextView) findViewById(R.id.wifiText);
         topButtons = findViewById(R.id.topButtons);
+        pinTopControlsToCorner(topButtons, dynamicIsland);
         centerBlock = findViewById(R.id.centerBlock);
         weatherPanel = findViewById(R.id.weatherPanel);
         favoritesScroll = findViewById(R.id.favoritesScroll);
@@ -638,6 +661,7 @@ public class MainActivity extends Activity {
         applyWeatherLayout();
         scheduleAmbient();
         checkReceiverInstallResult();
+        MediaIslandListener.refreshNow(this);
         resumeWeatherFx();
         applyGarland();
         applyTree();
@@ -678,6 +702,7 @@ public class MainActivity extends Activity {
         if (garlandView != null) garlandView.stop();
         if (treeView != null) treeView.stop();
         pauseAnimPlayer();
+        applyDockNeighborWave(-1);
     }
 
     private void resumeEffectsAfterDialog() {
@@ -722,8 +747,10 @@ public class MainActivity extends Activity {
         WeatherFxView fx = new WeatherFxView(this);
         fx.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        int uiIdx = uiSafeContainer != null ? root.indexOfChild(uiSafeContainer) : -1;
         int wpIdx = animatedWallpaper != null ? root.indexOfChild(animatedWallpaper) : -1;
-        root.addView(fx, wpIdx >= 0 ? wpIdx + 1 : 0);
+        int insertAt = uiIdx >= 0 ? uiIdx : (wpIdx >= 0 ? wpIdx + 1 : 0);
+        root.addView(fx, insertAt);
         weatherFx = fx;
     }
 
@@ -1181,6 +1208,7 @@ public class MainActivity extends Activity {
         }
         if (garlandView != null) garlandView.stop();
         if (treeView != null) treeView.stop();
+        if (dynamicIsland != null) dynamicIsland.detach();
         stopAnimatedWallpaper();
     }
 
@@ -1223,6 +1251,8 @@ public class MainActivity extends Activity {
                     if (target.requestFocus()) {
                         scrollDockToFocused(target);
                     }
+                } else if (event.getRepeatCount() == 0) {
+                    bounceDockEdge(code == KeyEvent.KEYCODE_DPAD_LEFT);
                 }
                 return true;
             }
@@ -1241,9 +1271,6 @@ public class MainActivity extends Activity {
                     && (id == R.id.wifiButton || id == R.id.settingsButton)) {
                 View first = favoritesContainer.getChildCount() > 0 ? favoritesContainer.getChildAt(0) : null;
                 if (first != null) first.requestFocus();
-                return true;
-            }
-            if (code == KeyEvent.KEYCODE_DPAD_UP && id == R.id.settingsButton) {
                 return true;
             }
         }
@@ -1483,6 +1510,15 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
         return new int[]{clampCol(index, DEFAULT_COLS[index]), clampRow(index, DEFAULT_ROWS[index])};
+    }
+
+    private void setWallpaperResource(int id) {
+        View target = wallpaperView();
+        if (target != null) target.setBackgroundResource(id);
+    }
+
+    private View wallpaperView() {
+        return staticWallpaperView != null ? staticWallpaperView : rootView;
     }
 
     private int safeContentWidth() {
@@ -1840,7 +1876,7 @@ public class MainActivity extends Activity {
                         prefs.edit().putBoolean(KEY_ANIM_BROKEN_PREFIX + brokenIdx, true).apply();
                         animPending = -1;
                         if (animatedWallpaper != null) animatedWallpaper.setVisibility(View.GONE);
-                        if (rootView != null) rootView.setBackgroundResource(ANIM_PREVIEW[brokenIdx]);
+                        setWallpaperResource(ANIM_PREVIEW[brokenIdx]);
                     }
                     return true;
                 }
@@ -1857,13 +1893,13 @@ public class MainActivity extends Activity {
         if (prefs.getBoolean(KEY_ANIM_BROKEN_PREFIX + idx, false)) {
             // Этот ролик уже не проигрался на устройстве: показываем статичный кадр.
             stopAnimatedWallpaper();
-            rootView.setBackgroundResource(ANIM_PREVIEW[idx]);
+            setWallpaperResource(ANIM_PREVIEW[idx]);
             applyWeatherContrast();
             return;
         }
         if (animPending != idx) animPos = 0;
         animPending = idx;
-        rootView.setBackgroundResource(ANIM_PREVIEW[idx]);
+        setWallpaperResource(ANIM_PREVIEW[idx]);
         animatedWallpaper.setVisibility(View.VISIBLE);
         if (animatedWallpaper.isAvailable()) {
             if (animSurface == null) animSurface = new Surface(animatedWallpaper.getSurfaceTexture());
@@ -1877,7 +1913,7 @@ public class MainActivity extends Activity {
             stopAnimatedWallpaper();
             int index = prefs.getInt(KEY_COLOR, 0);
             if (index < 0 || index >= COLORS.length) index = 0;
-            rootView.setBackgroundResource(COLORS[index]);
+            setWallpaperResource(COLORS[index]);
         } else {
             int index = prefs.getInt(KEY_WALLPAPER, 0);
             if (index < 0 || index >= TOTAL_WALLPAPERS) index = 0;
@@ -1894,13 +1930,13 @@ public class MainActivity extends Activity {
                         if (gen != bgGeneration) return;
                         if (drawable != null) {
                             if (AnimPolicy.enabled(MainActivity.this)) {
-                                GlassUiHelper.setBackgroundSmooth(rootView, drawable,
+                                GlassUiHelper.setBackgroundSmooth(wallpaperView(), drawable,
                                         (int) AnimPolicy.duration(MainActivity.this, 380L));
                             } else {
-                                rootView.setBackground(drawable);
+                                wallpaperView().setBackground(drawable);
                             }
                         } else {
-                            rootView.setBackgroundResource(id);
+                            setWallpaperResource(id);
                         }
                         applyWeatherContrast();
                     }
@@ -1938,7 +1974,7 @@ public class MainActivity extends Activity {
 
     private boolean isLightWeatherBackground() {
         if (!"wallpaper".equals(prefs.getString(KEY_BG_TYPE, "wallpaper"))) return false;
-        Drawable bg = rootView.getBackground();
+        Drawable bg = wallpaperView().getBackground();
         if (bg instanceof android.graphics.drawable.TransitionDrawable) {
             android.graphics.drawable.TransitionDrawable td =
                     (android.graphics.drawable.TransitionDrawable) bg;
@@ -2187,6 +2223,48 @@ public class MainActivity extends Activity {
         bindFocusTextColors(card, 1.0f, 0f);
     }
 
+    private void pinTopControlsToCorner(View topButtons, View dynamicIsland) {
+        if (topButtons != null && topButtons.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) topButtons.getLayoutParams();
+            lp.gravity = Gravity.TOP | Gravity.END;
+            lp.topMargin = dpToPx(16);
+            lp.rightMargin = dpToPx(16);
+            topButtons.setLayoutParams(lp);
+        }
+        if (dynamicIsland != null && dynamicIsland.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams dlp = (FrameLayout.LayoutParams) dynamicIsland.getLayoutParams();
+            dlp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            // Keep 2dp: island sits above the greeting block without overlapping it
+            dlp.topMargin = dpToPx(2);
+            dynamicIsland.setLayoutParams(dlp);
+        }
+    }
+
+    private void bindControlCenterFocus(final View tile, final View iconView, final boolean rotateGear) {
+        if (tile == null) return;
+        FocusScale.bind(tile, tile, new FocusScale.ScaleSource() {
+            @Override public float focusedScale() { return 1.04f; }
+        }, 0f, 0f, 160L, 140L,
+                new android.view.animation.DecelerateInterpolator(),
+                new android.view.animation.DecelerateInterpolator(),
+                false,
+                new FocusScale.ExtraListener() {
+                    @Override public void onFocus(View v, boolean hasFocus) {
+                        if (iconView == null) return;
+                        long dur = AnimPolicy.duration(v.getContext(), hasFocus ? 160L : 140L);
+                        float iconScale = hasFocus ? 1.14f : 1.0f;
+                        float rot = rotateGear ? (hasFocus ? 35f : 0f) : 0f;
+                        iconView.animate().cancel();
+                        iconView.animate()
+                                .scaleX(iconScale).scaleY(iconScale)
+                                .rotation(rot)
+                                .setDuration(dur)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                                .start();
+                    }
+                });
+    }
+
     private void bindFocusTextColors(View card, boolean needScale) {
         bindFocusTextColors(card, needScale ? 1.06f : 1.0f, needScale ? 6f : 0f);
     }
@@ -2207,32 +2285,139 @@ public class MainActivity extends Activity {
         final TextView label = (TextView) item.findViewById(R.id.dockLabel);
         AppleIcons.applyOutline(frame);
         final float density = getResources().getDisplayMetrics().density;
+
+        // Dark glass capsule for the app label so it stays readable on light wallpapers
+        if (label != null) {
+            android.graphics.drawable.GradientDrawable pillBg = new android.graphics.drawable.GradientDrawable();
+            pillBg.setColor(0xC812161F);
+            pillBg.setCornerRadius(density * 10f);
+            pillBg.setStroke(Math.max(1, Math.round(density)), 0x38FFFFFF);
+            label.setBackground(pillBg);
+            label.setPadding(dpToPx(9), dpToPx(3), dpToPx(9), dpToPx(3));
+            label.setScaleX(0.86f);
+            label.setScaleY(0.86f);
+        }
+
         final GlassEdgeDrawable edge = new GlassEdgeDrawable(density, 2, 100, 0);
         edge.setAlpha(0);
         frame.setForeground(edge);
-        FocusScale.bind(item, frame,
-                new FocusScale.ScaleSource() {
-                    @Override public float focusedScale() {
-                        return 1.10f + (8f / Math.max(1f, dpToPx(dockSizeDp())));
-                    }
-                },
+        ImageView iconView = (ImageView) item.findViewById(R.id.dockIcon);
+        final int accent = GlassUiHelper.extractAccentColor(
+                iconView != null ? iconView.getDrawable() : null, 0xFF64B5F6);
+        FocusScale.ScaleSource scaleSrc = new FocusScale.ScaleSource() {
+            @Override public float focusedScale() {
+                return 1.10f + (8f / Math.max(1f, dpToPx(dockSizeDp())));
+            }
+        };
+        FocusScale.bindPressFeedback(item, frame, scaleSrc);
+        FocusScale.bind(item, frame, scaleSrc,
                 0f, 0f, 260L, 180L,
                 new android.view.animation.OvershootInterpolator(1.6f),
                 new android.view.animation.DecelerateInterpolator(),
                 false,
                 new FocusScale.ExtraListener() {
                     @Override public void onFocus(View v, boolean hasFocus) {
+                        boolean animOn = AnimPolicy.enabled(MainActivity.this);
                         edge.setAlpha(hasFocus ? 255 : 0);
+                        edge.setAmbientGlow(accent, hasFocus ? 1f : 0f, hasFocus && animOn);
+                        if (hasFocus && animOn) edge.triggerSweep();
                         if (hasFocus) scrollDockToFocused(v);
                         if (label != null) {
                             label.animate().cancel();
                             long d = AnimPolicy.duration(MainActivity.this, 180L);
                             label.animate().alpha(hasFocus ? 1f : 0f)
+                                    .scaleX(hasFocus ? 1f : 0.86f)
+                                    .scaleY(hasFocus ? 1f : 0.86f)
                                     .translationY(hasFocus ? 0f : -4f * density)
                                     .setDuration(d).start();
                         }
+                        if (favoritesContainer != null) {
+                            if (hasFocus) {
+                                applyDockNeighborWave(favoritesContainer.indexOfChild(v));
+                            } else {
+                                rootView.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (favoritesContainer != null && !favoritesContainer.hasFocus()) {
+                                            applyDockNeighborWave(-1);
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                        if (hasFocus && animOn && favoritesContainer != null) {
+                            int idx = favoritesContainer.indexOfChild(v);
+                            int total = Math.max(1, favoritesContainer.getChildCount() - 1);
+                            float norm = (idx / (float) total) - 0.5f;
+                            float shiftPx = -norm * dpToPx(14);
+                            View bgTarget = (animatedWallpaper != null
+                                    && animatedWallpaper.getVisibility() == View.VISIBLE)
+                                    ? animatedWallpaper : staticWallpaperView;
+                            if (bgTarget != null) {
+                                bgTarget.animate().cancel();
+                                bgTarget.animate().translationX(shiftPx)
+                                        .setDuration(AnimPolicy.duration(MainActivity.this, 320L))
+                                        .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                                        .start();
+                            }
+                        }
                     }
                 });
+    }
+
+    /** Magnetic wave: neighboring dock icons gently part and lift. */
+    private void applyDockNeighborWave(int focusedIndex) {
+        if (favoritesContainer == null) return;
+        boolean animOn = AnimPolicy.enabled(this);
+        float density = getResources().getDisplayMetrics().density;
+        long dur = animOn ? AnimPolicy.duration(this, 220L) : 0L;
+
+        for (int i = 0; i < favoritesContainer.getChildCount(); i++) {
+            if (i == focusedIndex) continue;
+            View child = favoritesContainer.getChildAt(i);
+            View frame = child.findViewById(R.id.dockIconFrame);
+            if (frame == null) continue;
+
+            int dist = i - focusedIndex;
+            float targetScale = 1.0f;
+            float shiftX = 0f;
+            if (focusedIndex >= 0) {
+                if (Math.abs(dist) == 1) {
+                    targetScale = 1.05f;
+                    shiftX = (dist < 0 ? -4.5f : 4.5f) * density;
+                } else if (Math.abs(dist) == 2) {
+                    targetScale = 1.015f;
+                    shiftX = (dist < 0 ? -2.0f : 2.0f) * density;
+                }
+            }
+            frame.animate().cancel();
+            frame.animate()
+                    .scaleX(targetScale)
+                    .scaleY(targetScale)
+                    .translationX(shiftX)
+                    .setDuration(dur)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                    .start();
+        }
+    }
+
+    /** Spring bounce of the whole dock when hitting its left or right edge. */
+    private void bounceDockEdge(boolean leftEdge) {
+        if (favoritesContainer == null || !AnimPolicy.enabled(this)) return;
+        float shift = (leftEdge ? 12f : -12f) * getResources().getDisplayMetrics().density;
+        favoritesContainer.animate().cancel();
+        favoritesContainer.animate()
+                .translationX(shift)
+                .setDuration(90L)
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        favoritesContainer.animate()
+                                .translationX(0f)
+                                .setDuration(240L)
+                                .setInterpolator(new android.view.animation.OvershootInterpolator(2.2f))
+                                .start();
+                    }
+                })
+                .start();
     }
 
     private void renderFavorites() {
@@ -2273,7 +2458,11 @@ public class MainActivity extends Activity {
             int firstId = favoritesContainer.getChildAt(0).getId();
             if (wifiButton != null) wifiButton.setNextFocusDownId(firstId);
             View cpBtn = findViewById(R.id.settingsButton);
-            if (cpBtn != null) cpBtn.setNextFocusDownId(firstId);
+            if (cpBtn != null) {
+                cpBtn.setNextFocusDownId(firstId);
+                if (dynamicIsland != null) cpBtn.setNextFocusUpId(dynamicIsland.getId());
+            }
+            if (dynamicIsland != null) dynamicIsland.setNextFocusDownId(firstId);
         }
 
         ViewGroup.LayoutParams slp = favoritesScroll.getLayoutParams();
@@ -4190,7 +4379,9 @@ public class MainActivity extends Activity {
                     editor.putStringSet(key, set);
                 }
             }
-            editor.apply();
+            if (!editor.commit()) {
+                throw new IllegalStateException("Failed to persist restored settings");
+            }
             applyBackground();
             applyWeatherStyle();
             applyWeatherFx();
@@ -4256,17 +4447,25 @@ public class MainActivity extends Activity {
             }
         });
 
+        bindControlCenterFocus(view.findViewById(R.id.ccBluetooth), view.findViewById(R.id.ccIconBluetooth), false);
+        bindControlCenterFocus(view.findViewById(R.id.ccSound), view.findViewById(R.id.ccIconSound), false);
+        bindControlCenterFocus(view.findViewById(R.id.ccMemory), view.findViewById(R.id.ccIconMemory), false);
+        bindControlCenterFocus(view.findViewById(R.id.ccChannels), view.findViewById(R.id.ccIconChannels), false);
+        bindControlCenterFocus(view.findViewById(R.id.ccLauncher), view.findViewById(R.id.ccIconLauncher), false);
+        bindControlCenterFocus(view.findViewById(R.id.ccUpdates), view.findViewById(R.id.ccIconUpdates), false);
+        bindControlCenterFocus(view.findViewById(R.id.ccSystem), view.findViewById(R.id.ccIconSystem), true);
+        bindControlCenterFocus(view.findViewById(R.id.ccSleep), view.findViewById(R.id.ccIconSleep), false);
+        bindControlCenterFocus(view.findViewById(R.id.ccAirPlay), view.findViewById(R.id.ccIconAirPlay), false);
+
         setControlAction(view, R.id.ccBluetooth, dialog, Settings.ACTION_BLUETOOTH_SETTINGS);
         setControlAction(view, R.id.ccSound, dialog, Settings.ACTION_SOUND_SETTINGS);
         setControlAction(view, R.id.ccSystem, dialog, Settings.ACTION_SETTINGS);
         View launcherCard = view.findViewById(R.id.ccLauncher);
-        bindFocusTextColors(launcherCard);
         launcherCard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); showLauncherSettingsPanel(); }
         });
         toastCard(view, R.id.ccMemory, dialog, getString(R.string.lgt_162) + memoryStatus.getText());
         View updatesCard = view.findViewById(R.id.ccUpdates);
-        bindFocusTextColors(updatesCard);
         updatesCard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -4277,7 +4476,6 @@ public class MainActivity extends Activity {
         View sleepCard = view.findViewById(R.id.ccSleep);
         ((TextView) view.findViewById(R.id.ccSleepStatus)).setText(
                 prefs.getString(KEY_SLEEP_STATUS, getString(R.string.sleep_off)));
-        bindFocusTextColors(sleepCard);
         sleepCard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -4285,20 +4483,20 @@ public class MainActivity extends Activity {
             }
         });
         View airPlayCard = view.findViewById(R.id.ccAirPlay);
-        bindFocusTextColors(airPlayCard);
         airPlayCard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); openAirPlay(); }
         });
         android.view.Window w = dialog.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams wlp = w.getAttributes();
             wlp.gravity = Gravity.TOP | Gravity.END;
-            wlp.x = dpToPx(34);
-            wlp.y = dpToPx(80);
+            wlp.x = dpToPx(16);
+            wlp.y = dpToPx(118);
             wlp.width = dpToPx(340);
             wlp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            wlp.dimAmount = 0.25f;
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setAttributes(wlp);
         }
         dialog.show();
@@ -4313,7 +4511,6 @@ public class MainActivity extends Activity {
     }
 
     private void setControlAction(View root, int id, final AlertDialog dialog, final String action) {
-        bindFocusTextColors(root.findViewById(id));
         root.findViewById(id).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
@@ -4325,7 +4522,6 @@ public class MainActivity extends Activity {
     
 
     private void toastCard(View root, int id, final AlertDialog dialog, final String message) {
-        bindFocusTextColors(root.findViewById(id));
         root.findViewById(id).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dialog.dismiss();
