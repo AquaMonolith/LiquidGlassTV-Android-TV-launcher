@@ -129,6 +129,10 @@
         <item>Ограбление</item>
         <item>Дюны (Glass Home)</item>
         <item>Лес на закате</item>
+        <item>Северное сияние</item>
+        <item>Альпийское озеро</item>
+        <item>Жидкое стекло</item>
+        <item>Сумеречные дюны</item>
         <item>Снег в лесу (видео)</item>
         <item>Световые волны (видео)</item>
         <item>Тёмный профиль (видео)</item>
@@ -510,4 +514,5 @@
     <string name="home_layout_classic">Classic</string>
     <string name="home_layout_compact">Compact</string>
     <string name="home_layout_focus">Focus</string>
+    <string name="wallpaper_collection">Коллекция Liquid Glass</string>
 </resources>

@@ -4,7 +4,13 @@ English | [Русский](README.md)
 
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static and video wallpapers, inline settings, and built-in update checks.
 
-Current release: 0.13.4 (build 195).
+Current release: 0.13.5 (build 196).
+
+## New in 0.13.5
+
+- Four new wallpapers in the Liquid Glass collection: Northern Lights, Alpine Lake, Liquid Glass and Twilight Dunes.
+- A gallery in wallpaper settings supports remote navigation and one-click selection.
+- Existing static and animated wallpaper selections are preserved on update.
 
 ## New in 0.13.4
 
@@ -51,7 +57,7 @@ Updates use signed APKs published through GitHub Releases.
 - Unified glass settings panel with a fixed size, collapsible sections, and inline left/right value steppers (clock size and weight, dock size, weather size and horizontal offset, weather style, wallpaper, dock labels) applied instantly to the home screen
 - Weather: Line, Card, and Strip styles, city name with max/min temperatures, Open-Meteo source
 - Weather effects: follow weather automatically, rain, snow, sun, clouds, fog, thunder, New Year garland
-- Wallpapers split into "Static wallpapers" (34 built-in) and "Live wallpapers" (4 looping silent videos), with live preview of the full working home screen
+- Wallpapers split into "Static wallpapers" (38 built-in) and "Live wallpapers" (4 looping silent videos), with live preview of the full working home screen
 - Ambient mode and night dim with configurable timeout
 - AirPlay / DLNA / Miracast receiver (`top.jast.miracastreceiver`) is downloaded and installed with your consent on first launch (SHA-256 verified); editable receiver name (default `LiquidGlassTV`)
 - Built-in system optimization: with root or device owner access, only system apps from a curated, user-confirmed plan are disabled (nothing is removed; Restore brings them back); without root, the launcher stays within regular-app capabilities and never touches the screen-off timeout

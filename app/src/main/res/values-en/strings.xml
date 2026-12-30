@@ -129,6 +129,10 @@
         <item>Robbery</item>
         <item>Dunes (Glass Home)</item>
         <item>Forest at Sunset</item>
+        <item>Northern Lights</item>
+        <item>Alpine Lake</item>
+        <item>Liquid Glass</item>
+        <item>Twilight Dunes</item>
         <item>Snowfall in Forest (video)</item>
         <item>Light Waves (video)</item>
         <item>Dark Profile (video)</item>
@@ -507,4 +511,5 @@
     <string name="home_layout_classic">Classic</string>
     <string name="home_layout_compact">Compact</string>
     <string name="home_layout_focus">Focus</string>
+    <string name="wallpaper_collection">Liquid Glass Collection</string>
 </resources>
