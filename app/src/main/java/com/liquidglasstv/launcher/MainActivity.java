@@ -5167,8 +5167,8 @@ public class MainActivity extends Activity {
         }
         dialog.show();
         if (dialog.getWindow() != null) {
-            dialog.getWindow().setLayout(Math.min(dpToPx(458), getResources().getDisplayMetrics().widthPixels - dpToPx(40)),
-                    Math.min(dpToPx(416), getResources().getDisplayMetrics().heightPixels - dpToPx(40)));
+            dialog.getWindow().setLayout(Math.min(dpToPx(440), getResources().getDisplayMetrics().widthPixels - dpToPx(40)),
+                    Math.min(dpToPx(460), getResources().getDisplayMetrics().heightPixels - dpToPx(40)));
         }
         if (AnimPolicy.enabled(this)) {
             view.setTranslationX(dpToPx(24));
