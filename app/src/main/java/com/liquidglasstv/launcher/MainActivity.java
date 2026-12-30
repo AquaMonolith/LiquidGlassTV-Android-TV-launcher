@@ -213,7 +213,6 @@ public class MainActivity extends Activity {
     private static final int[] TILE_W = {1, 3, 3, 5};
     private static final int[] TILE_H = {1, 2, 3, 1};
 
-    private static final int FEATURED_START = 24;
     private static final int FEATURED_END = 28;
     private static final int[] WALLPAPERS = {R.drawable.wp02, R.drawable.wp03, R.drawable.wp04, R.drawable.wp05, R.drawable.wp06, R.drawable.wp07, R.drawable.wp08, R.drawable.wp09, R.drawable.wp10, R.drawable.wp11, R.drawable.wp12, R.drawable.wp13, R.drawable.wp14, R.drawable.wp15, R.drawable.wp16, R.drawable.wp17, R.drawable.wp18, R.drawable.wp19, R.drawable.wp20, R.drawable.wp21, R.drawable.wp22, R.drawable.wp23, R.drawable.wp33, R.drawable.wp34, R.drawable.wp35, R.drawable.wp36, R.drawable.wp37, R.drawable.wp38};
     private static final int WALLPAPER_COUNT = WALLPAPERS.length;
@@ -2759,110 +2758,20 @@ public class MainActivity extends Activity {
     }
 
     private void showWallpaperCollection(final AlertDialog settingsDialog) {
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        int widthDp = Math.round(dm.widthPixels / dm.density);
-        int heightDp = Math.round(dm.heightPixels / dm.density);
-        int thumbW = Math.max(100, Math.min(290, Math.min((widthDp - 112) / 2,
-                Math.round(((heightDp - 156) / 2f - 50) * 16f / 9f))));
-        int thumbWidth = dpToPx(thumbW);
-        int thumbHeight = Math.round(thumbWidth * 9f / 16f);
-        int pad = dpToPx(8);
-        int gap = dpToPx(14);
-        int cardWidth = thumbWidth + pad * 2;
-
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dpToPx(18), dpToPx(12), dpToPx(18), dpToPx(18));
-        content.setBackgroundColor(0xFF131A27);
-
-        AlertDialog gallery = new AlertDialog.Builder(this)
-                .setTitle(R.string.wallpaper_collection).setView(content).create();
-        CharSequence[] names = getResources().getStringArray(R.array.wallpaper_names);
-        View[] tiles = new View[FEATURED_END - FEATURED_START];
+        List<Integer> selected = new ArrayList<>();
         int current = "wallpaper".equals(prefs.getString(KEY_BG_TYPE, "wallpaper"))
                 ? prefs.getInt(KEY_WALLPAPER, -1) : -1;
-        int selectedPosition = current >= FEATURED_START && current < FEATURED_END
-                ? current - FEATURED_START : 0;
-        for (int i = 0; i < tiles.length; i += 2) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_HORIZONTAL);
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) rowLp.topMargin = gap;
-            content.addView(row, rowLp);
-            for (int j = i; j < Math.min(i + 2, tiles.length); j++) {
-                final int index = FEATURED_START + j;
-                LinearLayout tile = new LinearLayout(this);
-                tile.setId(View.generateViewId());
-                tile.setOrientation(LinearLayout.VERTICAL);
-                tile.setPadding(pad, pad, pad, pad);
-                tile.setFocusable(true);
-                tile.setClickable(true);
-                tile.setDefaultFocusHighlightEnabled(false);
-                tile.setContentDescription(names[index]);
-                android.graphics.drawable.StateListDrawable background = new android.graphics.drawable.StateListDrawable();
-                GradientDrawable focused = new GradientDrawable();
-                focused.setColor(0xFF303D52);
-                focused.setCornerRadius(dpToPx(14));
-                focused.setStroke(dpToPx(2), 0xFFE4F3FF);
-                GradientDrawable normal = new GradientDrawable();
-                normal.setColor(0xFF202A3A);
-                normal.setCornerRadius(dpToPx(14));
-                normal.setStroke(dpToPx(1), current == index ? 0xFF74ABD9 : 0xFF42516A);
-                background.addState(new int[]{android.R.attr.state_focused}, focused);
-                background.addState(new int[]{}, normal);
-                tile.setBackground(background);
-                LinearLayout.LayoutParams tileLp = new LinearLayout.LayoutParams(cardWidth,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (j % 2 == 0) tileLp.rightMargin = gap;
-                row.addView(tile, tileLp);
-
-                ImageView image = new ImageView(this);
-                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                GradientDrawable shape = new GradientDrawable();
-                shape.setColor(0xFF101722);
-                shape.setCornerRadius(dpToPx(10));
-                image.setBackground(shape);
-                image.setClipToOutline(true);
-                image.setImageDrawable(WallpaperLoader.decodeThumb(this, WALLPAPERS[index]));
-                tile.addView(image, new LinearLayout.LayoutParams(thumbWidth, thumbHeight));
-
-                TextView label = new TextView(this);
-                label.setText(names[index]);
-                label.setTextColor(Color.WHITE);
-                label.setTextSize(15);
-                label.setSingleLine(true);
-                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                label.setGravity(Gravity.CENTER_VERTICAL);
-                LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(30));
-                labelLp.topMargin = dpToPx(4);
-                tile.addView(label, labelLp);
-                tile.setOnClickListener(v -> {
+        if (current >= 0 && current < WALLPAPER_COUNT) selected.add(current);
+        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, WALLPAPERS,
+                getResources().getStringArray(R.array.wallpaper_names), selected, false,
+                R.string.lgt_100, selection -> {
+                    int index = selection.get(0);
                     prefs.edit().putString(KEY_BG_TYPE, "wallpaper").putInt(KEY_WALLPAPER, index).apply();
                     applyBackground();
+                    applyWeatherStyle();
                     scheduleSlideshow();
-                    gallery.dismiss();
                     settingsDialog.dismiss();
                 });
-                tiles[j] = tile;
-            }
-        }
-        for (int i = 0; i < tiles.length; i++) {
-            if (i % 2 == 0 && i + 1 < tiles.length) tiles[i].setNextFocusRightId(tiles[i + 1].getId());
-            if (i % 2 == 1) tiles[i].setNextFocusLeftId(tiles[i - 1].getId());
-            if (i >= 2) tiles[i].setNextFocusUpId(tiles[i - 2].getId());
-            if (i + 2 < tiles.length) tiles[i].setNextFocusDownId(tiles[i + 2].getId());
-        }
-        gallery.setOnShowListener(d -> {
-            if (gallery.getWindow() != null) {
-                gallery.getWindow().setLayout(cardWidth * 2 + gap + dpToPx(64),
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-            }
-            tiles[selectedPosition].requestFocus();
-        });
-        gallery.show();
     }
 
     private void showWallpaperPreview() {
@@ -3468,62 +3377,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    private Runnable settingsWallpaperStepper(LinearLayout card, final String name,
-                                              final int base, final int count, final Runnable refresh) {
-        final LinearLayout row = settingsRowBase(card, name, null, 0, false);
-        final TextView val = new TextView(this);
-        val.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
-        val.setTextColor(0xFFFFFFFF);
-        val.setIncludeFontPadding(false);
-        val.setMaxWidth(dpToPx(170));
-        val.setSingleLine(true);
-        val.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        row.addView(val, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        final Runnable show = new Runnable() {
-            @Override public void run() {
-                int cur = prefs.getInt(KEY_WALLPAPER, 0);
-                boolean active = cur >= base && cur < base + count;
-                int sub = active ? cur - base : 0;
-                val.setText(active ? "\u2039  " + (sub + 1) + " / " + count + "  \u203A" : "\u2039  - / " + count + "  \u203A");
-            }
-        };
-        show.run();
-        final Runnable apply = new Runnable() {
-            @Override public void run() {
-                prefs.edit().putString(KEY_BG_TYPE, "wallpaper").apply();
-                applyBackground();
-                applyWeatherStyle();
-                scheduleSlideshow();
-                show.run();
-                if (refresh != null) refresh.run();
-            }
-        };
-        row.setOnKeyListener(new View.OnKeyListener() {
-            @Override public boolean onKey(View v, int keyCode, KeyEvent e) {
-                if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
-                int d = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ? 1
-                        : keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 0;
-                if (d == 0) return false;
-                int cur = prefs.getInt(KEY_WALLPAPER, 0);
-                boolean active = cur >= base && cur < base + count;
-                int next = active ? (cur - base + d + count) % count : d > 0 ? 0 : count - 1;
-                prefs.edit().putInt(KEY_WALLPAPER, base + next).apply();
-                apply.run();
-                return true;
-            }
-        });
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                int cur = prefs.getInt(KEY_WALLPAPER, 0);
-                int next = cur >= base && cur < base + count ? (cur - base + 1) % count : 0;
-                prefs.edit().putInt(KEY_WALLPAPER, base + next).apply();
-                apply.run();
-            }
-        });
-        return show;
-    }
-
     private void settingsChooser(LinearLayout card, final String name, final String prefKey, final int def,
                                  final int[] values, final String[] labels) {
         final LinearLayout row = settingsRowBase(card, name, null, 0, false);
@@ -3967,9 +3820,8 @@ public class MainActivity extends Activity {
             });
         } else if (section == 2) {
             LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_099));
-            settingsRow(g1, getString(R.string.wallpaper_collection), "", R.drawable.ic_tab_image, true,
+            settingsRow(g1, getString(R.string.lgt_100), WALLPAPER_COUNT + "", R.drawable.ic_tab_image, true,
                     dialog, () -> showWallpaperCollection(dialog));
-            settingsWallpaperStepper(g1, getString(R.string.lgt_100), 0, WALLPAPER_COUNT, null);
             LinearLayout g2 = settingsGroup(content, getString(R.string.lgt_102));
             settingsSwitch(g2, getString(R.string.lgt_103), R.drawable.ic_tab_image, KEY_SLIDESHOW, false);
             String[] intervals = getResources().getStringArray(R.array.slideshow_intervals);
@@ -5123,39 +4975,18 @@ public class MainActivity extends Activity {
     }
 
     private void showSlideshowPicker() {
-        final List<Integer> selected = slideshowSelection();
-        final CharSequence[] allNames = getResources().getStringArray(R.array.wallpaper_names);
-        final CharSequence[] names = new CharSequence[WALLPAPER_COUNT];
-        for (int i = 0; i < WALLPAPER_COUNT; i++) {
-            names[i] = i < allNames.length ? allNames[i] : ("Wallpaper " + (i + 1));
-        }
-        final boolean[] checked = new boolean[WALLPAPER_COUNT];
-        for (int i = 0; i < WALLPAPER_COUNT; i++) checked[i] = selected.contains(i);
-        new AlertDialog.Builder(this).setTitle(R.string.slideshow_pick)
-                .setMultiChoiceItems(names, checked, new DialogInterface.OnMultiChoiceClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which, boolean isChecked) {
-                        if (isChecked) {
-                            if (!selected.contains(which)) selected.add(which);
-                        } else {
-                            selected.remove(Integer.valueOf(which));
-                        }
+        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, WALLPAPERS,
+                getResources().getStringArray(R.array.wallpaper_names), slideshowSelection(), true,
+                R.string.slideshow_pick, selected -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (Integer i : selected) {
+                        if (sb.length() > 0) sb.append(",");
+                        sb.append(i);
                     }
-                })
-                .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        java.util.Collections.sort(selected);
-                        StringBuilder sb = new StringBuilder();
-                        for (Integer i : selected) {
-                            if (sb.length() > 0) sb.append(",");
-                            sb.append(i);
-                        }
-                        prefs.edit().putString(KEY_SLIDESHOW_SET, sb.toString()).commit();
-                        scheduleSlideshow();
-                        refreshSettingsSection();
-                    }
-                })
-                .setNegativeButton(R.string.cancel, null)
-                .show();
+                    prefs.edit().putString(KEY_SLIDESHOW_SET, sb.toString()).apply();
+                    scheduleSlideshow();
+                    refreshSettingsSection();
+                });
     }
 
     private void showWeatherDialog() {

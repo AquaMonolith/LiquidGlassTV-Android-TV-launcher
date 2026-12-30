@@ -46,15 +46,24 @@ public final class WallpaperLoader implements AutoCloseable {
 
     /** Preview uses its own small cache, so it never cancels the real wallpaper. */
     public WallpaperLoader(Context ctx, boolean preview) {
+        this(ctx, preview, false);
+    }
+
+    /** A gallery has its own decoder and thumbnail-sized, byte-budgeted cache. */
+    public static WallpaperLoader forGallery(Context ctx) {
+        return new WallpaperLoader(ctx, true, true);
+    }
+
+    private WallpaperLoader(Context ctx, boolean preview, boolean gallery) {
         app = ctx.getApplicationContext();
         DisplayMetrics dm = app.getResources().getDisplayMetrics();
         DeviceProfile profile = DeviceProfile.get(app);
         int width = Math.max(dm.widthPixels, dm.heightPixels);
         int height = Math.min(dm.widthPixels, dm.heightPixels);
-        targetW = preview ? Math.min(640, width) : width;
-        targetH = preview ? Math.min(360, height) : height;
+        targetW = gallery ? Math.min(240, width) : preview ? Math.min(640, width) : width;
+        targetH = gallery ? Math.min(135, height) : preview ? Math.min(360, height) : height;
         config = profile.isLowRam() || preview ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
-        cache = new LruCache<Integer, Bitmap>(preview ? 2048 : profile.wallpaperCacheKb()) {
+        cache = new LruCache<Integer, Bitmap>(gallery ? 4096 : preview ? 2048 : profile.wallpaperCacheKb()) {
             @Override
             protected int sizeOf(Integer key, Bitmap value) {
                 return Math.max(1, (value.getAllocationByteCount() + 1023) / 1024);
