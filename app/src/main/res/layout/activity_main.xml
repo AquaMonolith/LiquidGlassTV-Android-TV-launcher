@@ -279,5 +279,14 @@
             android:descendantFocusability="afterDescendants" />
     </com.liquidglasstv.launcher.ui.DockScrollView>
 
+    <include
+        layout="@layout/home_quick_panel"
+        android:layout_width="340dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="76dp"
+        android:layout_marginEnd="48dp"
+        android:visibility="gone" />
+
     </FrameLayout>
 </FrameLayout>

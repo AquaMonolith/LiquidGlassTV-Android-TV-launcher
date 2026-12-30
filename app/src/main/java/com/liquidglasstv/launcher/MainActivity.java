@@ -85,6 +85,7 @@ import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
 import com.liquidglasstv.launcher.ui.GlassDesign;
 import com.liquidglasstv.launcher.ui.HomeComposition;
+import com.liquidglasstv.launcher.ui.HomeQuickPanelController;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
 import com.liquidglasstv.launcher.update.ApkInstallReceiver;
 import com.liquidglasstv.launcher.update.ApkInstaller;
@@ -127,8 +128,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.13.12";
-    private static final int APP_VERSION_CODE = 203;
+    private static final String APP_VERSION = BuildConfig.VERSION_NAME;
+    private static final int APP_VERSION_CODE = BuildConfig.VERSION_CODE;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -295,6 +296,10 @@ public class MainActivity extends Activity {
     private View centerBlock;
     private View weatherPanel;
     private View favoritesScroll;
+    private View homeControlPanel;
+    private HomeQuickPanelController homeQuickPanelController;
+    private String appliedHomeLayout;
+    private boolean islandClockSurface;
     private TextView weatherIcon;
     private TextView weatherTemp;
     private TextView weatherCondition;
@@ -644,6 +649,7 @@ public class MainActivity extends Activity {
         centerBlock = findViewById(R.id.centerBlock);
         weatherPanel = findViewById(R.id.weatherPanel);
         favoritesScroll = findViewById(R.id.favoritesScroll);
+        homeControlPanel = findViewById(R.id.homeControlPanel);
 
         greetingView = (TextView) findViewById(R.id.greeting);
         clockView = (TextView) findViewById(R.id.clock);
@@ -692,6 +698,7 @@ public class MainActivity extends Activity {
         settingsButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showControlCenter(); }
         });
+        bindHomeQuickPanel();
         wifiButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } catch (Exception ignored) {}
@@ -1298,14 +1305,50 @@ public class MainActivity extends Activity {
         }
         if (dateView != null) dateView.setVisibility(showDate ? View.VISIBLE : View.GONE);
         if (centerBlock != null) centerBlock.setVisibility(showClock || showGreeting || showDate ? View.VISIBLE : View.GONE);
+        if (centerBlock != null) {
+            boolean useIslandSurface = "islands".equals(layout);
+            if (islandClockSurface != useIslandSurface) {
+                centerBlock.setBackgroundResource(useIslandSurface ? R.drawable.glass_panel : 0);
+                int inset = useIslandSurface ? dpToPx(18) : 0;
+                centerBlock.setPadding(inset, inset, inset, inset);
+                islandClockSurface = useIslandSurface;
+            }
+        }
         if (wifiButton != null) wifiButton.setVisibility(showWifi ? View.VISIBLE : View.GONE);
-        if (topButtons != null) topButtons.setVisibility((showWifi || showCp) ? View.VISIBLE : View.GONE);
+        boolean controlCenterLayout = "control_center".equals(layout);
+        if (topButtons != null) topButtons.setVisibility((showWifi || showCp) && !controlCenterLayout
+                ? View.VISIBLE : View.GONE);
+        if (homeControlPanel != null) homeControlPanel.setVisibility(controlCenterLayout ? View.VISIBLE : View.GONE);
 
         View cp = findViewById(R.id.settingsButton);
         if (cp != null) cp.setVisibility(showCp ? View.VISIBLE : View.GONE);
         if (wifiButton != null && cp != null) {
             wifiButton.setNextFocusRightId(showCp ? R.id.settingsButton : View.NO_ID);
         }
+    }
+
+    private void bindHomeQuickPanel() {
+        if (homeControlPanel == null) return;
+        homeQuickPanelController = new HomeQuickPanelController(homeControlPanel,
+                new HomeQuickPanelController.Actions() {
+                    @Override public void onPower() {
+                        if (sleepRunnable != null) cancelSleep(null);
+                        else scheduleSleep(5, null);
+                        updateHomeQuickPowerStatus();
+                    }
+                    @Override public void onWifi() { openSettingsIntent(Settings.ACTION_WIFI_SETTINGS); }
+                    @Override public void onSound() { openSettingsIntent(Settings.ACTION_SOUND_SETTINGS); }
+                    @Override public void onApps() { showAppsGrid(); }
+                    @Override public void onSettings() { showLauncherSettingsPanel(); }
+                });
+        updateHomeQuickPowerStatus();
+    }
+
+    private void updateHomeQuickPowerStatus() {
+        if (homeQuickPanelController == null) return;
+        String current = prefs.getString(KEY_SLEEP_STATUS, "");
+        homeQuickPanelController.setPowerStatus(current.length() == 0
+                ? getString(R.string.sleep_off) : current);
     }
 
     
@@ -1691,7 +1734,17 @@ public class MainActivity extends Activity {
     }
 
     private void applySinglePosition(int index) {
-        requestHomeLayout();
+        View moving = panelByKey(PANEL_KEYS[index]);
+        if ("islands".equals(homeLayout()) && AnimPolicy.enabled(this) && moving != null) {
+            moving.animate().cancel();
+            moving.setAlpha(.82f);
+            requestHomeLayout();
+            moving.post(() -> moving.animate().alpha(1f)
+                    .setDuration(AnimPolicy.duration(this, 160L))
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start());
+        } else {
+            requestHomeLayout();
+        }
     }
 
     private void applyPositions() {
@@ -4037,13 +4090,14 @@ public class MainActivity extends Activity {
 
             LinearLayout gc = settingsGroup(content, getString(R.string.lgt_076));
             settingsStringChooser(gc, getString(R.string.home_layout_title), KEY_HOME_LAYOUT, "cinematic",
-                new String[]{"cinematic", "classic", "compact", "focus"},
-                new String[]{getString(R.string.home_layout_cinematic), getString(R.string.home_layout_classic),
+                new String[]{"cinematic", "control_center", "islands", "classic", "compact", "focus"},
+                new String[]{getString(R.string.home_layout_cinematic),
+                        getString(R.string.home_layout_control_center), getString(R.string.home_layout_islands),
+                        getString(R.string.home_layout_classic),
                         getString(R.string.home_layout_compact), getString(R.string.home_layout_focus)},
-                () -> {
-                    prefs.edit().putBoolean("home_layout_custom_positions", false).apply();
-                    applyHomeLayout();
-                });
+                () -> applyHomeLayout());
+            settingsRow(gc, getString(R.string.home_layout_customize), "", R.drawable.ic_tab_home,
+                    true, dialog, () -> showConstructorDialog());
         settingsStringChooser(gc, getString(R.string.clock_style_title), KEY_CLOCK_STYLE, "classic",
                     new String[]{"classic", "minimal", "cinematic", "compact"},
                     new String[]{getString(R.string.clock_classic), getString(R.string.clock_minimal),
@@ -5275,6 +5329,7 @@ public class MainActivity extends Activity {
         if (isSleeping()) wakeFromSleep();
         prefs.edit().remove(KEY_SLEEP_STATUS).apply();
         if (status != null) status.setText(R.string.sleep_off);
+        updateHomeQuickPowerStatus();
     }
 
     private void scheduleSleep(int minutes, final TextView status) {
@@ -5289,6 +5344,7 @@ public class MainActivity extends Activity {
         String label = getString(R.string.sleep_timer) + " · " + minutes;
         prefs.edit().putString(KEY_SLEEP_STATUS, label).apply();
         if (status != null) status.setText(label);
+        updateHomeQuickPowerStatus();
         Toast.makeText(this, getString(R.string.sleep_timer) + " " + minutes, Toast.LENGTH_SHORT).show();
     }
 
@@ -5783,10 +5839,35 @@ public class MainActivity extends Activity {
     }
 
     private void applyHomeLayout() {
+        String nextLayout = homeLayout();
+        boolean changed = appliedHomeLayout != null && !appliedHomeLayout.equals(nextLayout);
         applyHomeVisibility();
         applyWeatherStyle();
         applyAdaptiveGlass();
         requestHomeLayout();
+        appliedHomeLayout = nextLayout;
+        if (changed && AnimPolicy.enabled(this) && rootView != null) {
+            rootView.post(() -> animateHomeLayoutTransition(nextLayout));
+        }
+    }
+
+    private void animateHomeLayoutTransition(String layout) {
+        View[] views = "control_center".equals(layout)
+                ? new View[]{centerBlock, weatherPanel, homeControlPanel}
+                : "islands".equals(layout)
+                ? new View[]{centerBlock, weatherPanel, favoritesScroll, topButtons}
+                : new View[]{centerBlock, weatherPanel, favoritesScroll};
+        long duration = AnimPolicy.duration(this, 220L);
+        for (int i = 0; i < views.length; i++) {
+            View view = views[i];
+            if (view == null || view.getVisibility() != View.VISIBLE) continue;
+            view.animate().cancel();
+            view.setTranslationY(dpToPx(12));
+            view.setAlpha(.72f);
+            view.animate().translationY(0f).alpha(1f).setDuration(duration)
+                    .setStartDelay("islands".equals(layout) ? i * 55L : 0L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
     }
 
     private int dockPaddingPx() {
@@ -5831,6 +5912,9 @@ public class MainActivity extends Activity {
         if (width <= 0 || height <= 0) return;
         int gap = Math.min(dpToPx(20), Math.max(1, height / 24));
         int edge = Math.min(dpToPx(32), Math.max(1, width / 24));
+        String layout = homeLayout();
+        boolean customPositions = prefs.getBoolean("home_layout_custom_positions", false);
+        boolean customCards = "islands".equals(layout) || customPositions;
         int focusRoom = dpToPx(12);
         int top = focusRoom;
         int usableW = Math.max(1, width - focusRoom * 2);
@@ -5838,8 +5922,10 @@ public class MainActivity extends Activity {
         int controlsH = measureHome(topButtons, usableW, false);
         int controlsW = controlsH == 0 ? 0 : topButtons.getMeasuredWidth();
         if (controlsH > 0) {
-            placeHome(topButtons, HomeComposition.fit(focusRoom, top, usableW, controlsH,
-                    controlsW, controlsH, 1f, 1f, 0f, 0, 0), true);
+            if (!customCards) {
+                placeHome(topButtons, HomeComposition.fit(focusRoom, top, usableW, controlsH,
+                        controlsW, controlsH, 1f, 1f, 0f, 0, 0), true);
+            }
             top += controlsH + gap;
         }
         int islandH = measureHome(dynamicIsland, usableW, false);
@@ -5858,18 +5944,20 @@ public class MainActivity extends Activity {
         int dockHeight = dockPx + 2 * dockPaddingPx() + labelRoom + dpToPx(6);
         int maxBottom = Math.max(0, height - top - dockHeight - Math.min(dpToPx(180), height / 3) - gap);
         int dockBottom = Math.min(dpToPx(dockBottomDp()), maxBottom);
-        FrameLayout.LayoutParams dock = (FrameLayout.LayoutParams) favoritesScroll.getLayoutParams();
-        int dockGravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        if (dock.gravity != dockGravity || dock.height != dockHeight || dock.width != -1
-                || dock.bottomMargin != dockBottom || dock.topMargin != 0
-                || dock.leftMargin != 0 || dock.rightMargin != 0) {
-            dock.gravity = dockGravity;
-            dock.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            dock.height = dockHeight;
-            dock.setMargins(0, 0, 0, dockBottom);
-            dock.setMarginStart(0);
-            dock.setMarginEnd(0);
-            favoritesScroll.setLayoutParams(dock);
+        if (!customCards) {
+            FrameLayout.LayoutParams dock = (FrameLayout.LayoutParams) favoritesScroll.getLayoutParams();
+            int dockGravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            if (dock.gravity != dockGravity || dock.height != dockHeight || dock.width != -1
+                    || dock.bottomMargin != dockBottom || dock.topMargin != 0
+                    || dock.leftMargin != 0 || dock.rightMargin != 0) {
+                dock.gravity = dockGravity;
+                dock.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                dock.height = dockHeight;
+                dock.setMargins(0, 0, 0, dockBottom);
+                dock.setMarginStart(0);
+                dock.setMarginEnd(0);
+                favoritesScroll.setLayoutParams(dock);
+            }
         }
         if (favoritesScroll.getPaddingTop() != labelRoom) {
             favoritesScroll.setPadding(favoritesScroll.getPaddingLeft(), labelRoom,
@@ -5877,8 +5965,41 @@ public class MainActivity extends Activity {
         }
         int bottom = Math.max(top + 1, height - dockHeight - dockBottom - gap);
 
-        String layout = homeLayout();
-        int clockGravity = Gravity.TOP | ("cinematic".equals(layout) ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        if (customCards) {
+            int[] controlsCell = getCell(0);
+            int controlsWidth = topButtons == null ? 0 : topButtons.getMeasuredWidth();
+            int controlsHeight = topButtons == null ? 0 : topButtons.getMeasuredHeight();
+            if (controlsWidth > 0 && controlsHeight > 0) {
+                int cx = Math.round((controlsCell[0] + .5f) * width / GRID_COLS);
+                int cy = Math.round((controlsCell[1] + .5f) * height / GRID_ROWS);
+                int left = Math.max(0, Math.min(width - controlsWidth, cx - controlsWidth / 2));
+                int y = Math.max(0, Math.min(height - controlsHeight, cy - controlsHeight / 2));
+                placeHome(topButtons,
+                        new HomeComposition.Box(left, y, controlsWidth, controlsHeight, 1f), false);
+            }
+            int[] dockCell = getCell(3);
+            int dockWidth = Math.max(dpToPx(480), width * TILE_W[3] / GRID_COLS);
+            dockWidth = Math.min(width, dockWidth);
+            int dockCenterX = Math.round((dockCell[0] + .5f) * width / GRID_COLS);
+            int dockCenterY = Math.round((dockCell[1] + .5f) * height / GRID_ROWS);
+            int dockX = Math.max(0, Math.min(width - dockWidth, dockCenterX - dockWidth / 2));
+            int dockY = Math.max(0, Math.min(height - dockHeight, dockCenterY - dockHeight / 2));
+            placeHome(favoritesScroll,
+                    new HomeComposition.Box(dockX, dockY, dockWidth, dockHeight, 1f), false);
+            if (favoritesScroll instanceof android.widget.HorizontalScrollView) {
+                ((android.widget.HorizontalScrollView) favoritesScroll).setFillViewport(true);
+            }
+            if (favoritesContainer != null) {
+                favoritesContainer.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
+            }
+        } else if (favoritesScroll instanceof android.widget.HorizontalScrollView) {
+            ((android.widget.HorizontalScrollView) favoritesScroll).setFillViewport(false);
+            if (favoritesContainer != null) favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
+        }
+
+        int clockGravity = Gravity.TOP | (("cinematic".equals(layout)
+                || "control_center".equals(layout) || "islands".equals(layout))
+                ? Gravity.CENTER_HORIZONTAL : Gravity.START);
         if (((LinearLayout) centerBlock).getGravity() != clockGravity) {
             ((LinearLayout) centerBlock).setGravity(clockGravity);
         }
@@ -5917,6 +6038,18 @@ public class MainActivity extends Activity {
                 clockW, clockH, weatherW, weatherH, weatherScale, clockDx, clockDy, weatherDx, weatherDy);
         placeHome(centerBlock, boxes[0], true);
         placeHome(weatherPanel, boxes[1], true);
+
+        if ("control_center".equals(layout) && homeControlPanel != null
+                && homeControlPanel.getVisibility() == View.VISIBLE) {
+            int panelW = Math.min(dpToPx(360), Math.max(dpToPx(280), width / 3));
+            int panelH = measureHome(homeControlPanel, panelW, true);
+            if (panelH > 0) {
+                int panelRoomH = Math.max(1, bottom - top);
+                HomeComposition.Box panel = HomeComposition.fit(width - edge - panelW, top,
+                        panelW, panelRoomH, panelW, panelH, 1f, 1f, .22f, 0, 0);
+                placeHome(homeControlPanel, panel, false);
+            }
+        }
     }
 
     private void applyHomeStyle() {
@@ -6295,8 +6428,8 @@ public class MainActivity extends Activity {
         AppGridModel.Filter[] filters = AppGridModel.Filter.values();
         List<AppInfo> visible = new ArrayList<>();
         int maxW = getResources().getDisplayMetrics().widthPixels - dpToPx(48);
-        int dialogW = Math.min(maxW, dpToPx(720));
-        int columns = Math.max(2, Math.min(5, (dialogW - dpToPx(32)) / dpToPx(132)));
+        int dialogW = Math.min(maxW, dpToPx(900));
+        int columns = Math.max(2, Math.min(6, (dialogW - dpToPx(32)) / dpToPx(132)));
         grid.setNumColumns(columns);
 
         BaseAdapter adapter = new BaseAdapter() {
@@ -6391,6 +6524,13 @@ public class MainActivity extends Activity {
         refresh.run();
         dialog.show();
         pauseEffectsForDialog();
+        if (AnimPolicy.enabled(this)) {
+            view.setTranslationY(dpToPx(18));
+            view.setAlpha(0f);
+            view.animate().translationY(0f).alpha(1f)
+                    .setDuration(AnimPolicy.duration(this, 220L))
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
         if (!visible.isEmpty()) {
             grid.requestFocus();
             grid.setSelection(AppGridModel.selection(visible, appGridSelections.get(appsFilter), 0));
