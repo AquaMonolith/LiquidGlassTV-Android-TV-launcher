@@ -4404,7 +4404,7 @@ public class MainActivity extends Activity {
         } else {
             LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_105));
             settingsRow(g1, getString(R.string.lgt_106), APP_VERSION, R.drawable.ic_tab_info, false, dialog,
-                    () -> GlassToast.makeText(MainActivity.this, getString(R.string.app_name) + " " + APP_VERSION + " — by Aqua Monolith", Toast.LENGTH_SHORT).show());
+                    () -> GlassToast.makeText(MainActivity.this, getString(R.string.app_name) + " " + APP_VERSION + " — by AquaMonolith", Toast.LENGTH_SHORT).show());
             settingsRow(g1, getString(R.string.lgt_108), getString(R.string.lgt_109), R.drawable.ic_tab_info, true, dialog, this::showQrDialog);
             settingsRow(g1, getString(R.string.check_update), null, R.drawable.ic_cc_updates, false, dialog, this::showUpdateCheck);
         }
