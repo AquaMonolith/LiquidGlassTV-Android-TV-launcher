@@ -782,15 +782,18 @@ public class MainActivity extends Activity {
     }
 
     private void resumeHomeEffects() {
-        if (!canRunHomeEffects()) return;
         resumeWeatherFx();
+        if (!canRunHomeEffects()) return;
         applyGarland();
         applyTree();
     }
 
     private void pauseEffectsForDialog() {
         effectsPausedForDialog = true;
-        pauseHomeEffects();
+        // The small transparent Control Center leaves the weather visible.
+        if (garlandView != null) garlandView.stop();
+        if (treeView != null) treeView.stop();
+        applyWeatherFx();
         applyDockNeighborWave(-1);
     }
 
@@ -817,8 +820,11 @@ public class MainActivity extends Activity {
     private void applyWeatherFx() {
         if (weatherFx == null) return;
         weatherFx.setMode(lastWeather != null ? lastWeather.kind : WeatherFxView.CLEAR);
-        if (!canRunHomeEffects() || weatherPanel == null
-                || weatherPanel.getVisibility() != View.VISIBLE) {
+        boolean controlCenterVisible = hubOpen && hubDialog != null && hubDialog.isShowing();
+        boolean homeVisible = activityResumed && !isSleeping()
+                && (ambientView == null || ambientView.getVisibility() != View.VISIBLE)
+                && weatherPanel != null && weatherPanel.getVisibility() == View.VISIBLE;
+        if (!WeatherEffectPolicy.canAnimate(homeVisible, effectsPausedForDialog, controlCenterVisible)) {
             weatherFx.stop();
         } else {
             weatherFx.resume();
