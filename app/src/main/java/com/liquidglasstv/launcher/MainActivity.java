@@ -174,6 +174,7 @@ public class MainActivity extends Activity {
     private static final String KEY_CLOCK_24 = "clock_24";
     private static final String KEY_CLOCK_SIZE = "clock_size_sp";
     private static final String KEY_CLOCK_STYLE = "clock_style";
+    private static final String KEY_HOME_LAYOUT = "home_layout";
     private static final String KEY_GLASS_OPACITY = "glass_opacity";
     private static final String KEY_GLASS_ADAPTIVE = "glass_adaptive";
     private static final String KEY_CLOCK_WEIGHT = "clock_weight";
@@ -674,7 +675,10 @@ public class MainActivity extends Activity {
             e.putString(CELL_PREFIX + "grid", "9x5a").apply();
         }
         rootView.post(new Runnable() {
-            @Override public void run() { applyPositions(); }
+            @Override public void run() {
+                if (prefs.getBoolean("home_layout_custom_positions", false)) applyPositions();
+                applyHomeLayout();
+            }
         });
 
         renderFavorites();
@@ -1194,6 +1198,10 @@ public class MainActivity extends Activity {
         if (weatherPanel == null || centerBlock == null) return;
         centerBlock.post(new Runnable() {
             @Override public void run() {
+                if (!prefs.getBoolean("home_layout_custom_positions", false)) {
+                    applyHomeLayout();
+                    return;
+                }
                 if (prefs.contains(CELL_PREFIX + "weatherPanel")) {
                     applySinglePosition(2);
                     applyWeatherLayout();
@@ -1261,10 +1269,12 @@ public class MainActivity extends Activity {
         applyWeatherLayout();
         boolean showWeather = prefs.getBoolean(KEY_SHOW_WEATHER, true);
         String style = clockStyle();
+        String layout = homeLayout();
         boolean showGreeting = prefs.getBoolean(KEY_SHOW_GREETING, true)
-                && !"minimal".equals(style) && !"compact".equals(style);
+                && !"minimal".equals(style) && !"compact".equals(style) && !"compact".equals(layout);
         boolean showClock = prefs.getBoolean(KEY_SHOW_CLOCK, true);
-        boolean showDate = prefs.getBoolean(KEY_SHOW_DATE, true) && !"minimal".equals(style);
+        boolean showDate = prefs.getBoolean(KEY_SHOW_DATE, true) && !"minimal".equals(style)
+                && !"compact".equals(layout);
         boolean showWifi = prefs.getBoolean(KEY_SHOW_WIFI, true);
         boolean showCp = prefs.getBoolean(KEY_SHOW_CONTROL_PANEL, true);
 
@@ -1275,10 +1285,16 @@ public class MainActivity extends Activity {
             int weight = prefs.getInt(KEY_CLOCK_WEIGHT, Typeface.BOLD);
             if (weight != Typeface.NORMAL && weight != Typeface.BOLD) weight = Typeface.BOLD;
             float size = GlassDesign.clockSize(style, prefs.getInt(KEY_CLOCK_SIZE, 96), screenHeightDp());
+            if ("cinematic".equals(layout)) size = Math.min(132, screenHeightDp() * 0.24f);
+            else if ("classic".equals(layout)) size = Math.min(96, screenHeightDp() * 0.19f);
+            else if ("compact".equals(layout)) size = Math.min(64, screenHeightDp() * 0.13f);
+            else if ("focus".equals(layout)) size = Math.min(116, screenHeightDp() * 0.22f);
             clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size);
-            clockView.setTypeface(Typeface.create("cinematic".equals(style) || "minimal".equals(style)
-                    ? "sans-serif-light" : "sans-serif", "classic".equals(style) ? weight : Typeface.NORMAL));
-            clockView.setLetterSpacing("cinematic".equals(style) ? -0.035f : -0.02f);
+            boolean light = "cinematic".equals(layout) || "focus".equals(layout)
+                    || "cinematic".equals(style) || "minimal".equals(style);
+            clockView.setTypeface(Typeface.create(light ? "sans-serif-light" : "sans-serif",
+                    "classic".equals(layout) || "classic".equals(style) ? weight : Typeface.NORMAL));
+            clockView.setLetterSpacing(light ? -0.035f : -0.015f);
         }
         if (dateView != null) dateView.setVisibility(showDate ? View.VISIBLE : View.GONE);
         if (wifiButton != null) wifiButton.setVisibility(showWifi ? View.VISIBLE : View.GONE);
@@ -1669,7 +1685,8 @@ public class MainActivity extends Activity {
 
     private void saveCell(int index, int col, int row) {
         String key = PANEL_KEYS[index];
-        prefs.edit().putString(CELL_PREFIX + key, col + "," + row).apply();
+        prefs.edit().putBoolean("home_layout_custom_positions", true)
+                .putString(CELL_PREFIX + key, col + "," + row).apply();
     }
 
     private void applySinglePosition(int index) {
@@ -3853,7 +3870,15 @@ public class MainActivity extends Activity {
             }, true);
 
             LinearLayout gc = settingsGroup(content, getString(R.string.lgt_076));
-            settingsStringChooser(gc, getString(R.string.clock_style_title), KEY_CLOCK_STYLE, "classic",
+            settingsStringChooser(gc, getString(R.string.home_layout_title), KEY_HOME_LAYOUT, "cinematic",
+                new String[]{"cinematic", "classic", "compact", "focus"},
+                new String[]{getString(R.string.home_layout_cinematic), getString(R.string.home_layout_classic),
+                        getString(R.string.home_layout_compact), getString(R.string.home_layout_focus)},
+                () -> {
+                    prefs.edit().putBoolean("home_layout_custom_positions", false).apply();
+                    applyHomeLayout();
+                });
+        settingsStringChooser(gc, getString(R.string.clock_style_title), KEY_CLOCK_STYLE, "classic",
                     new String[]{"classic", "minimal", "cinematic", "compact"},
                     new String[]{getString(R.string.clock_classic), getString(R.string.clock_minimal),
                             getString(R.string.clock_cinematic), getString(R.string.clock_compact)},
@@ -5571,11 +5596,123 @@ public class MainActivity extends Activity {
     }
 
     
+    private String homeLayout() {
+        return prefs.getString(KEY_HOME_LAYOUT, "cinematic");
+    }
+
+    private void applyHomeLayout() {
+        if (centerBlock == null || weatherPanel == null || favoritesScroll == null) return;
+        String layout = homeLayout();
+        int width = safeContentWidth();
+        int height = safeContentHeight();
+        if (width <= 0 || height <= 0) return;
+        FrameLayout.LayoutParams clock = (FrameLayout.LayoutParams) centerBlock.getLayoutParams();
+        FrameLayout.LayoutParams weather = (FrameLayout.LayoutParams) weatherPanel.getLayoutParams();
+        FrameLayout.LayoutParams dock = (FrameLayout.LayoutParams) favoritesScroll.getLayoutParams();
+        int edge = dpToPx(64);
+        boolean wide = width >= dpToPx(1280);
+
+        clock.leftMargin = 0;
+        clock.rightMargin = 0;
+        clock.setMarginEnd(0);
+        weather.leftMargin = 0;
+        weather.rightMargin = 0;
+        weather.setMarginStart(0);
+        weather.setMarginEnd(0);
+
+        if ("classic".equals(layout)) {
+            clock.gravity = Gravity.TOP | Gravity.START;
+            clock.leftMargin = edge;
+            clock.topMargin = dpToPx(102);
+            ((LinearLayout) centerBlock).setGravity(Gravity.START);
+            weather.gravity = Gravity.TOP | Gravity.END;
+            weather.rightMargin = edge;
+            weather.setMarginEnd(edge);
+            weather.topMargin = dpToPx(126);
+            weatherPanel.setScaleX(1.0f);
+            weatherPanel.setScaleY(1.0f);
+            dock.height = dpToPx(136);
+            dock.bottomMargin = dpToPx(26);
+            favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
+        } else if ("compact".equals(layout)) {
+            clock.gravity = Gravity.TOP | Gravity.START;
+            clock.leftMargin = edge;
+            clock.topMargin = dpToPx(66);
+            ((LinearLayout) centerBlock).setGravity(Gravity.START);
+            weather.gravity = Gravity.TOP | Gravity.END;
+            weather.rightMargin = edge;
+            weather.setMarginEnd(edge);
+            weather.topMargin = dpToPx(72);
+            weatherPanel.setScaleX(0.82f);
+            weatherPanel.setScaleY(0.82f);
+            dock.height = dpToPx(104);
+            dock.bottomMargin = dpToPx(14);
+            favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
+        } else if ("focus".equals(layout)) {
+            clock.gravity = Gravity.TOP | Gravity.START;
+            clock.leftMargin = edge;
+            clock.topMargin = dpToPx(82);
+            ((LinearLayout) centerBlock).setGravity(Gravity.START);
+            weather.gravity = Gravity.TOP | Gravity.START;
+            weather.leftMargin = edge;
+            weather.setMarginStart(edge);
+            weather.topMargin = Math.max(dpToPx(248), height / 2 - dpToPx(20));
+            weatherPanel.setScaleX(0.94f);
+            weatherPanel.setScaleY(0.94f);
+            dock.height = dpToPx(160);
+            dock.bottomMargin = dpToPx(18);
+            favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
+        } else {
+            clock.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            clock.topMargin = dpToPx(58);
+            ((LinearLayout) centerBlock).setGravity(Gravity.CENTER_HORIZONTAL);
+            weather.gravity = Gravity.TOP | Gravity.START;
+            weather.leftMargin = edge;
+            weather.setMarginStart(edge);
+            weather.topMargin = Math.max(dpToPx(250), height / 2 - dpToPx(5));
+            weatherPanel.setScaleX(1.0f);
+            weatherPanel.setScaleY(1.0f);
+            dock.height = dpToPx(138);
+            dock.bottomMargin = dpToPx(24);
+            favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
+        }
+
+        centerBlock.setLayoutParams(clock);
+        weatherPanel.setLayoutParams(weather);
+        favoritesScroll.setLayoutParams(dock);
+        applyWeatherLayout();
+        applyHomeVisibility();
+
+        // Different visual treatment for each preset while keeping TV focus order intact.
+        int dockSize = "focus".equals(layout) ? 78
+                : "compact".equals(layout) ? 54 : ("classic".equals(layout) ? 66 : 70);
+        favoritesContainer.setPadding(dpToPx("compact".equals(layout) ? 10 : 16),
+                dpToPx("compact".equals(layout) ? 10 : 15),
+                dpToPx("compact".equals(layout) ? 10 : 16),
+                dpToPx("compact".equals(layout) ? 10 : 15));
+        prefs.edit().putInt(KEY_DOCK_SIZE, dockSize).apply();
+        renderFavorites();
+
+        if (weatherCard != null && weatherLine != null) {
+            String weatherStyle = "compact".equals(layout) ? "line" : "card";
+            prefs.edit().putString(KEY_WEATHER_STYLE, weatherStyle).apply();
+            weatherLine.setVisibility("line".equals(weatherStyle) ? View.VISIBLE : View.GONE);
+            weatherCard.setVisibility("card".equals(weatherStyle) ? View.VISIBLE : View.GONE);
+            if (weatherStrip != null) weatherStrip.setVisibility(View.GONE);
+        }
+
+        applyAdaptiveGlass();
+        rootView.requestLayout();
+    }
+
     private void applyHomeStyle() {
         ensureWeatherFx();
         applyWeatherFx();
         applyHomeVisibility();
         syncWeatherPanelBelowClock();
+        rootView.post(new Runnable() {
+            @Override public void run() { applyHomeLayout(); }
+        });
     }
 
     private void applyWeatherStyle() {

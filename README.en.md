@@ -6,6 +6,11 @@ An Android TV launcher with a liquid-glass interface: a glassOS-style dock and C
 
 The new version line starts at 0.8 (build 186). Current release: 0.10 (build 188). Version 0.11 (build 189) is awaiting release. Version 0.12 (build 190) is in development.
 
+## New in 0.13 (in development)
+
+- Four selectable home screen layouts: Cinematic, Classic, Compact, and Focus. Each changes the placement of the clock, weather, and dock, along with clock and dock scale.
+- The layout selector is available in Home Screen settings. Manual positioning remains separate.
+
 ## New in 0.12 (in development)
 
 - Liquid Glass: wallpaper-tinted glass and opacity, refined dock and focus, four clock styles, side control center, and two-column settings on wide displays.
