@@ -4,7 +4,12 @@ English | [Русский](README.md)
 
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static and video wallpapers, inline settings, and built-in update checks.
 
-Current release: 0.13.2 (build 193).
+Current release: 0.13.3 (build 194).
+
+## New in 0.13.3
+
+- The four home layouts now have distinct compositions: centered Cinematic clock, two-column Classic, compact top row, and Focus with weather opposite the clock.
+- Positions and spacing adapt to the available screen area for a better fit across TV sizes.
 
 ## New in 0.13.2
 
