@@ -32,6 +32,19 @@ public final class AnimPolicy {
         return ValueAnimator.areAnimatorsEnabled() && animatorScale > 0f && transitionScale > 0f;
     }
 
+    /** Persistent scene effects are not screen transitions. A TV may independently disable
+     * only its transition scale; that must not suppress weather or the festive trim.
+     * Still honor the actual animator duration/reduced-motion policy. */
+    public static synchronized boolean ambientEnabled(Context ctx) {
+        refresh(ctx);
+        return ValueAnimator.areAnimatorsEnabled() && animatorScale > 0f;
+    }
+
+    public static synchronized long ambientLoopDelay(Context ctx, long baseMs) {
+        if (!ambientEnabled(ctx)) return Long.MAX_VALUE;
+        return Math.max(1L, (long) (baseMs * animatorScale));
+    }
+
     /** ViewPropertyAnimator already applies the system animator scale. */
     public static synchronized long duration(Context ctx, long baseMs) {
         return enabled(ctx) ? Math.max(1L, baseMs) : 0L;

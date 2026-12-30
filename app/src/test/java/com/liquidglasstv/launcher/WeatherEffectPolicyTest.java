@@ -11,18 +11,44 @@ public class WeatherEffectPolicyTest {
         assertEquals(WeatherEffectPolicy.THUNDER, WeatherEffectPolicy.modeForCode(99, true));
         assertEquals(WeatherEffectPolicy.CLOUD, WeatherEffectPolicy.modeForCode(3, false));
         assertEquals(WeatherEffectPolicy.SUN, WeatherEffectPolicy.modeForCode(0, true));
-        assertEquals(WeatherEffectPolicy.CLEAR, WeatherEffectPolicy.modeForCode(0, false));
+        assertEquals(WeatherEffectPolicy.NIGHT, WeatherEffectPolicy.modeForCode(0, false));
+        assertEquals(WeatherEffectPolicy.NIGHT, WeatherEffectPolicy.modeForCode(1, false));
         assertEquals(WeatherEffectPolicy.CLEAR, WeatherEffectPolicy.modeForCode(-1, true));
         assertEquals(WeatherEffectPolicy.CLEAR, WeatherEffectPolicy.modeForCode(98, true));
     }
 
-    @Test public void cachedDataAndUnknownLocationCannotCreateAnimation() {
+    @Test public void untrustworthyDataAndUnknownLocationCannotCreateAnimation() {
         assertEquals(WeatherEffectPolicy.CLEAR,
                 WeatherEffectPolicy.modeForObservation(WeatherEffectPolicy.RAIN, false, true));
         assertEquals(WeatherEffectPolicy.CLEAR,
                 WeatherEffectPolicy.modeForObservation(WeatherEffectPolicy.RAIN, true, false));
         assertEquals(WeatherEffectPolicy.RAIN,
                 WeatherEffectPolicy.modeForObservation(WeatherEffectPolicy.RAIN, true, true));
+    }
+
+    @Test public void recentSameLocationCacheRemainsTrusted() {
+        long time = 10_000_000L;
+        assertTrue(WeatherEffectPolicy.canUseCache("59,30", "59,30", time, time - 30 * 60_000L));
+        assertFalse(WeatherEffectPolicy.canUseCache("59,30", "55,37", time, time - 60_000L));
+        assertFalse(WeatherEffectPolicy.canUseCache("59,30", "59,30", time, time - 121 * 60_000L));
+        assertFalse(WeatherEffectPolicy.canUseCache("59,30", "59,30", time, time + 1));
+        assertFalse(WeatherEffectPolicy.canUseCache("59,30", "59,30", time, 0));
+        assertEquals(WeatherEffectPolicy.NIGHT,
+                WeatherEffectPolicy.modeForObservation(WeatherEffectPolicy.NIGHT, true, true));
+    }
+
+    @Test public void fiveSizesAreDistinctAndScreenBounded() {
+        int[] levels = com.liquidglasstv.launcher.ui.InlineEdit.sizeLevels(
+                WeatherEffectPolicy.SIZE_MIN, WeatherEffectPolicy.SIZE_MAX);
+        assertArrayEquals(new int[]{50, 70, 90, 110, 130}, levels);
+        assertEquals(90, WeatherEffectPolicy.SIZE_DEFAULT);
+        for (int level : levels) {
+            com.liquidglasstv.launcher.ui.HomeComposition.Box narrow =
+                    com.liquidglasstv.launcher.ui.HomeComposition.place(320, 180,
+                            340, 210, level / 100f, 100, 100);
+            assertTrue(narrow.right() <= 320);
+            assertTrue(narrow.bottom() <= 180);
+        }
     }
 
     @Test public void smallerCardPreservesProportionalDeviceBudgets() {

@@ -10,7 +10,6 @@ import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -41,7 +40,6 @@ public final class WallpaperGallery {
     private final ImageView[] thumbnails;
     private final TextView[] checks;
     private final TextView count;
-    private final Button cancel;
     private final int columns;
     private final int width;
     private final int height;
@@ -178,16 +176,7 @@ public final class WallpaperGallery {
             }
         }
 
-        LinearLayout actions = new LinearLayout(context);
-        actions.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        cancel = multi ? null : button(context.getString(R.string.cancel));
-        if (cancel != null) {
-            actions.addView(cancel, new LinearLayout.LayoutParams(dp(132), dp(46)));
-            content.addView(actions, new LinearLayout.LayoutParams(-1, -2));
-        }
         dialog = builder.setView(content).create();
-        if (cancel != null) cancel.setOnClickListener(v -> dialog.dismiss());
         for (int i = 0; i < tiles.length; i++) {
             View tile = tiles[i];
             tile.setNextFocusLeftId(i % columns > 0 ? tiles[i - 1].getId() : tile.getId());
@@ -195,7 +184,6 @@ public final class WallpaperGallery {
                     ? tiles[i + 1].getId() : tile.getId());
             tile.setNextFocusUpId(i >= columns ? tiles[i - columns].getId() : tile.getId());
         }
-        if (cancel != null) cancel.setNextFocusUpId(tiles[tiles.length - 1].getId());
         loader = WallpaperLoader.forGallery(context);
         updateCount();
     }
@@ -244,10 +232,13 @@ public final class WallpaperGallery {
 
     private void updateCount() {
         int n = selection().size();
-        count.setText(context.getString(R.string.wallpaper_selected_count, n, selected.length));
+        count.setText(multi
+                ? context.getString(R.string.wallpaper_selected_count, n, selected.length) + "  ·  "
+                    + context.getString(R.string.wallpaper_multi_hint)
+                : context.getString(R.string.wallpaper_single_hint));
         for (int i = 0; i < tiles.length; i++) {
             tiles[i].setNextFocusDownId(i + columns < tiles.length
-                    ? tiles[i + columns].getId() : cancel == null ? tiles[i].getId() : cancel.getId());
+                    ? tiles[i + columns].getId() : tiles[i].getId());
         }
     }
 
@@ -259,29 +250,13 @@ public final class WallpaperGallery {
         View tile = tiles[index];
         StateListDrawable bg = new StateListDrawable();
         bg.addState(new int[]{android.R.attr.state_focused},
-                shape(0xB568777B, 0xF0FFFFFF, 16, 2));
+                shape(0xB568777B, 0xF0FFFFFF, 18, 2));
         bg.addState(new int[]{}, shape(0x703E494D,
-                selected[index] ? 0xFF65CB9B : 0x40E7F5F1, 16, selected[index] ? 2 : 1));
+                selected[index] ? 0xFF65CB9B : 0x40E7F5F1, 18, selected[index] ? 2 : 1));
         tile.setBackground(bg);
         checks[index].setVisibility(selected[index] ? View.VISIBLE : View.GONE);
         tile.setSelected(selected[index]);
         tile.setContentDescription(name(index) + (selected[index] ? " ✓" : ""));
-    }
-
-    private Button button(String text) {
-        Button b = new Button(context);
-        b.setId(View.generateViewId());
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextSize(15);
-        b.setTextColor(Color.WHITE);
-        b.setFocusable(true);
-        StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{-android.R.attr.state_enabled}, shape(0xFF20242C, 0xFF353D4A, 10, 1));
-        bg.addState(new int[]{android.R.attr.state_focused}, shape(0xFF35465E, Color.WHITE, 10, 3));
-        bg.addState(new int[]{}, shape(0xFF263447, 0xFF42516A, 10, 1));
-        b.setBackground(bg);
-        return b;
     }
 
     private GradientDrawable shape(int color, int stroke, int radius, int strokeDp) {

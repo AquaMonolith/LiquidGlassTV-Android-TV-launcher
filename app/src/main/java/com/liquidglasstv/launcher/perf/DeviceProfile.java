@@ -14,7 +14,7 @@ public final class DeviceProfile {
     private static volatile DeviceProfile instance;
 
     private final Tier hardwareTier;
-    private volatile Tier selectedTier;
+    private volatile Tier selectedTier = Tier.MID;
     private final int memoryClassMb;
     private final int cores;
     private final boolean lowRamDevice;
@@ -53,15 +53,25 @@ public final class DeviceProfile {
     }
 
     public Tier tier() {
-        return selectedTier == null ? hardwareTier : selectedTier;
+        return selectedTier;
+    }
+
+    /** Stable preference values; the retired auto mode and missing/unknown values become Balance. */
+    public static String normalizeMode(String mode) {
+        return "lite".equals(mode) || "ultra".equals(mode) ? mode : "balanced";
+    }
+
+    public static Tier tierForMode(String mode) {
+        switch (normalizeMode(mode)) {
+            case "lite": return Tier.LOW;
+            case "ultra": return Tier.HIGH;
+            default: return Tier.MID;
+        }
     }
 
     /** Explicit modes affect rendering, never the physical memory budget. */
     public void selectMode(String mode) {
-        if ("lite".equals(mode)) selectedTier = Tier.LOW;
-        else if ("balanced".equals(mode)) selectedTier = Tier.MID;
-        else if ("ultra".equals(mode)) selectedTier = Tier.HIGH;
-        else selectedTier = null;
+        selectedTier = tierForMode(mode);
     }
 
     public int memoryClassMb() {

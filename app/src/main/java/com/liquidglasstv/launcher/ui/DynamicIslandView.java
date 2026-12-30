@@ -23,18 +23,23 @@ import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import com.liquidglasstv.launcher.R;
 import com.liquidglasstv.launcher.system.MediaActions;
 import com.liquidglasstv.launcher.system.MediaIslandListener;
+import com.liquidglasstv.launcher.system.MediaTimeline;
 
 /** Compact, remote-first controls for Android media sessions only. */
 public class DynamicIslandView extends LinearLayout implements MediaIslandListener.Callback {
 
     private final ImageView coverView;
-    private final TextView titleView, subView;
+    private final TextView titleView, subView, timeView;
+    private final ProgressBar progressView;
+    private boolean tickerEnabled = true;
+    private String renderedKey = "";
     private final TextView previous, toggle, next, open;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaIslandListener.State mediaState;
@@ -51,6 +56,14 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         }
         return false;
     }
+
+    private final Runnable progressTick = new Runnable() {
+        @Override public void run() {
+            if (!tickerEnabled || mediaState == null || alertShowing || getVisibility() != VISIBLE) return;
+            updateTimeline();
+            if (mediaState.playing && !mediaState.history && mediaState.duration > 0 && mediaState.positionNow() >= 0) handler.postDelayed(this, 1000L);
+        }
+    };
 
     private final Runnable hideAlertTask = () -> {
         alertShowing = false;
@@ -102,6 +115,18 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         subView = label(ctx, 12f, 0xD7FFFFFF, false);
         textCol.addView(titleView);
         textCol.addView(subView);
+        progressView = new ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal);
+        progressView.setIndeterminate(false);
+        progressView.setMax(1000);
+        progressView.setProgressTintList(ColorStateList.valueOf(0xFFBBE1FF));
+        progressView.setProgressBackgroundTintList(ColorStateList.valueOf(0x46FFFFFF));
+        LayoutParams progressParams = new LayoutParams(dp(166), dp(4));
+        progressParams.topMargin = dp(4);
+        textCol.addView(progressView, progressParams);
+        timeView = label(ctx, 10.5f, 0xCFFFFFFF, false);
+        textCol.addView(timeView);
+        progressView.setVisibility(GONE);
+        timeView.setVisibility(GONE);
         LayoutParams textParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         textParams.rightMargin = dp(7);
         addView(textCol, textParams);
@@ -136,7 +161,7 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         if (bold) v.setTypeface(null, Typeface.BOLD);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
-        v.setMaxWidth(dp(145));
+        v.setMaxWidth(dp(180));
         return v;
     }
 
@@ -201,13 +226,50 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
     }
 
     public void refresh() {
+        tickerEnabled = true;
         MediaIslandListener.refreshNow(getContext());
         if (!alertShowing) renderState();
     }
 
+    public void pauseTicker() {
+        tickerEnabled = false;
+        handler.removeCallbacks(progressTick);
+    }
+
+    private void updateTimeline() {
+        handler.removeCallbacks(progressTick);
+        MediaIslandListener.State state = mediaState;
+        long pos = state == null ? -1 : state.positionNow();
+        int progress = state == null ? -1 : MediaTimeline.progress(pos, state.duration);
+        boolean show = !alertShowing && progress >= 0;
+        progressView.setVisibility(show ? VISIBLE : GONE);
+        timeView.setVisibility(show ? VISIBLE : GONE);
+        if (show) {
+            progressView.setProgress(progress);
+            timeView.setText(getContext().getString(R.string.di_progress_time,
+                    formatTime(pos), formatTime(state.duration)));
+        }
+    }
+
+    private String formatTime(long ms) {
+        long seconds = Math.max(0, ms / 1000L);
+        if (seconds >= 3600L)
+            return String.format(java.util.Locale.ROOT, "%d:%02d:%02d",
+                    seconds / 3600L, (seconds / 60L) % 60L, seconds % 60L);
+        return String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60L, seconds % 60L);
+    }
+
+    private void startTimeline() {
+        handler.removeCallbacks(progressTick);
+        updateTimeline();
+        if (tickerEnabled && mediaState != null && mediaState.playing && !mediaState.history && !alertShowing
+                && mediaState.duration > 0 && mediaState.positionNow() >= 0)
+            handler.postDelayed(progressTick, 1000L);
+    }
+
     private void openCurrent() {
         if (mediaState == null || alertShowing || !MediaIslandListener.openActiveSession(getContext())) {
-            Toast.makeText(getContext(), R.string.launch_error, Toast.LENGTH_SHORT).show();
+            GlassToast.makeText(getContext(), R.string.launch_error, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -266,6 +328,9 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         if (hasFocus()) return;
         alertShowing = true;
         handler.removeCallbacks(hideAlertTask);
+        handler.removeCallbacks(progressTick);
+        progressView.setVisibility(GONE);
+        timeView.setVisibility(GONE);
         coverView.setVisibility(GONE);
         titleView.setText(title + "  " + badge);
         subView.setText(subtitle);
@@ -285,8 +350,22 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
     private void renderState() {
         if (mediaState != null) {
             loadMediaApp(mediaState.packageName);
-            titleView.setText(mediaState.title.isEmpty() ? cachedMediaLabel : mediaState.title);
-            subView.setText(mediaState.artist.isEmpty() ? cachedMediaLabel : mediaState.artist);
+            String title = mediaState.title.isEmpty() ? cachedMediaLabel : mediaState.title;
+            String artist = mediaState.artist.isEmpty() ? cachedMediaLabel : mediaState.artist;
+            String key = mediaState.packageName + "\n" + mediaState.mediaId + "\n" + title + "\n" + mediaState.history;
+            boolean changed = !key.equals(renderedKey);
+            renderedKey = key;
+            titleView.setText(title);
+            if (mediaState.history) {
+                subView.setText(getContext().getString(R.string.di_history_item, cachedMediaLabel));
+            } else if (mediaState.buffering) {
+                subView.setText(getContext().getString(R.string.di_buffering, artist));
+            } else subView.setText(artist);
+            if (changed && getVisibility() == VISIBLE && tickerEnabled && AnimPolicy.enabled(getContext())) {
+                titleView.animate().cancel();
+                titleView.setAlpha(.72f);
+                titleView.animate().alpha(1f).setDuration(AnimPolicy.duration(getContext(), 180L)).start();
+            }
             if (mediaState.artwork != null) {
                 coverView.setImageBitmap(mediaState.artwork);
             } else {
@@ -295,17 +374,23 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
             coverView.setVisibility(coverView.getDrawable() == null ? GONE : VISIBLE);
             toggle.setText(mediaState.playing ? "Ⅱ" : "▶");
             toggle.setContentDescription(getContext().getString(mediaState.playing ? R.string.di_pause : R.string.di_play));
-            controls(MediaActions.supports(mediaState.actions, PlaybackState.ACTION_SKIP_TO_PREVIOUS),
-                    MediaActions.canToggle(mediaState.actions, mediaState.playing),
-                    MediaActions.supports(mediaState.actions, PlaybackState.ACTION_SKIP_TO_NEXT), true);
+            controls(!mediaState.history && MediaActions.supports(mediaState.actions, PlaybackState.ACTION_SKIP_TO_PREVIOUS),
+                    !mediaState.history && MediaActions.canToggle(mediaState.actions, mediaState.playing),
+                    !mediaState.history && MediaActions.supports(mediaState.actions, PlaybackState.ACTION_SKIP_TO_NEXT), true);
+            open.setContentDescription(getContext().getString(mediaState.history ? R.string.di_history_open : R.string.di_open));
             setFocusable(true);
             expand();
+            startTimeline();
         } else {
             if (hasFocus()) {
                 View exit = getRootView().findViewById(exitFocusId);
                 if (exit != null) exit.requestFocus();
             }
             coverView.setImageDrawable(null);
+            renderedKey = "";
+            handler.removeCallbacks(progressTick);
+            progressView.setVisibility(GONE);
+            timeView.setVisibility(GONE);
             controls(false, false, false, false);
             setFocusable(false);
             collapse();

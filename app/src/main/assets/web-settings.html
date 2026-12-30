@@ -7,7 +7,7 @@
 <title>Liquid Glass TV · Web Settings</title>
 <style>
 :root{color-scheme:dark;--text:#f5f8fc;--muted:#a9bbcb;--glass:#f1f7ff0e;--line:#c5dfff26;--accent:#8cc9ff}
-*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding:14rem}body{margin:0;color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:radial-gradient(ellipse at 30% 0,#294e6f 0,transparent 35rem),#101922}main{max-width:740px;margin:auto;padding:max(16px,env(safe-area-inset-top)) 16px 48px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 16px}.brand{font-weight:730;font-size:23px;letter-spacing:-.05em;line-height:1.2}.brand small{display:block;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;margin-top:3px}.stop{background:#ff676719;color:#ffd2d2;border:1px solid #ff676744;border-radius:20px;padding:9px 16px;font:inherit;font-weight:650;cursor:pointer}.glass{background:linear-gradient(140deg,#daeaff14,#f4fbff06);border:1px solid var(--line);border-radius:24px;box-shadow:0 12px 30px #0000001c;backdrop-filter:blur(16px)}.screen{position:sticky;top:max(0px,env(safe-area-inset-top));padding:10px;z-index:5;box-shadow:0 12px 28px #0007;background:#1a2934f5}.frame{position:relative;display:grid;place-items:center;aspect-ratio:16/9;overflow:hidden;border-radius:15px;background:#05090e}.frame img{display:block;width:100%;height:100%;object-fit:contain}.frame span{position:absolute;text-align:center;padding:20px;color:var(--muted);font-size:13px}.frame img:not([src]){visibility:hidden}.legend{display:flex;align-items:center;gap:7px;padding:9px 4px 1px;color:var(--muted);font-size:12px}.light{width:7px;height:7px;border-radius:50%;background:#c69561;flex:none}.light.live{background:#79edbd;box-shadow:0 0 9px #79edbd99}.note{font-size:12px;color:var(--muted);margin:14px 5px}.status{background:#111c29dc;border:1px solid var(--line);border-radius:13px;padding:10px 12px;font-size:12px;color:#c3e6ff;margin:12px 0}.status.error{color:#ffd2d2;border-color:#ff838344}.group{margin:20px 0}.group h2{color:#c6d9eb;font-size:14px;letter-spacing:.035em;margin:0 5px 8px;font-weight:650}.controls{overflow:hidden}.row{display:flex;justify-content:space-between;align-items:center;padding:14px 15px;gap:14px;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row label{min-width:0;font-weight:560}.row input[type=checkbox]{appearance:none;flex:none;background:#a5bdd22b;border:1px solid #c8dfff29;width:47px;height:28px;border-radius:20px;margin:0;cursor:pointer;position:relative}.row input[type=checkbox]::before{content:"";position:absolute;width:20px;height:20px;border-radius:50%;top:3px;left:3px;background:#f4f8fc;transition:transform .18s}.row input:checked{background:#67a8e8}.row input:checked::before{transform:translateX(19px)}.range{flex-direction:column;align-items:stretch;gap:9px}.rangetop{display:flex;justify-content:space-between;gap:10px}.rangetop output{color:var(--accent);white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums}input[type=range]{width:100%;accent-color:var(--accent);margin:0;height:25px}select{max-width:54%;width:auto;min-width:95px;background:#182b3b;color:var(--text);border:1px solid #cde7fb22;border-radius:11px;padding:9px 11px;font:inherit}button,input,select,summary{touch-action:manipulation}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.wallpaper{display:block}.wallpaper summary{cursor:pointer;display:flex;gap:10px;align-items:center;list-style:none}.wallpaper summary::after{content:"⌄";margin-left:auto;color:var(--muted)}.wallpaper summary::-webkit-details-marker{display:none}.wallpaper summary img{width:78px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#10171e}.wallpaper summary span{flex:1}.wallpaper summary small{display:block;color:var(--muted)}.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding-top:12px}.wall{display:block;min-width:0;border:1px solid var(--line);padding:4px;background:#111b26;border-radius:10px;color:#e8f4ff;font:inherit;font-size:11px;line-height:1.3;cursor:pointer;text-align:left}.wall>img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#202e3c}.wall span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;margin:5px 2px 2px}.wall[aria-pressed=true]{border:2px solid #91d4ff;padding:3px;background:#294e6f}.disabled{opacity:.5;pointer-events:none}.hidden{display:none!important}footer{text-align:center;color:#8397a7;font-size:11px;margin:35px 0 0}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding:14rem}body{margin:0;color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:radial-gradient(ellipse at 30% 0,#294e6f 0,transparent 35rem),#101922}main{max-width:740px;margin:auto;padding:max(16px,env(safe-area-inset-top)) 16px 48px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 16px}.brand{font-weight:730;font-size:23px;letter-spacing:-.05em;line-height:1.2}.brand small{display:block;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;margin-top:3px}.stop{background:#ff676719;color:#ffd2d2;border:1px solid #ff676744;border-radius:20px;padding:9px 16px;font:inherit;font-weight:650;cursor:pointer}.glass{background:linear-gradient(140deg,#daeaff14,#f4fbff06);border:1px solid var(--line);border-radius:24px;box-shadow:0 12px 30px #0000001c;backdrop-filter:blur(16px)}.screen{position:sticky;top:max(0px,env(safe-area-inset-top));padding:10px;z-index:5;box-shadow:0 12px 28px #0007;background:#1a2934f5}.frame{position:relative;display:grid;place-items:center;aspect-ratio:16/9;overflow:hidden;border-radius:15px;background:#05090e}.frame img{display:block;width:100%;height:100%;object-fit:contain}.frame span{position:absolute;text-align:center;padding:20px;color:var(--muted);font-size:13px}.frame img:not([src]){visibility:hidden}.legend{display:flex;align-items:center;gap:7px;padding:9px 4px 1px;color:var(--muted);font-size:12px}.light{width:7px;height:7px;border-radius:50%;background:#c69561;flex:none}.light.live{background:#79edbd;box-shadow:0 0 9px #79edbd99}.note{font-size:12px;color:var(--muted);margin:14px 5px}.status{background:#111c29dc;border:1px solid var(--line);border-radius:13px;padding:10px 12px;font-size:12px;color:#c3e6ff;margin:12px 0}.status.error{color:#ffd2d2;border-color:#ff838344}.group{margin:20px 0}.group h2{color:#c6d9eb;font-size:14px;letter-spacing:.035em;margin:0 5px 8px;font-weight:650}.controls{overflow:hidden}.row{display:flex;justify-content:space-between;align-items:center;padding:14px 15px;gap:14px;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row label{min-width:0;font-weight:560}.row input[type=checkbox]{appearance:none;flex:none;background:#a5bdd22b;border:1px solid #c8dfff29;width:47px;height:28px;border-radius:20px;margin:0;cursor:pointer;position:relative}.row input[type=checkbox]::before{content:"";position:absolute;width:20px;height:20px;border-radius:50%;top:3px;left:3px;background:#f4f8fc;transition:transform .18s}.row input:checked{background:#67a8e8}.row input:checked::before{transform:translateX(19px)}.range{flex-direction:column;align-items:stretch;gap:9px}.rangetop{display:flex;justify-content:space-between;gap:10px}.rangetop output{color:var(--accent);white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums} .rangecontrols{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:11px}.rangecontrols button{display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #cde7fb35;border-radius:14px;background:linear-gradient(145deg,#b3daff20,#486e8d12);color:var(--text);font:500 27px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}.rangecontrols button:active:not(:disabled){background:#79b9f53d}.rangecontrols button:disabled{opacity:.42;cursor:default}.rangecontrols input[type=range]{width:100%;min-width:0;accent-color:var(--accent);margin:0;height:30px}select{max-width:54%;width:auto;min-width:95px;background:#182b3b;color:var(--text);border:1px solid #cde7fb22;border-radius:11px;padding:9px 11px;font:inherit}button,input,select,summary{touch-action:manipulation}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.wallpaper{display:block}.wallpaper summary{cursor:pointer;display:flex;gap:10px;align-items:center;list-style:none}.wallpaper summary::after{content:"⌄";margin-left:auto;color:var(--muted)}.wallpaper summary::-webkit-details-marker{display:none}.wallpaper summary img{width:78px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#10171e}.wallpaper summary span{flex:1}.wallpaper summary small{display:block;color:var(--muted)}.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding-top:12px}.wall{display:block;min-width:0;border:1px solid var(--line);padding:4px;background:#111b26;border-radius:10px;color:#e8f4ff;font:inherit;font-size:11px;line-height:1.3;cursor:pointer;text-align:left}.wall>img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#202e3c}.wall span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;margin:5px 2px 2px}.wall[aria-pressed=true]{border:2px solid #91d4ff;padding:3px;background:#294e6f}.disabled{opacity:.5;pointer-events:none}.hidden{display:none!important}footer{text-align:center;color:#8397a7;font-size:11px;margin:35px 0 0}
 @media(min-width:640px){.gallery{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-height:650px) and (orientation:landscape){.screen{position:relative}.frame{max-height:42vh}.frame img{position:absolute}}
 </style>
@@ -17,21 +17,21 @@
 <section class="screen glass"><div class="frame"><img id="frame" alt=""><span id="frameMessage">Ожидаем изображение с телевизора…</span></div><div class="legend"><i class="light" id="light"></i><span id="previewLabel">Подключение</span></div></section>
 <p id="note" class="note">Сессия на 10 минут. Изменения сохраняются сразу, пока открыт лаунчер. Используйте только доверенную локальную сеть.</p>
 <div role="status" id="status" class="status">Подключение…</div>
-<div id="controls"></div><footer>Liquid Glass TV · by Aqua Monolith</footer>
+<div id="controls"></div><footer>Liquid Glass TV · by AquaMonolith</footer>
 </main>
 <script>
 'use strict';
 const en = !navigator.language.toLowerCase().startsWith('ru');
 const T = en ? {
  subtitle:'Settings on your phone',stop:'End session',note:'10 minute session. Changes are saved immediately while the launcher is open. Use only a trusted local network.',
- connecting:'Connecting…',wait:'Waiting for the TV picture…',ready:'Connected · changes apply instantly',saving:'Saving…',saved:'Saved',bad:'Could not save. Refresh the settings or reconnect.',
+ decrease:'Decrease',increase:'Increase',connecting:'Connecting…',wait:'Waiting for the TV picture…',ready:'Connected · changes apply instantly',saving:'Saving…',saved:'Saved',bad:'Could not save. Refresh the settings or reconnect.',
  ended:'Session ended. Start a new session on the TV.',pair:'Scan the QR code displayed on the TV to pair.',screen:'Live TV screen · Android screen sharing',
  launcher:'Live launcher window only',screenNote:'Protected video and apps may appear black. Stop screen sharing on the TV at any time.',
  launcherNote:'Only the launcher’s actual window is captured, not other apps or system dialogs.',unavailable:'No frame available. Return to the launcher or check screen sharing on the TV.',
  error:'Could not reach the TV. Check the local network.',lost:'Connection lost. End the session on the TV or scan its QR code again.',stopFailed:'Could not stop remotely. End the session on the TV.',confirm:'End this session and screen sharing?'
 } : {
  subtitle:'Настройки с телефона',stop:'Завершить',note:'Сессия на 10 минут. Изменения сохраняются сразу, пока открыт лаунчер. Используйте только доверенную локальную сеть.',
- connecting:'Подключение…',wait:'Ожидаем изображение с телевизора…',ready:'Подключено · изменения применяются сразу',saving:'Сохранение…',saved:'Сохранено',bad:'Не удалось сохранить. Обновите настройки или подключитесь заново.',
+ decrease:'Уменьшить',increase:'Увеличить',connecting:'Подключение…',wait:'Ожидаем изображение с телевизора…',ready:'Подключено · изменения применяются сразу',saving:'Сохранение…',saved:'Сохранено',bad:'Не удалось сохранить. Обновите настройки или подключитесь заново.',
  ended:'Сессия завершена. Запустите новую на телевизоре.',pair:'Отсканируйте QR-код с телевизора для подключения.',screen:'Живой экран ТВ · трансляция Android',
  launcher:'Живое окно лаунчера, не весь экран',screenNote:'Защищённое видео и приложения могут быть чёрными. Трансляцию можно остановить на телевизоре.',
  launcherNote:'Захватывается только реальное окно лаунчера, без сторонних приложений и системных окон.',unavailable:'Изображение недоступно. Вернитесь в лаунчер или проверьте трансляцию на ТВ.',
@@ -49,7 +49,7 @@ let active=!!token, frameUrl='', saving=false, failures=0;
 const queued=new Map();
 const fields=new Map(), thumbs=new Map();
 function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);}
-function end(message){active=false;token='';try{sessionStorage.removeItem('tv-session');}catch(_){}status(message,true);$('controls').classList.add('disabled');$('stop').disabled=true;showNoFrame(message);}
+function end(message){active=false;updateRangeAvailability();token='';try{sessionStorage.removeItem('tv-session');}catch(_){}status(message,true);$('controls').classList.add('disabled');$('stop').disabled=true;showNoFrame(message);}
 function showNoFrame(message){$('light').classList.remove('live');$('frameMessage').textContent=message;$('frameMessage').classList.remove('hidden');$('frame').removeAttribute('src');if(frameUrl){URL.revokeObjectURL(frameUrl);frameUrl='';}}
 async function api(path,method='GET',body){
  if(!active) throw Error(T.ended);
@@ -73,9 +73,18 @@ function render(snapshot){
    }
  }
  for(const f of snapshot.settings){const control=fields.get(f.id);if(control)control.update(queued.has(f.id)?{...f,value:queued.get(f.id)}:f);}
+ updateRangeAvailability();
+}
+function stepRangeValue(current,min,max,step,direction){
+ const relative=(current-min)/step;
+ const level=direction<0?Math.ceil(relative)-1:Math.floor(relative)+1;
+ return Math.max(min,Math.min(max,min+level*step));
+}
+function updateRangeAvailability(){
+ for(const control of fields.values())if(control.setBusy)control.setBusy(saving||!active);
 }
 function makeField(f){
- let row=el('div','row'),input,apply;
+ let row=el('div','row'),input,apply,setBusy;
  const label=el('label','',f.label), id='setting-'+f.id;
  label.htmlFor=id;
  if(f.type==='boolean'){
@@ -83,11 +92,33 @@ function makeField(f){
   row.append(label,input);apply=state=>input.checked=state.value;
  }else if(f.type==='range'){
   row.classList.add('range');const top=el('div','rangetop'),value=el('output');top.append(label,value);row.append(top);
-  input=el('input');input.type='range';input.id=id;input.step='1';row.append(input);
-  let suffix=f.suffix;
-  input.addEventListener('input',()=>{value.textContent=input.value+suffix;});
+  const track=el('div','rangecontrols'),minus=el('button','range-step','−'),plus=el('button','range-step','+');
+  input=el('input');input.type='range';input.id=id;input.step='1';
+  minus.type=plus.type='button';
+  minus.setAttribute('aria-label',T.decrease+' — '+f.label);
+  plus.setAttribute('aria-label',T.increase+' — '+f.label);
+  minus.setAttribute('aria-controls',id);plus.setAttribute('aria-controls',id);
+  value.setAttribute('for',id);value.setAttribute('aria-live','polite');
+  track.append(minus,input,plus);row.append(track);
+  let suffix=f.suffix,current=f.value,min=f.min,max=f.max,step=f.step||1,busy=saving||!active;
+  const refresh=()=>{
+   value.textContent=current+suffix;
+   minus.disabled=busy||current<=min;plus.disabled=busy||current>=max;
+  };
+  setBusy=locked=>{busy=locked;refresh();};
+  const move=direction=>{
+   if(busy)return;
+   const next=stepRangeValue(current,min,max,step,direction);
+   if(next===current)return;
+   current=next;input.value=next;refresh();send(f.id,next);
+  };
+  minus.addEventListener('click',()=>move(-1));plus.addEventListener('click',()=>move(1));
+  input.addEventListener('input',()=>{current=Number(input.value);refresh();});
   input.addEventListener('change',()=>send(f.id,Number(input.value)));
-  apply=state=>{suffix=state.suffix;input.min=state.min;input.max=state.max;input.step=state.step||1;input.value=state.value;value.textContent=state.value+suffix;};
+  apply=state=>{
+   suffix=state.suffix;min=state.min;max=state.max;step=state.step||1;current=state.value;
+   input.min=min;input.max=max;input.step=step;input.value=current;refresh();
+  };
  }else if(f.type==='wallpaper'||f.type==='multiwallpaper'){
   row.classList.add('wallpaper');const details=el('details'),head=el('summary'),img=el('img'),description=el('span'),name=el('small');
   img.alt='';description.append(el('strong','',f.label),name);head.append(img,description);details.append(head);
@@ -107,7 +138,7 @@ function makeField(f){
   input.addEventListener('change',()=>send(f.id,JSON.parse(input.value)));row.append(label,input);
   apply=state=>{const version=JSON.stringify(state.options);if(version!==optionVersion){input.replaceChildren();for(const opt of state.options){const item=el('option','',opt.label);item.value=JSON.stringify(opt.value);input.append(item);}optionVersion=version;}input.value=JSON.stringify(state.value);};
  }
- fields.set(f.id,{update:apply});return row;
+ fields.set(f.id,{update:apply,setBusy});return row;
 }
 function getThumb(n){
  if(!thumbs.has(n)) thumbs.set(n,api('/api/wallpaper/'+n).then(res=>res.blob()).then(blob=>URL.createObjectURL(blob)).catch(()=>{thumbs.delete(n);return '';}));
@@ -116,10 +147,10 @@ function getThumb(n){
 async function send(id,value){
  if(!active)return;
  if(saving){queued.set(id,value);return;}
- saving=true;status(T.saving);
+ saving=true;updateRangeAvailability();status(T.saving);
  try{render(await (await api('/api/settings','POST',{id,value})).json());status(T.saved);}
  catch(e){if(active){status(T.bad,true);try{render(await(await api('/api/settings')).json());}catch(_){}}}
- finally{saving=false;if(queued.size){const [next,value]=queued.entries().next().value;queued.delete(next);send(next,value);}}
+ finally{saving=false;if(queued.size&&active){const [next,value]=queued.entries().next().value;queued.delete(next);send(next,value);}else updateRangeAvailability();}
 }
 async function poll(){
  if(!active)return;

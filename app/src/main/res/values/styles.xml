@@ -10,8 +10,11 @@
         <item name="android:alertDialogTheme">@style/GlassDialog</item>
     </style>
 
-    <style name="GlassDialog" parent="@android:style/Theme.Material.Dialog">
-        <item name="android:windowBackground">@drawable/dialog_panel</item>
+    <style name="GlassDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/home_settings_panel</item>
+        <item name="android:colorControlHighlight">#44FFFFFF</item>
+        <item name="android:colorControlActivated">#FFFFFFFF</item>
+        <item name="android:backgroundDimAmount">0.38</item>
         <item name="android:windowMinWidthMajor">320dp</item>
         <item name="android:windowMinWidthMinor">320dp</item>
         <item name="android:colorAccent">#FFFFFFFF</item>
@@ -26,6 +29,9 @@
     </style>
 
     <style name="GlassButton" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:background">@drawable/home_settings_row</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
         <item name="android:textColor">#FFFFFFFF</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:textSize">15sp</item>

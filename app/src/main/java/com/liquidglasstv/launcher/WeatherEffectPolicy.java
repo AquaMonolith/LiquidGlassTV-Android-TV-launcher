@@ -3,7 +3,11 @@ package com.liquidglasstv.launcher;
 /** Pure decisions shared by the weather parser and the small card renderer. */
 public final class WeatherEffectPolicy {
     public static final int CLEAR = 0, RAIN = 1, SNOW = 2, SUN = 3,
-            CLOUD = 4, FOG = 5, THUNDER = 6;
+            CLOUD = 4, FOG = 5, THUNDER = 6, NIGHT = 7;
+
+    // Five clearly differentiated steps; the middle remains the familiar 90%.
+    public static final int SIZE_MIN = 50, SIZE_DEFAULT = 90, SIZE_MAX = 130;
+    private static final long CACHE_MAX_AGE_MS = 2L * 60L * 60L * 1000L;
 
     private WeatherEffectPolicy() {}
 
@@ -15,15 +19,23 @@ public final class WeatherEffectPolicy {
             case 80: case 81: case 82: return RAIN;
             case 71: case 73: case 75: case 77: case 85: case 86: return SNOW;
             case 45: case 48: return FOG;
-            case 0: case 1: return daylight ? SUN : CLEAR;
+            case 0: case 1: return daylight ? SUN : NIGHT;
             case 2: case 3: return CLOUD;
             default: return CLEAR;
         }
     }
 
-    /** Cached/unknown observations and a placeholder location must never invent animation. */
-    public static int modeForObservation(int mode, boolean fresh, boolean hasLocation) {
-        return fresh && hasLocation && mode >= CLEAR && mode <= THUNDER ? mode : CLEAR;
+    /** A validated fresh or recent same-location observation may animate. Unknown data never does. */
+    public static int modeForObservation(int mode, boolean trustworthy, boolean hasLocation) {
+        return trustworthy && hasLocation && mode >= CLEAR && mode <= NIGHT ? mode : CLEAR;
+    }
+
+    /** Do not animate an expired cache, a cache for another city, or data from a reversed clock. */
+    public static boolean canUseCache(String requestedCoords, String cachedCoords,
+                                      long nowMs, long observedAtMs) {
+        return requestedCoords != null && !requestedCoords.isEmpty()
+                && requestedCoords.equals(cachedCoords) && observedAtMs > 0
+                && nowMs >= observedAtMs && nowMs - observedAtMs <= CACHE_MAX_AGE_MS;
     }
 
     /** Allow the floating Control Center; stop for all other modal/home-hidden states. */

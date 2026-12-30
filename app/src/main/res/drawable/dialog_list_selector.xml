@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true" android:drawable="@drawable/home_settings_row"/>
+    <item android:state_focused="true" android:drawable="@drawable/home_settings_row"/>
+    <item android:state_selected="true">
+        <shape android:shape="rectangle"><gradient android:angle="270" android:startColor="#BA68777B" android:endColor="#A13A464A"/><stroke android:width="2dp" android:color="#F0FFFFFF"/><corners android:radius="18dp"/></shape>
+    </item>
+    <item android:drawable="@android:color/transparent"/>
+</selector>

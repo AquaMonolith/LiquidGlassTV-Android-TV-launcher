@@ -31,6 +31,8 @@ public final class HomeComposition {
 
     /** Percentage anchors apply to the item's own travel, not to other items' reserved space. */
     public static int defaultPosition(String layout, Element element, boolean horizontal) {
+        // Dock vertical controls use the bottom baseline as their midpoint.
+        if (element == Element.DOCK && !horizontal) return 50;
         int[] positions;
         switch (layout) {
             case "classic": positions = new int[]{8, 24, 93, 35, 50, 93}; break;

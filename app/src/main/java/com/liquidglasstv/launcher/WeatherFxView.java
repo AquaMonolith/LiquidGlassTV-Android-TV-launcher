@@ -32,6 +32,7 @@ public class WeatherFxView extends View {
     public static final int CLOUD = WeatherEffectPolicy.CLOUD;
     public static final int FOG = WeatherEffectPolicy.FOG;
     public static final int THUNDER = WeatherEffectPolicy.THUNDER;
+    public static final int NIGHT = WeatherEffectPolicy.NIGHT;
 
     private static final int MAX = 24;
     private static final float OPACITY = .62f;
@@ -52,6 +53,13 @@ public class WeatherFxView extends View {
     private long lastNanos;
     private float elapsed;
     private Bitmap sprite;
+    private final Runnable motionRecheck = new Runnable() {
+        @Override public void run() {
+            if (!requested || !isAttachedToWindow()) return;
+            updateRunning();
+            if (!running && requested && mode != CLEAR && isShown()) postDelayed(this, 1000L);
+        }
+    };
     private final ViewTreeObserver.OnPreDrawListener textLayoutListener = () -> {
         if (requested && mode != CLEAR) updateTextBounds();
         return true;
@@ -62,6 +70,10 @@ public class WeatherFxView extends View {
             if (!running) return;
             if (!shouldRun()) {
                 stopFrames();
+                if (requested && mode != CLEAR && isShown()) {
+                    removeCallbacks(motionRecheck);
+                    postDelayed(motionRecheck, 1000L);
+                }
                 return;
             }
             if (framePacer.shouldDraw(nanos, DeviceProfile.get(getContext()).targetFps())) {
@@ -92,20 +104,27 @@ public class WeatherFxView extends View {
     }
 
     public void setMode(int value) {
-        int next = value >= CLEAR && value <= THUNDER ? value : CLEAR;
-        int desired = next == CLOUD ? 11 : next == FOG ? 8 : next == SUN ? 44
-                : next == THUNDER ? 80 : next == RAIN ? 74 : next == SNOW ? 66 : 0;
+        int next = value >= CLEAR && value <= NIGHT ? value : CLEAR;
+        // A handful of larger, fully edge-faded cloud/fog sprites can all be invisible
+        // simultaneously. Keep enough even on the lowest graphics tier.
+        int desired = next == CLOUD ? 24 : next == FOG ? 24 : next == NIGHT ? 32
+                : next == SUN ? 44 : next == THUNDER ? 80 : next == RAIN ? 74 : next == SNOW ? 66 : 0;
         int nextCount = Math.min(MAX, WeatherEffectPolicy.cardParticles(
                 DeviceProfile.get(getContext()).weatherParticles(desired)));
         if (next == mode && nextCount == count) return;
         stopFrames();
-        if (next != mode) sprite = null;
+        if (next != mode && sprite != null) {
+            // Previous cached sprite will be collected after any in-flight display list draws.
+            sprite = null;
+        }
         mode = next;
         count = nextCount;
         elapsed = 0f;
         for (int i = 0; i < count; i++) {
-            xs[i] = random.nextFloat();
-            ys[i] = random.nextFloat();
+            // Stratify the initial positions in the visible center. Also gives the
+            // static reduced-motion state an intelligible weather pattern.
+            xs[i] = .18f + .64f * (i + random.nextFloat()) / Math.max(1, count);
+            ys[i] = .22f + .56f * random.nextFloat();
             speed[i] = (near(i) ? .9f : .45f) + random.nextFloat() * .5f;
             size[i] = .7f + random.nextFloat() * .55f;
             phase[i] = random.nextFloat() * 6.28f;
@@ -118,10 +137,15 @@ public class WeatherFxView extends View {
     public void resume() {
         requested = true;
         updateTextBounds();
+        if (!running && mode != CLEAR && isShown()) {
+            removeCallbacks(motionRecheck);
+            postDelayed(motionRecheck, 1000L);
+        }
     }
 
     public void stop() {
         requested = false;
+        removeCallbacks(motionRecheck);
         stopFrames();
         invalidate();
     }
@@ -130,7 +154,7 @@ public class WeatherFxView extends View {
         return requested && mode != CLEAR && isAttachedToWindow()
                 && isShown() && getWindowVisibility() == VISIBLE
                 && !textBounds.isEmpty() && getWidth() > 0 && getHeight() > 0
-                && AnimPolicy.enabled(getContext());
+                && AnimPolicy.ambientEnabled(getContext());
     }
 
     private void updateRunning() {
@@ -163,6 +187,7 @@ public class WeatherFxView extends View {
         if (getViewTreeObserver().isAlive()) {
             getViewTreeObserver().removeOnPreDrawListener(textLayoutListener);
         }
+        removeCallbacks(motionRecheck);
         stopFrames();
         super.onDetachedFromWindow();
     }
@@ -251,8 +276,8 @@ public class WeatherFxView extends View {
                 ys[i] += .0085f * v;
                 xs[i] += (float) Math.sin(elapsed * .9f + phase[i]) * .0012f * k;
                 if (ys[i] > 1.12f) { ys[i] = -.12f; xs[i] = random.nextFloat(); }
-            } else if (mode == SUN) {
-                ys[i] -= .003f * v;
+            } else if (mode == SUN || mode == NIGHT) {
+                ys[i] -= (mode == NIGHT ? .0007f : .003f) * v;
                 xs[i] += (float) Math.sin(elapsed * .6f + phase[i]) * .0008f * k;
                 if (ys[i] < -.12f) { ys[i] = 1.12f; xs[i] = random.nextFloat(); }
             } else if (mode == CLOUD || mode == FOG) {
@@ -283,15 +308,16 @@ public class WeatherFxView extends View {
                 sw = dp((near ? 7f : 5f) * size[i]);
                 sh = dp((near ? 24f : 16f) * size[i]);
                 opacity = near ? .9f : .48f;
-            } else if (mode == SNOW || mode == SUN) {
+            } else if (mode == SNOW || mode == SUN || mode == NIGHT) {
                 sw = sh = dp((near ? 9f : 5f) * size[i]);
                 opacity = near ? .9f : .5f;
-                if (mode == SUN) opacity *= .65f + .35f * (float) Math.sin(elapsed * 1.6f + phase[i]);
+                if (mode == SUN || mode == NIGHT)
+                    opacity *= .79f + .21f * (float) Math.sin(elapsed * 1.6f + phase[i]);
             } else {
                 sw = dp((near ? 95f : 70f) * size[i]);
                 sh = dp((near ? 44f : 32f) * size[i]);
                 if (mode == FOG) y = (.35f + .65f * ys[i]) * h;
-                opacity = mode == FOG ? .5f : .67f;
+                opacity = mode == FOG ? .63f : .74f;
             }
             // Keep enough room for both side and vertical fades, even in the compact weather line.
             sw = Math.min(sw, w * .53f);
@@ -316,6 +342,27 @@ public class WeatherFxView extends View {
             p.setStrokeWidth(Math.max(1f, dp(1.3f)));
             p.setStrokeCap(Paint.Cap.ROUND);
             new Canvas(sprite).drawLine(w * .7f, dp(1), w * .3f, h - dp(1), p);
+        } else if (mode == NIGHT) {
+            int px = Math.max(16, Math.round(dp(16)));
+            sprite = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(sprite);
+            float r = px / 2f;
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setShader(new RadialGradient(r, r, r, 0xD4CDE5FF, 0x00CDE5FF, Shader.TileMode.CLAMP));
+            c.drawCircle(r, r, r, p);
+            p.setShader(null);
+            p.setColor(0xE8F4F8FF);
+            Path star = new Path();
+            star.moveTo(r, r * .19f);
+            star.lineTo(r * 1.16f, r * .84f);
+            star.lineTo(r * 1.70f, r);
+            star.lineTo(r * 1.16f, r * 1.16f);
+            star.lineTo(r, r * 1.81f);
+            star.lineTo(r * .84f, r * 1.16f);
+            star.lineTo(r * .30f, r);
+            star.lineTo(r * .84f, r * .84f);
+            star.close();
+            c.drawPath(star, p);
         } else {
             int px = Math.max(12, Math.round(dp(mode == CLOUD || mode == FOG ? 40 : 14)));
             int color = mode == SUN ? 0xE6FFDC88 : mode == FOG ? 0x90D7E3EE

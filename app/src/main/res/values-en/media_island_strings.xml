@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="di_progress_time">%1$s / %2$s</string>
+    <string name="di_history_item">Recently played · %1$s</string>
+    <string name="di_buffering">Buffering · %1$s</string>
+    <string name="di_history_open">Return to app</string>
+    <string name="di_media_access">Media session access</string>
+    <string name="di_history_select">History for selected apps</string>
+    <string name="di_history_disabled">Not saved</string>
+    <string name="di_history_count">Selected: %1$d</string>
+    <string name="di_history_description">History is off by default. Choose apps to save the title and position of the last genuinely played media on this TV only. No history is sent to a server. Resuming at the prior position depends on the player.</string>
+    <string name="di_history_clear">Delete saved record</string>
+    <string name="di_history_cleared">Last record deleted</string>
+    <string name="di_history_no_apps">No available apps</string>
+</resources>
