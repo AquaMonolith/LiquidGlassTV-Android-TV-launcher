@@ -2,6 +2,10 @@
 
 English | [Русский](README.md)
 
+<p align="center">
+  <img src="docs/project-card.jpg" alt="LiquidGlassTV Android TV launcher" width="100%">
+</p>
+
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static wallpapers, inline settings, and built-in update checks.
 
 Current release: 0.13.22 (build 213).
