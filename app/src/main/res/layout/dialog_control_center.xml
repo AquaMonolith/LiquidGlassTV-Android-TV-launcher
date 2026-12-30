@@ -10,18 +10,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:padding="10dp"
         android:clipChildren="false" android:clipToPadding="false">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="32dp"
-            android:orientation="horizontal" android:gravity="center_vertical"
-            android:paddingStart="4dp" android:paddingEnd="4dp">
-            <TextView android:id="@+id/ccClock" android:layout_width="0dp"
-                android:layout_height="wrap_content" android:layout_weight="1"
-                android:textSize="16sp" android:textColor="#FFFFFFFF" android:textStyle="bold"
-                android:shadowColor="#AA000000" android:shadowRadius="3"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="@string/control_center" android:textSize="13sp"
-                android:textColor="#E6FFFFFF" android:shadowColor="#AA000000" android:shadowRadius="3"/>
-        </LinearLayout>
-<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false">
         <LinearLayout android:id="@+id/ccLauncher" android:clickable="true" android:focusable="true"
             android:defaultFocusHighlightEnabled="false" android:contentDescription="@string/cc_launcher"
@@ -108,21 +97,21 @@
         </LinearLayout>
         <Space android:layout_width="8dp" android:layout_height="1dp" />
         <LinearLayout android:id="@+id/ccSleep" android:clickable="true" android:focusable="true"
-            android:defaultFocusHighlightEnabled="false" android:contentDescription="@string/sleep_timer"
+            android:defaultFocusHighlightEnabled="false" android:contentDescription="@string/cc_screensaver"
             android:nextFocusUp="@id/ccBluetooth" android:nextFocusDown="@id/ccUpdates" android:nextFocusLeft="@id/ccSound"  android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="68dp" android:orientation="horizontal" android:gravity="center_vertical"
             android:background="@drawable/cc_mosaic_capsule" android:paddingStart="12dp" android:paddingEnd="10dp"
             android:clipChildren="false" android:clipToPadding="false">
             <ImageView android:id="@+id/ccGlyphSleep" android:layout_width="25dp" android:layout_height="25dp"
-                android:src="@drawable/ic_cc_sleep" android:tint="#FFFFFFFF" android:contentDescription="@null" />
+                android:src="@drawable/ic_cc_screensaver" android:tint="#FFFFFFFF" android:contentDescription="@null" />
             <LinearLayout android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="wrap_content" android:layout_marginStart="8dp" android:orientation="vertical">
                 <TextView  android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:text="@string/sleep_timer" android:textSize="14sp"
+                    android:layout_height="wrap_content" android:text="@string/cc_screensaver" android:textSize="14sp"
                     android:textColor="#FFFFFFFF" android:maxLines="2"
                     android:ellipsize="end" android:includeFontPadding="false" />
                 <TextView android:id="@+id/ccSleepStatus" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:text="@string/sleep_off" android:textSize="11sp"
+                    android:layout_height="wrap_content" android:text="@string/cc_screensaver_sub" android:textSize="11sp"
                     android:textColor="#CFFFFFFF" android:maxLines="2"
                     android:ellipsize="end" android:includeFontPadding="false" />
             </LinearLayout>

@@ -12,7 +12,7 @@
     <string name="removed_favorite">Удалено из избранного</string>
     <string name="launch_error">Не удалось открыть приложение</string>
     <string name="home_hint">Это домашний экран</string>
-    <string name="dock_hint">Долгое нажатие на иконку - в избранное</string>
+    <string name="dock_hint">Долгое нажатие на иконку — в избранное</string>
     <string name="choose_wallpaper">Выберите фон</string>
     <string name="weather_settings">Погода</string>
     <string name="weather_auto">Авто (по IP)</string>
@@ -25,13 +25,13 @@
     <string name="slideshow_off">Выключить слайдшоу</string>
     <string name="slideshow_pick">Обои для слайдшоу</string>
     <string name="slideshow_interval">Интервал слайдшоу</string>
-    <string name="reorder_hint">Влево/вправо - переместить иконку</string>
+    <string name="reorder_hint">Влево/вправо — переместить иконку</string>
     <string name="preview_prev">Предыдущее</string>
     <string name="preview_next">Следующее</string>
     <string name="preview_choose">Выбрать</string>
     <string name="cancel">Отмена</string>
     <string name="constructor">Конструктор</string>
-    <string name="constructor_move">Стрелками двигайте панель, ОК - готово</string>
+    <string name="constructor_move">Стрелками двигайте панель, ОК — готово</string>
     <string name="constructor_reset">Сбросить расположение</string>
     <string name="constructor_done">Готово</string>
     <string name="panel_wifi">Wi-Fi</string>
@@ -158,7 +158,7 @@
     <string name="update_install">Скачать и установить</string>
     <string name="update_installed">Обновление установлено</string>
     <string name="update_failed">Не удалось установить обновление</string>
-    <string name="update_hash_failed">Контрольная сумма APK не совпала - установка отменена</string>
+    <string name="update_hash_failed">Контрольная сумма APK не совпала — установка отменена</string>
     <string name="receiver_name_title">Название приёмника</string>
     <string name="receiver_name_hint">LiquidGlassTV</string>
     <string name="receiver_name_saved">Название приёмника: %1$s</string>
@@ -177,7 +177,7 @@
     <string name="clock_format_24">Формат времени: 24 часа</string>
     <string name="control_center">Панель управления</string>
     <string name="date_placeholder">Суббота, 21 ноября</string>
-    <string name="apps_grid_hint">← → ↑ ↓ - выбрать  ·  ОК - открыть  ·  Назад - закрыть</string>
+    <string name="apps_grid_hint">← → ↑ ↓ — выбрать  ·  ОК — открыть  ·  Назад — закрыть</string>
     <string name="cc_memory">Память</string>
     <string name="cc_sound">Звук</string>
     <string name="cc_volume">40% · громкость</string>
@@ -196,15 +196,15 @@
     <string name="cc_cast_hint">AirPlay / Miracast</string>
     <string name="hub_system">Система</string>
     <string name="hub_status">Состояние</string>
-    <string name="hub_ram">ОЗУ: -</string>
-    <string name="hub_storage">Память: -</string>
+    <string name="hub_ram">ОЗУ: —</string>
+    <string name="hub_storage">Память: —</string>
     <string name="hub_wifi_settings">Настройки Wi-Fi</string>
     <string name="hub_android_settings">Настройки Android</string>
     <string name="hub_about">О приложении</string>
     <string name="hub_apps">Приложения</string>
     <string name="close">Закрыть</string>
     <string name="loading">Загрузка…</string>
-    <string name="weather_high_low_placeholder">Макс. --°   Мин. --°</string>
+    <string name="weather_high_low_placeholder">Макс. —°   Мин. —°</string>
     <string name="lgt_001" formatted="false">Снег</string>
     <string name="lgt_002" formatted="false">Дождь</string>
     <string name="lgt_003" formatted="false">Солнце</string>
@@ -239,9 +239,9 @@
     <string name="lgt_032" formatted="false">Вернуть яркость</string>
     <string name="lgt_033" formatted="false">Вкл</string>
     <string name="lgt_034" formatted="false">Выкл</string>
-    <string name="lgt_035" formatted="false">Стрелками выберите плитку, ОК - взять за центр</string>
+    <string name="lgt_035" formatted="false">Стрелками выберите плитку, ОК — взять за центр</string>
     <string name="lgt_036" formatted="false">Плитка зафиксирована. Стрелками выберите другую.</string>
-    <string name="lgt_037" formatted="false">Плитка взята за центр - стрелками перемещайте по ячейкам, ОК зафиксировать</string>
+    <string name="lgt_037" formatted="false">Плитка взята за центр — стрелками перемещайте по ячейкам, ОК зафиксировать</string>
     <string name="lgt_038" formatted="false">Кнопки</string>
     <string name="lgt_039" formatted="false">Часы</string>
     <string name="lgt_040" formatted="false">Погода</string>
@@ -517,4 +517,27 @@
     <string name="di_next">Следующий трек</string>
     <string name="di_open">Открыть приложение</string>
     <string name="di_resume_app">Продолжить в приложении</string>
+    <string name="wallpaper_selected_count">Выбрано %1$d из %2$d</string>
+    <string name="wallpaper_gallery_back">Назад</string>
+    <string name="cc_screensaver">Заставка</string>
+    <string name="cc_screensaver_sub">Настройки экрана</string>
+    <string name="bluetooth_settings_unavailable">Не удалось открыть настройки Bluetooth на этой приставке.</string>
+    <string name="bluetooth_settings_manual">Открыты системные настройки. Выберите «Пульты и аксессуары» или Bluetooth.</string>
+    <string name="optimizer_visual_mode">Скрыть значки — только в лаунчере</string>
+    <string name="optimizer_disable_mode">Отключить системные приложения</string>
+    <string name="optimizer_restore_mode">Восстановить системные приложения</string>
+    <string name="optimizer_visual_title">Скрытие значков (Android не изменяется)</string>
+    <string name="optimizer_visual_apply">Сохранить выбор</string>
+    <string name="optimizer_visual_clear">Показать все</string>
+    <string name="optimizer_no_visual">Нет подходящих значков. Можно восстановить показ всех приложений.</string>
+    <string name="optimizer_visual_saved">Видимость значков обновлена. Системные приложения не отключались.</string>
+    <string name="optimizer_disable_title">Выберите пакеты для отключения в Android</string>
+    <string name="optimizer_disable_apply">Отключить выбранные</string>
+    <string name="optimizer_restore_title">Восстановить только записанные пакеты</string>
+    <string name="optimizer_restore_apply">Восстановить выбранные</string>
+    <string name="optimizer_no_records">Нет записанных отключённых пакетов.</string>
+    <string name="optimizer_select_one">Выберите хотя бы один пакет.</string>
+    <string name="optimizer_busy">Оптимизация выполняется…</string>
+    <string name="optimizer_check_failed">Не удалось проверить приложения или права.</string>
+    <string name="optimizer_no_privilege">Нет необходимых прав. Можно скрыть значки только в лаунчере; Android не изменится.</string>
 </resources>

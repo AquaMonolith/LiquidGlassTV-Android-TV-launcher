@@ -32,6 +32,14 @@ public class WeatherEffectPolicyTest {
         assertEquals(20, WeatherEffectPolicy.cardParticles(80));
     }
 
+    @Test public void transparentControlCenterDoesNotPauseWeather() {
+        assertTrue(WeatherEffectPolicy.canAnimate(true, false, false));
+        assertTrue(WeatherEffectPolicy.canAnimate(true, true, true));
+        assertFalse(WeatherEffectPolicy.canAnimate(true, true, false));
+        assertFalse(WeatherEffectPolicy.canAnimate(false, false, false));
+        assertFalse(WeatherEffectPolicy.canAnimate(false, true, true));
+    }
+
     @Test public void particleFadesAtAllInvisibleEdges() {
         // Widget 200x100, sprite 20x10, fade band 10 pixels.
         assertEquals(0f, opacity(100, 5), .0001f);

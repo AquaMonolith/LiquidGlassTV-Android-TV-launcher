@@ -157,7 +157,7 @@
     <string name="update_install">Download and install</string>
     <string name="update_installed">Update installed</string>
     <string name="update_failed">Could not install update</string>
-    <string name="update_hash_failed">APK checksum mismatch - installation cancelled</string>
+    <string name="update_hash_failed">APK checksum mismatch — installation cancelled</string>
     <string name="receiver_name_title">Receiver name</string>
     <string name="receiver_name_hint">LiquidGlassTV</string>
     <string name="receiver_name_saved">Receiver name: %1$s</string>
@@ -176,7 +176,7 @@
     <string name="clock_format_24">Time format: 24 hours</string>
     <string name="control_center">Control Center</string>
     <string name="date_placeholder">Saturday, November 21</string>
-    <string name="apps_grid_hint">← → ↑ ↓ - select  ·  OK - open  ·  Back - close</string>
+    <string name="apps_grid_hint">← → ↑ ↓ — select  ·  OK — open  ·  Back — close</string>
     <string name="cc_memory">Memory</string>
     <string name="cc_sound">Sound</string>
     <string name="cc_volume">40% · volume</string>
@@ -195,15 +195,15 @@
     <string name="cc_cast_hint">AirPlay / Miracast</string>
     <string name="hub_system">System</string>
     <string name="hub_status">Status</string>
-    <string name="hub_ram">RAM: -</string>
-    <string name="hub_storage">Storage: -</string>
+    <string name="hub_ram">RAM: —</string>
+    <string name="hub_storage">Storage: —</string>
     <string name="hub_wifi_settings">Wi-Fi settings</string>
     <string name="hub_android_settings">Android settings</string>
     <string name="hub_about">About</string>
     <string name="hub_apps">Apps</string>
     <string name="close">Close</string>
     <string name="loading">Loading…</string>
-    <string name="weather_high_low_placeholder">High --°   Low --°</string>
+    <string name="weather_high_low_placeholder">High —°   Low —°</string>
     <string name="lgt_001" formatted="false">Snow</string>
     <string name="lgt_002" formatted="false">Rain</string>
     <string name="lgt_003" formatted="false">Sun</string>
@@ -240,7 +240,7 @@
     <string name="lgt_034" formatted="false">Off</string>
     <string name="lgt_035" formatted="false">Use arrows to select a tile, OK to set as center</string>
     <string name="lgt_036" formatted="false">Tile locked. Use arrows to choose another one.</string>
-    <string name="lgt_037" formatted="false">Tile selected as center - use arrows to move across cells, OK to lock</string>
+    <string name="lgt_037" formatted="false">Tile selected as center — use arrows to move across cells, OK to lock</string>
     <string name="lgt_038" formatted="false">Buttons</string>
     <string name="lgt_039" formatted="false">Clock</string>
     <string name="lgt_040" formatted="false">Weather</string>
@@ -514,4 +514,27 @@
     <string name="di_next">Next track</string>
     <string name="di_open">Open app</string>
     <string name="di_resume_app">Continue in app</string>
+    <string name="wallpaper_selected_count">Selected %1$d of %2$d</string>
+    <string name="wallpaper_gallery_back">Back</string>
+    <string name="cc_screensaver">Screensaver</string>
+    <string name="cc_screensaver_sub">Display settings</string>
+    <string name="bluetooth_settings_unavailable">Bluetooth settings are unavailable on this device.</string>
+    <string name="bluetooth_settings_manual">System settings opened. Select Remotes &amp; Accessories or Bluetooth.</string>
+    <string name="optimizer_visual_mode">Hide icons in launcher only</string>
+    <string name="optimizer_disable_mode">Disable system applications</string>
+    <string name="optimizer_restore_mode">Restore system applications</string>
+    <string name="optimizer_visual_title">Hide icons (no Android changes)</string>
+    <string name="optimizer_visual_apply">Save selection</string>
+    <string name="optimizer_visual_clear">Show all</string>
+    <string name="optimizer_no_visual">No matching icons. You can show all applications again.</string>
+    <string name="optimizer_visual_saved">Icon visibility updated. No system apps were disabled.</string>
+    <string name="optimizer_disable_title">Select system packages to disable in Android</string>
+    <string name="optimizer_disable_apply">Disable selected</string>
+    <string name="optimizer_restore_title">Restore recorded packages only</string>
+    <string name="optimizer_restore_apply">Restore selected</string>
+    <string name="optimizer_no_records">No recorded disabled packages.</string>
+    <string name="optimizer_select_one">Select at least one package.</string>
+    <string name="optimizer_busy">Optimizer is working…</string>
+    <string name="optimizer_check_failed">Could not check apps or privileges.</string>
+    <string name="optimizer_no_privilege">Required privileges unavailable. You can hide launcher icons without changing Android.</string>
 </resources>

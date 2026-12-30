@@ -82,8 +82,9 @@ import com.liquidglasstv.launcher.ui.GlassDesign;
 import com.liquidglasstv.launcher.ui.HomeComposition;
 import com.liquidglasstv.launcher.ui.AmbientPosition;
 import com.liquidglasstv.launcher.ui.ControlCenterMotion;
-import com.liquidglasstv.launcher.ui.HomeQuickPanelController;
+import com.liquidglasstv.launcher.ui.ControlCenterBackdrop;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
+import com.liquidglasstv.launcher.ui.LauncherDialogs;
 import com.liquidglasstv.launcher.update.ApkInstallReceiver;
 import com.liquidglasstv.launcher.update.ApkInstaller;
 import com.liquidglasstv.launcher.update.BundledApk;
@@ -115,6 +116,8 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.concurrent.ExecutorService;
@@ -159,6 +162,7 @@ public class MainActivity extends Activity {
     private static final String KEY_RECEIVER_NAME = "receiver_name";
     private static final String KEY_OPTIMIZED = "system_optimized_v1";
     private static final String KEY_HIDE_BLOAT = "hide_bloat";
+    private static final String KEY_VISUALLY_HIDDEN_PACKAGES = "visually_hidden_packages";
     private static final String DEFAULT_RECEIVER_NAME = "LiquidGlassTV";
     private static final String RECEIVER_PKG = "top.jast.miracastreceiver";
     private static final long UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;
@@ -198,7 +202,14 @@ public class MainActivity extends Activity {
     private static final String KEY_LANG = "app_lang";
     private static final String KEY_DOCK_LABELS = "dock_labels";
     private static final String KEY_DOCK_SIZE = "dock_size_dp";
-    private static final String KEY_DOCK_BOTTOM = "dock_bottom_dp";
+    private static final String KEY_DOCK_BOTTOM = "dock_bottom_dp"; // legacy migration only
+    private static final String KEY_DOCK_X = "dock_pos_x_pct";
+    private static final String KEY_DOCK_Y = "dock_pos_y_pct";
+    private static final String KEY_CLOCK_X = "clock_pos_x_pct";
+    private static final String KEY_CLOCK_Y = "clock_pos_y_pct";
+    private static final String KEY_WEATHER_X = "weather_pos_x_pct";
+    private static final String KEY_WEATHER_Y_PERCENT = "weather_pos_y_pct";
+    private static final String KEY_HOME_POSITIONS_V2 = "migrated_display_positions_v2";
     private static final String KEY_CENTER_OFFSET = "center_offset_dp";
     private static final String KEY_WEATHER_SIZE = "weather_size_pct";
     private static final String KEY_WEATHER_OFFSET = "weather_offset_dp";
@@ -206,12 +217,6 @@ public class MainActivity extends Activity {
     private static final String KEY_MIGRATED_V8_1 = "migrated_v8_1";
     private static final String POS_PREFIX = "pos_";
     private static final String CELL_PREFIX = "cell_";
-    private static final int GRID_COLS = 9;
-    private static final int GRID_ROWS = 5;
-    private static final int[] DEFAULT_COLS = {8, 4, 1, 4};
-    private static final int[] DEFAULT_ROWS = {0, 1, 2, 4};
-    private static final int[] TILE_W = {1, 3, 3, 5};
-    private static final int[] TILE_H = {1, 2, 3, 1};
 
     private static final int FEATURED_END = 28;
     private static final int[] WALLPAPERS = {R.drawable.wp02, R.drawable.wp03, R.drawable.wp04, R.drawable.wp05, R.drawable.wp06, R.drawable.wp07, R.drawable.wp08, R.drawable.wp09, R.drawable.wp10, R.drawable.wp11, R.drawable.wp12, R.drawable.wp13, R.drawable.wp14, R.drawable.wp15, R.drawable.wp16, R.drawable.wp17, R.drawable.wp18, R.drawable.wp19, R.drawable.wp20, R.drawable.wp21, R.drawable.wp22, R.drawable.wp23, R.drawable.wp33, R.drawable.wp34, R.drawable.wp35, R.drawable.wp36, R.drawable.wp37, R.drawable.wp38};
@@ -265,7 +270,6 @@ public class MainActivity extends Activity {
     private View rootView;
     private View staticWallpaperView;
     private View uiSafeContainer;
-    private View sleepOverlay;
     private DynamicIslandView dynamicIsland;
     private boolean activityResumed;
 
@@ -280,9 +284,9 @@ public class MainActivity extends Activity {
     private View weatherPanel;
     private View favoritesScroll;
     private View homeControlPanel;
-    private HomeQuickPanelController homeQuickPanelController;
     private String appliedHomeLayout;
     private boolean islandClockSurface;
+    private int lastHomeWidth, lastHomeHeight;
     private TextView weatherIcon;
     private TextView weatherTemp;
     private TextView weatherCondition;
@@ -321,6 +325,15 @@ public class MainActivity extends Activity {
     private boolean updateInProgress = false;
     private boolean receiverInstallInProgress = false;
     private AlertDialog lastModalDialog;
+    private final LauncherDialogs launcherDialogs = new LauncherDialogs(this::dismissActiveDialogs);
+    private long homeGeneration;
+    private boolean homeReceiverRegistered;
+    private final BroadcastReceiver homeReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(intent.getAction())
+                    && "homekey".equals(intent.getStringExtra("reason"))) dismissActiveDialogs();
+        }
+    };
     private TextView settingsBadge;
     private TextView ccUpdatesBadge;
     private TextView settingsTitleRef;
@@ -389,7 +402,6 @@ public class MainActivity extends Activity {
     private LinkedHashSet<String> hidden = new LinkedHashSet<String>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private Runnable sleepRunnable;
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", L.locale());
     private final SimpleDateFormat timeFormat12 = new SimpleDateFormat("h:mm a", L.locale());
     private final SimpleDateFormat dateFormat = new SimpleDateFormat("EEEE, d MMMM", L.locale());
@@ -525,6 +537,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        IntentFilter homeFilter = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(homeReceiver, homeFilter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(homeReceiver, homeFilter);
+        homeReceiverRegistered = true;
         setContentView(R.layout.activity_main);
         // Keep the display active while the launcher (including its own screensaver) is visible.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -577,30 +593,17 @@ public class MainActivity extends Activity {
             e.putString(KEY_BG_TYPE, "wallpaper")
                     .putInt(KEY_WALLPAPER, FEATURED_END - 1)
                     .putBoolean(KEY_MIGRATED_V8_1, true);
-            for (String key : PANEL_KEYS) {
-                e.remove(CELL_PREFIX + key);
-                e.remove(POS_PREFIX + key);
-            }
             e.apply();
         }
         rootView = findViewById(R.id.root);
         staticWallpaperView = findViewById(R.id.staticWallpaperView);
-        if (staticWallpaperView != null) {
-            staticWallpaperView.setScaleX(1.03f);
-            staticWallpaperView.setScaleY(1.03f);
-        }
         iconCache.resize(DeviceProfile.get(this).iconCacheKb());
         appArtwork = new AppArtworkLoader(this,
                 Math.max(1024, Math.min(4096, DeviceProfile.get(this).iconCacheKb() / 2)));
-        // Overscan safe area: 5% по краям только для UI, обои и эффекты занимают весь экран (U-1).
+        // Use the display's actual measured bounds; never impose a second overscan inset.
         uiSafeContainer = findViewById(R.id.uiSafeContainer);
-        int overscanX = Math.round(getResources().getDisplayMetrics().widthPixels * 0.05f);
-        int overscanY = Math.round(getResources().getDisplayMetrics().heightPixels * 0.05f);
-        if (uiSafeContainer != null) {
-            uiSafeContainer.setPadding(overscanX, overscanY, overscanX, overscanY);
-        } else {
-            rootView.setPadding(overscanX, overscanY, overscanX, overscanY);
-        }
+        View homeContainer = uiSafeContainer != null ? uiSafeContainer : rootView;
+        homeContainer.setPadding(0, 0, 0, 0);
         dynamicIsland = new DynamicIslandView(this);
         dynamicIsland.setId(View.generateViewId());
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
@@ -645,14 +648,7 @@ public class MainActivity extends Activity {
         favorites = loadFavorites();
         hidden = loadHidden();
         applyBackground();
-        if (!"9x5a".equals(prefs.getString(CELL_PREFIX + "grid", ""))) {
-            SharedPreferences.Editor e = prefs.edit();
-            for (String key : PANEL_KEYS) {
-                e.remove(CELL_PREFIX + key);
-                e.remove(POS_PREFIX + key);
-            }
-            e.putString(CELL_PREFIX + "grid", "9x5a").apply();
-        }
+        // The percent migration runs after the real home views have been measured.
         rootView.getViewTreeObserver().addOnGlobalLayoutListener(this::layoutHomeContent);
 
         renderFavorites();
@@ -703,7 +699,7 @@ public class MainActivity extends Activity {
             return;
         }
         String[] types = {"oled", "standard", "unknown"};
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = launcherDialogs.builder(this)
                 .setTitle(R.string.display_type_title)
                 .setItems(new String[]{getString(R.string.display_type_oled),
                         getString(R.string.display_type_standard),
@@ -722,7 +718,8 @@ public class MainActivity extends Activity {
 
     private void continueInitialPrompts() {
         ensureReceiverInstalled();
-        handler.postDelayed(this::maybeAskDynamicIslandPermission, 1200L);
+        final long request = homeGeneration;
+        handler.postDelayed(() -> { if (request == homeGeneration) maybeAskDynamicIslandPermission(); }, 1200L);
     }
 
     @Override
@@ -757,12 +754,6 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(slideshowTick);
         handler.removeCallbacks(ambientIdle);
         stopAmbientMotion();
-        if (sleepRunnable != null) {
-            handler.removeCallbacks(sleepRunnable);
-            sleepRunnable = null;
-            prefs.edit().remove(KEY_SLEEP_STATUS).apply();
-            updateHomeQuickPowerStatus();
-        }
         stopWeatherRefresh();
         pauseHomeEffects();
     }
@@ -771,7 +762,7 @@ public class MainActivity extends Activity {
     private boolean effectsPausedForDialog = false;
 
     private boolean canRunHomeEffects() {
-        return activityResumed && !effectsPausedForDialog && !isSleeping()
+        return activityResumed && !effectsPausedForDialog
                 && (ambientView == null || ambientView.getVisibility() != View.VISIBLE);
     }
 
@@ -782,15 +773,18 @@ public class MainActivity extends Activity {
     }
 
     private void resumeHomeEffects() {
-        if (!canRunHomeEffects()) return;
         resumeWeatherFx();
+        if (!canRunHomeEffects()) return;
         applyGarland();
         applyTree();
     }
 
     private void pauseEffectsForDialog() {
         effectsPausedForDialog = true;
-        pauseHomeEffects();
+        // The small transparent Control Center leaves the weather visible.
+        if (garlandView != null) garlandView.stop();
+        if (treeView != null) treeView.stop();
+        applyWeatherFx();
         applyDockNeighborWave(-1);
     }
 
@@ -817,8 +811,11 @@ public class MainActivity extends Activity {
     private void applyWeatherFx() {
         if (weatherFx == null) return;
         weatherFx.setMode(lastWeather != null ? lastWeather.kind : WeatherFxView.CLEAR);
-        if (!canRunHomeEffects() || weatherPanel == null
-                || weatherPanel.getVisibility() != View.VISIBLE) {
+        boolean controlCenterVisible = hubOpen && hubDialog != null && hubDialog.isShowing();
+        boolean homeVisible = activityResumed
+                && (ambientView == null || ambientView.getVisibility() != View.VISIBLE)
+                && weatherPanel != null && weatherPanel.getVisibility() == View.VISIBLE;
+        if (!WeatherEffectPolicy.canAnimate(homeVisible, effectsPausedForDialog, controlCenterVisible)) {
             weatherFx.stop();
         } else {
             weatherFx.resume();
@@ -1005,10 +1002,11 @@ public class MainActivity extends Activity {
 
     /** Позволяет установить приёмник по нажатию на его плитку, даже если первый запрос пропущен. */
     private void showReceiverInstallDialog(final boolean fromTile) {
+        final long request = homeGeneration;
         handler.post(new Runnable() {
             @Override public void run() {
-                if (isFinishing() || isReceiverInstalled() || receiverInstallInProgress) return;
-                AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this)
+                if (request != homeGeneration || isFinishing() || isReceiverInstalled() || receiverInstallInProgress) return;
+                AlertDialog.Builder builder = launcherDialogs.builder(MainActivity.this)
                         .setTitle(getString(R.string.lgt_016))
                         .setMessage(getString(R.string.lgt_017))
                         .setPositiveButton(getString(R.string.lgt_018), new DialogInterface.OnClickListener() {
@@ -1089,7 +1087,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(10));
         bp.topMargin = dpToPx(14);
         box.addView(bar, bp);
-        final AlertDialog progress = new AlertDialog.Builder(this).setView(box).setCancelable(true).create();
+        final AlertDialog progress = launcherDialogs.builder(this).setView(box).setCancelable(true).create();
         if (progress.getWindow() != null) {
             progress.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
@@ -1166,31 +1164,158 @@ public class MainActivity extends Activity {
         }
     }
 
-    private int dockSizeDp() {
-        int size = prefs.getInt(KEY_DOCK_SIZE, 66);
-        int limit = Math.max(48, Math.min(90, screenHeightDp() / 6));
-        return Math.max(48, Math.min(limit, size));
+    private int contentWidthPx() {
+        int measured = rootView == null ? 0 : safeContentWidth();
+        return measured > 0 ? measured : getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private int contentHeightPx() {
+        int measured = rootView == null ? 0 : safeContentHeight();
+        return measured > 0 ? measured : getResources().getDisplayMetrics().heightPixels;
     }
 
     private int screenHeightDp() {
-        return (int) (getResources().getDisplayMetrics().heightPixels
-                / Math.max(1f, getResources().getDisplayMetrics().density));
+        return Math.round(contentHeightPx() / Math.max(.1f, getResources().getDisplayMetrics().density));
     }
 
-    private int dockBottomDp() {
-        int bottom = prefs.getInt(KEY_DOCK_BOTTOM, 36);
-        int max = Math.min(260, Math.max(60, screenHeightDp() / 3));
-        return Math.max(0, Math.min(max, bottom));
+    private float spToPx(float sp) {
+        return android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP, sp, getResources().getDisplayMetrics());
     }
 
-    private int centerOffsetDp() {
-        int off = prefs.getInt(KEY_CENTER_OFFSET, 0);
-        return Math.max(-50, Math.min(50, off));
+    private int dockLabelHeightPx() {
+        // Two full lines at the current accessibility font scale, including padding.
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setTextSize(spToPx(14f));
+        Paint.FontMetrics fm = paint.getFontMetrics();
+        return (int) Math.ceil(2f * (fm.bottom - fm.top)) + dpToPx(8);
     }
 
-    private int weatherYDp() {
-        int off = prefs.getInt(KEY_WEATHER_Y, 0);
-        return Math.max(-10, Math.min(10, off));
+    private int dockSizeMaxDp() {
+        float density = Math.max(.1f, getResources().getDisplayMetrics().density);
+        float labelRoom = prefs.getBoolean(KEY_DOCK_LABELS, false)
+                ? (dockLabelHeightPx() + dpToPx(6)) / density : 0f;
+        float usableHeight = Math.max(0f, screenHeightDp() - labelRoom - 8f);
+        float usableWidth = contentWidthPx() / density - 8f;
+        // The icon cell includes proportional glass padding on both sides.
+        return Math.max(48, Math.min(144, (int) Math.floor(Math.min(usableHeight, usableWidth) * 66f / 94f)));
+    }
+
+    private int dockSizeDefaultDp() {
+        return Math.min(dockSizeMaxDp(), HomeComposition.defaultDockSizeDp(homeLayout()));
+    }
+
+    private int dockSizeDp() {
+        return Math.max(48, Math.min(dockSizeMaxDp(), prefs.getInt(KEY_DOCK_SIZE, dockSizeDefaultDp())));
+    }
+
+    private int dockCellWidthPx() {
+        return prefs.getBoolean(KEY_DOCK_LABELS, false)
+                ? Math.max(dpToPx(dockSizeDp()), dpToPx(116)) : dpToPx(dockSizeDp());
+    }
+
+    private int dockCellHeightPx() {
+        return dpToPx(dockSizeDp()) + (prefs.getBoolean(KEY_DOCK_LABELS, false)
+                ? dpToPx(6) + dockLabelHeightPx() : 0);
+    }
+
+    private int dockGapPx() {
+        return Math.round(dpToPx("compact".equals(homeLayout()) ? 10 : 16) * dockSizeDp() / 66f);
+    }
+
+    private Typeface clockTypeface() {
+        int weight = prefs.getInt(KEY_CLOCK_WEIGHT, Typeface.BOLD);
+        if (weight != Typeface.NORMAL && weight != Typeface.BOLD) weight = Typeface.BOLD;
+        boolean light = weight == Typeface.NORMAL
+                && ("cinematic".equals(clockStyle()) || "minimal".equals(clockStyle()));
+        return Typeface.create(light ? "sans-serif-light" : "sans-serif", weight);
+    }
+
+    private boolean clockFitsAt(int sizeSp, int width, int height) {
+        int inset = "islands".equals(homeLayout()) ? dpToPx(36) : 0;
+        Paint clockPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        clockPaint.setTypeface(clockTypeface());
+        clockPaint.setTextSize(spToPx(sizeSp));
+        String sample = prefs.getBoolean(KEY_CLOCK_24, true) ? "88:88" : "88:88 PM";
+        float textWidth = clockPaint.measureText(sample);
+        if (clockView != null && clockView.getText() != null) {
+            textWidth = Math.max(textWidth, clockPaint.measureText(clockView.getText().toString()));
+        }
+        Paint.FontMetrics clockMetrics = clockPaint.getFontMetrics();
+        float textHeight = clockMetrics.descent - clockMetrics.ascent;
+        float labelSp = Math.max(14f, Math.min(28f, sizeSp * .1875f));
+        Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        labelPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        labelPaint.setTextSize(spToPx(labelSp));
+        Paint.FontMetrics labelMetrics = labelPaint.getFontMetrics();
+        float labelHeight = labelMetrics.bottom - labelMetrics.top + 2f;
+        if (prefs.getBoolean(KEY_SHOW_GREETING, true) && !"minimal".equals(clockStyle())
+                && !"compact".equals(clockStyle())) {
+            textHeight += labelHeight;
+            if (greetingView != null) textWidth = Math.max(textWidth,
+                    labelPaint.measureText(greetingView.getText().toString()));
+        }
+        if (showHomeDate()) {
+            textHeight += labelHeight;
+            if (dateView != null) textWidth = Math.max(textWidth,
+                    labelPaint.measureText(dateView.getText().toString()));
+        }
+        // Include TextView rounding; the visible value is the actual SP, never a hidden scale.
+        return Math.ceil(textWidth) + inset + 4 <= width && Math.ceil(textHeight) + inset + 4 <= height;
+    }
+
+    private int clockSizeMaxSp() {
+        int width = contentWidthPx(), height = contentHeightPx();
+        int low = 1, high = Math.max(1, (int) Math.ceil(height / Math.max(.5f, spToPx(1f))));
+        while (low < high) {
+            int mid = low + (high - low + 1) / 2;
+            if (clockFitsAt(mid, width, height)) low = mid;
+            else high = mid - 1;
+        }
+        return low;
+    }
+
+    private int clockSizeMinSp() {
+        return Math.min(24, clockSizeMaxSp());
+    }
+
+    private int clockSizeDefaultSp() {
+        int preferred = HomeComposition.defaultClockSizeSp(homeLayout());
+        if ("compact".equals(clockStyle())) preferred = Math.round(preferred * .72f);
+        else if ("cinematic".equals(clockStyle())) preferred = Math.round(preferred * 1.10f);
+        int max = clockSizeMaxSp();
+        return Math.max(Math.min(24, max), Math.min(max, preferred));
+    }
+
+    private int clockSizeSp() {
+        int max = clockSizeMaxSp();
+        return Math.max(Math.min(24, max), Math.min(max, prefs.getInt(KEY_CLOCK_SIZE, clockSizeDefaultSp())));
+    }
+
+    private int homePositionDefault(String key) {
+        HomeComposition.Element element;
+        boolean horizontal;
+        if (KEY_CLOCK_X.equals(key) || KEY_CLOCK_Y.equals(key)) {
+            element = HomeComposition.Element.CLOCK;
+            horizontal = KEY_CLOCK_X.equals(key);
+        } else if (KEY_WEATHER_X.equals(key) || KEY_WEATHER_Y_PERCENT.equals(key)) {
+            element = HomeComposition.Element.WEATHER;
+            horizontal = KEY_WEATHER_X.equals(key);
+        } else {
+            element = HomeComposition.Element.DOCK;
+            horizontal = KEY_DOCK_X.equals(key);
+        }
+        return HomeComposition.defaultPosition(homeLayout(), element, horizontal);
+    }
+
+    private int homePosition(String key) {
+        return Math.max(0, Math.min(100, prefs.getInt(key, homePositionDefault(key))));
+    }
+
+    private void resetHomePositions() {
+        prefs.edit().remove(KEY_CLOCK_X).remove(KEY_CLOCK_Y).remove(KEY_WEATHER_X)
+                .remove(KEY_WEATHER_Y_PERCENT).remove(KEY_DOCK_X).remove(KEY_DOCK_Y).apply();
+        requestHomeLayout();
     }
 
     private void syncWeatherPanelBelowClock() {
@@ -1226,7 +1351,7 @@ public class MainActivity extends Activity {
                 && !"minimal".equals(style) && !"compact".equals(style);
         boolean showClock = prefs.getBoolean(KEY_SHOW_CLOCK, true);
         boolean showDate = showHomeDate();
-        boolean showWifi = prefs.getBoolean(KEY_SHOW_WIFI, true);
+        boolean showWifi = prefs.getBoolean(KEY_SHOW_WIFI, false);
         boolean showCp = prefs.getBoolean(KEY_SHOW_CONTROL_PANEL, true);
 
         if (weatherPanel != null) weatherPanel.setVisibility(showWeather ? View.VISIBLE : View.GONE);
@@ -1234,31 +1359,15 @@ public class MainActivity extends Activity {
         if (greetingView != null) greetingView.setVisibility(showGreeting ? View.VISIBLE : View.GONE);
         if (clockView != null) {
             clockView.setVisibility(showClock ? View.VISIBLE : View.GONE);
-            int weight = prefs.getInt(KEY_CLOCK_WEIGHT, Typeface.BOLD);
-            if (weight != Typeface.NORMAL && weight != Typeface.BOLD) weight = Typeface.BOLD;
-            float size = GlassDesign.clockSize(style, prefs.getInt(KEY_CLOCK_SIZE, 96), screenHeightDp());
-            float layoutScale = "cinematic".equals(layout) ? 1.12f
-                    : "compact".equals(layout) ? 0.72f : "focus".equals(layout) ? 1.05f : 1f;
-            float clockTextSize = size * layoutScale;
-            clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, clockTextSize);
-            float labelTextSize = Math.max(14f, Math.min(28f, clockTextSize * 0.1875f));
-            if (greetingView != null) {
-                greetingView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, labelTextSize);
-            }
-            if (dateView != null) {
-                dateView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, labelTextSize);
-            }
-            boolean light = weight == Typeface.NORMAL
-                    && ("cinematic".equals(style) || "minimal".equals(style));
-            clockView.setTypeface(Typeface.create(light ? "sans-serif-light" : "sans-serif", weight));
-            clockView.setLetterSpacing(light ? -0.035f : -0.015f);
+            applyClockTypography();
         }
         if (dateView != null) dateView.setVisibility(showDate ? View.VISIBLE : View.GONE);
         if (centerBlock != null) centerBlock.setVisibility(showClock || showGreeting || showDate ? View.VISIBLE : View.GONE);
         if (centerBlock != null) {
             boolean useIslandSurface = "islands".equals(layout);
             if (islandClockSurface != useIslandSurface) {
-                centerBlock.setBackgroundResource(useIslandSurface ? R.drawable.glass_panel : 0);
+                centerBlock.setBackground(useIslandSurface
+                        ? glassSurface(18, prefs.getInt(KEY_GLASS_OPACITY, 78)) : null);
                 int inset = useIslandSurface ? dpToPx(18) : 0;
                 centerBlock.setPadding(inset, inset, inset, inset);
                 islandClockSurface = useIslandSurface;
@@ -1268,40 +1377,126 @@ public class MainActivity extends Activity {
         boolean controlCenterLayout = "control_center".equals(layout);
         if (topButtons != null) topButtons.setVisibility((showWifi || showCp) && !controlCenterLayout
                 ? View.VISIBLE : View.GONE);
-        if (homeControlPanel != null) homeControlPanel.setVisibility(controlCenterLayout ? View.VISIBLE : View.GONE);
+        if (homeControlPanel != null) {
+            homeControlPanel.setVisibility(controlCenterLayout ? View.VISIBLE : View.GONE);
+            if (controlCenterLayout) updateInlineControlCenter();
+        }
 
         View cp = findViewById(R.id.settingsButton);
         if (cp != null) cp.setVisibility(showCp ? View.VISIBLE : View.GONE);
         if (wifiButton != null && cp != null) {
             wifiButton.setNextFocusRightId(showCp ? R.id.settingsButton : View.NO_ID);
         }
+        refreshHomeFocusLinks();
+    }
+
+    private void applyClockTypography() {
+        if (clockView == null) return;
+        float size = clockSizeSp();
+        clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size);
+        float labelSize = Math.max(14f, Math.min(28f, size * .1875f));
+        if (greetingView != null) greetingView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, labelSize);
+        if (dateView != null) dateView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, labelSize);
+        clockView.setTypeface(clockTypeface());
+        boolean light = prefs.getInt(KEY_CLOCK_WEIGHT, Typeface.BOLD) == Typeface.NORMAL
+                && ("cinematic".equals(clockStyle()) || "minimal".equals(clockStyle()));
+        clockView.setLetterSpacing(light ? -.035f : -.015f);
     }
 
     private void bindHomeQuickPanel() {
         if (homeControlPanel == null) return;
-        homeQuickPanelController = new HomeQuickPanelController(homeControlPanel,
-                new HomeQuickPanelController.Actions() {
-                    @Override public void onPower() {
-                        if (sleepRunnable != null) cancelSleep(null);
-                        else scheduleSleep(5, null);
-                        updateHomeQuickPowerStatus();
-                    }
-                    @Override public void onWifi() { openSettingsIntent(Settings.ACTION_WIFI_SETTINGS); }
-                    @Override public void onSound() { openSettingsIntent(Settings.ACTION_SOUND_SETTINGS); }
-                    @Override public void onApps() { showAppsGrid(); }
-                    @Override public void onSettings() { showLauncherSettingsPanel(); }
-                });
-        updateHomeQuickPowerStatus();
+        View panel = homeControlPanel;
+        TextView memoryStatus = panel.findViewById(R.id.ccMemoryStatus);
+        updateInlineControlCenter();
+        bindControlCenterTile(panel, R.id.ccWifi, R.id.ccGlyphWifi, ControlCenterMotion.Motion.WIFI, null);
+        bindControlCenterTile(panel, R.id.ccBluetooth, R.id.ccGlyphBluetooth, ControlCenterMotion.Motion.BLUETOOTH, null);
+        bindControlCenterTile(panel, R.id.ccSound, R.id.ccGlyphSound, ControlCenterMotion.Motion.SOUND, null);
+        bindControlCenterTile(panel, R.id.ccMemory, R.id.ccGlyphMemory, ControlCenterMotion.Motion.MEMORY,
+                memoryStatus.getText());
+        bindControlCenterTile(panel, R.id.ccChannels, R.id.ccGlyphChannels, ControlCenterMotion.Motion.CHANNELS,
+                getString(R.string.cc_inputs_sub));
+        bindControlCenterTile(panel, R.id.ccLauncher, R.id.ccGlyphLauncher, ControlCenterMotion.Motion.LAUNCHER,
+                getString(R.string.cc_launcher_sub));
+        bindControlCenterTile(panel, R.id.ccUpdates, R.id.ccGlyphUpdates, ControlCenterMotion.Motion.UPDATE,
+                getString(R.string.cc_updates_sub));
+        bindControlCenterTile(panel, R.id.ccSystem, R.id.ccGlyphSystem, ControlCenterMotion.Motion.GEAR,
+                getString(R.string.cc_system_sub));
+        bindControlCenterTile(panel, R.id.ccSleep, R.id.ccGlyphSleep, ControlCenterMotion.Motion.SLEEP, null);
+        bindControlCenterTile(panel, R.id.ccAirPlay, R.id.ccGlyphAirPlay, ControlCenterMotion.Motion.AIRPLAY,
+                getString(R.string.cc_airplay_sub));
+
+        panel.findViewById(R.id.ccWifi).setOnClickListener(v -> openSettingsIntent(Settings.ACTION_WIFI_SETTINGS));
+        panel.findViewById(R.id.ccBluetooth).setOnClickListener(v -> openBluetoothSettings(null));
+        panel.findViewById(R.id.ccSound).setOnClickListener(v -> openSettingsIntent(Settings.ACTION_SOUND_SETTINGS));
+        panel.findViewById(R.id.ccSystem).setOnClickListener(v -> openSettingsIntent(Settings.ACTION_SETTINGS));
+        panel.findViewById(R.id.ccLauncher).setOnClickListener(v -> showLauncherSettingsPanel());
+        panel.findViewById(R.id.ccUpdates).setOnClickListener(v -> showUpdateCheck());
+        panel.findViewById(R.id.ccMemory).setOnClickListener(v -> {
+            updateInlineControlCenter();
+            Toast.makeText(this, getString(R.string.lgt_162) + memoryStatus.getText(), Toast.LENGTH_LONG).show();
+        });
+        panel.findViewById(R.id.ccChannels).setOnClickListener(v ->
+                Toast.makeText(this, getString(R.string.lgt_163), Toast.LENGTH_LONG).show());
+        panel.findViewById(R.id.ccSleep).setOnClickListener(v -> openScreensaverSettings());
+        panel.findViewById(R.id.ccAirPlay).setOnClickListener(v -> openAirPlay());
+        if (!DeviceQuirks.hasWifiDirect(this)) panel.findViewById(R.id.ccAirPlay).setVisibility(View.GONE);
+        refreshHomeFocusLinks();
     }
 
-    private void updateHomeQuickPowerStatus() {
-        if (homeQuickPanelController == null) return;
-        String current = prefs.getString(KEY_SLEEP_STATUS, "");
-        homeQuickPanelController.setPowerStatus(current.length() == 0
-                ? getString(R.string.sleep_off) : current);
+    private void updateInlineControlCenter() {
+        if (homeControlPanel == null) return;
+        TextView ccWifi = homeControlPanel.findViewById(R.id.ccWifiStatus);
+        if (wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText())
+                && !"Wi-Fi".contentEquals(wifiText.getText())) ccWifi.setText(wifiText.getText());
+        else ccWifi.setText(R.string.cc_wifi_settings);
+        TextView memoryStatus = homeControlPanel.findViewById(R.id.ccMemoryStatus);
+        ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+        if (am != null) {
+            ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(info);
+            memoryStatus.setText(getString(R.string.lgt_160) + formatBytes(info.availMem)
+                    + " · " + (int)(100L * info.availMem / Math.max(1L, info.totalMem)) + getString(R.string.lgt_161));
+        }
+        View badge = homeControlPanel.findViewById(R.id.ccUpdatesBadge);
+        badge.setVisibility(prefs.getBoolean(KEY_UPDATE_AVAILABLE, false) ? View.VISIBLE : View.GONE);
     }
 
-    
+    private void openScreensaverSettings() {
+        settingsSectionRef = 3;
+        showLauncherSettingsPanel();
+    }
+
+    private boolean inlineControlCenterVisible() {
+        return homeControlPanel != null && homeControlPanel.getVisibility() == View.VISIBLE;
+    }
+
+    private void refreshHomeFocusLinks() {
+        if (favoritesContainer == null || favoritesContainer.getChildCount() == 0) return;
+        int firstDock = favoritesContainer.getChildAt(0).getId();
+        View settings = findViewById(R.id.settingsButton);
+        boolean inline = inlineControlCenterVisible();
+        int up = View.NO_ID;
+        if (inline) {
+            up = R.id.ccSystem;
+            for (int id : new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay}) {
+                View tile = homeControlPanel.findViewById(id);
+                if (tile != null) tile.setNextFocusDownId(firstDock);
+            }
+            if (dynamicIsland != null) dynamicIsland.setExitFocusId(R.id.ccLauncher);
+        } else if (topButtons != null && topButtons.getVisibility() == View.VISIBLE) {
+            if (settings != null && settings.getVisibility() == View.VISIBLE) up = R.id.settingsButton;
+            else if (wifiButton != null && wifiButton.getVisibility() == View.VISIBLE) up = R.id.wifiButton;
+            if (settings != null) settings.setNextFocusDownId(firstDock);
+            if (wifiButton != null) wifiButton.setNextFocusDownId(firstDock);
+            if (dynamicIsland != null) dynamicIsland.setExitFocusId(up == View.NO_ID ? firstDock : up);
+        } else if (dynamicIsland != null && dynamicIsland.getVisibility() == View.VISIBLE) {
+            up = dynamicIsland.getId();
+            dynamicIsland.setExitFocusId(firstDock);
+        }
+        for (int i = 0; i < favoritesContainer.getChildCount(); i++) {
+            favoritesContainer.getChildAt(i).setNextFocusUpId(up);
+        }
+    }
 
     @Override
     protected void onDestroy() {
@@ -1310,16 +1505,19 @@ public class MainActivity extends Activity {
             unregisterReceiver(packageChanges);
             packagesReceiverRegistered = false;
         }
+        if (homeReceiverRegistered) {
+            unregisterReceiver(homeReceiver);
+            homeReceiverRegistered = false;
+        }
+        launcherDialogs.dismissAll();
         appsExecutor.shutdownNow();
         appsCallbacks.clear();
         if (appArtwork != null) appArtwork.close();
-        if (appsDialog != null) appsDialog.dismiss();
         if (wallpaperLoader != null) wallpaperLoader.close();
         if (wallpaperPreviewLoader != null) wallpaperPreviewLoader.close();
         stopAmbientMotion();
         super.onDestroy();
         handler.removeCallbacks(ambientIdle);
-        handler.removeCallbacks(sleepRunnable);
         if (weatherFx != null) {
             weatherFx.stop();
             weatherFx = null;
@@ -1338,15 +1536,15 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int powerKey = event.getKeyCode();
+        if (powerKey == KeyEvent.KEYCODE_HOME) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) dismissActiveDialogs();
+            return true;
+        }
         if (powerKey == KeyEvent.KEYCODE_POWER || powerKey == KeyEvent.KEYCODE_TV_POWER
                 || powerKey == KeyEvent.KEYCODE_SLEEP || powerKey == KeyEvent.KEYCODE_WAKEUP) {
             return super.dispatchKeyEvent(event);
         }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            if (isSleeping()) {
-                wakeFromSleep();
-                return true;
-            }
             if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) {
                 hideAmbient();
                 return true;
@@ -1358,12 +1556,21 @@ public class MainActivity extends Activity {
                     || code == KeyEvent.KEYCODE_TV || code == KeyEvent.KEYCODE_PROG_RED
                     || code == KeyEvent.KEYCODE_PROG_GREEN || code == KeyEvent.KEYCODE_PROG_YELLOW
                     || code == KeyEvent.KEYCODE_PROG_BLUE) {
-                showControlCenter();
+                if (inlineControlCenterVisible()) {
+                    View firstTile = homeControlPanel.findViewById(R.id.ccLauncher);
+                    if (firstTile != null) firstTile.requestFocus();
+                } else showControlCenter();
                 return true;
             }
 
             View focused = getCurrentFocus();
             int id = focused == null ? 0 : focused.getId();
+            if (focused != null && focused.getParent() == favoritesContainer
+                    && code == KeyEvent.KEYCODE_DPAD_UP && inlineControlCenterVisible()) {
+                View tile = homeControlPanel.findViewById(R.id.ccSystem);
+                if (tile != null) tile.requestFocus();
+                return true;
+            }
             if (focused != null && focused.getParent() == favoritesContainer
                     && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
                 int idx = favoritesContainer.indexOfChild(focused);
@@ -1379,8 +1586,9 @@ public class MainActivity extends Activity {
                 return true;
             }
             View cpBtn = findViewById(R.id.settingsButton);
-            boolean cpShown = cpBtn != null && cpBtn.getVisibility() == View.VISIBLE;
-            boolean wifiShown = wifiButton != null && wifiButton.getVisibility() == View.VISIBLE;
+            boolean topShown = topButtons != null && topButtons.getVisibility() == View.VISIBLE;
+            boolean cpShown = topShown && cpBtn != null && cpBtn.getVisibility() == View.VISIBLE;
+            boolean wifiShown = topShown && wifiButton != null && wifiButton.getVisibility() == View.VISIBLE;
             if (id == R.id.wifiButton && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 if (cpShown) cpBtn.requestFocus();
                 return true;
@@ -1414,9 +1622,9 @@ public class MainActivity extends Activity {
     }
 
     private void dismissActiveDialogs() {
-        if (lastModalDialog != null && lastModalDialog.isShowing()) lastModalDialog.dismiss();
-        if (settingsPanelDialog != null && settingsPanelDialog.isShowing()) settingsPanelDialog.dismiss();
-        if (hubDialog != null && hubDialog.isShowing()) hubDialog.dismiss();
+        homeGeneration++;
+        appsCallbacks.clear();
+        launcherDialogs.dismissAll();
         if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) hideAmbient();
     }
 
@@ -1457,7 +1665,7 @@ public class MainActivity extends Activity {
 
     private final Runnable ambientMotion = new Runnable() {
         @Override public void run() {
-            if (!activityResumed || !oledMode() || isSleeping()
+            if (!activityResumed || !oledMode()
                     || ambientView == null || ambientView.getVisibility() != View.VISIBLE) return;
             shiftAmbient(System.currentTimeMillis());
             handler.postDelayed(this, 33L);
@@ -1466,7 +1674,7 @@ public class MainActivity extends Activity {
 
     private void startAmbientMotion() {
         stopAmbientMotion();
-        if (activityResumed && oledMode() && !isSleeping() && ambientView != null
+        if (activityResumed && oledMode() && ambientView != null
                 && ambientView.getVisibility() == View.VISIBLE) handler.post(ambientMotion);
     }
 
@@ -1656,52 +1864,6 @@ public class MainActivity extends Activity {
 
 
 
-    private View panelByKey(String key) {
-        if (key.equals(PANEL_KEYS[0])) return topButtons;
-        if (key.equals(PANEL_KEYS[1])) return centerBlock;
-        if (key.equals(PANEL_KEYS[2])) return weatherPanel;
-        return favoritesScroll;
-    }
-
-    private int clampCol(int index, int col) {
-        int half = TILE_W[index] / 2;
-        return Math.max(half, Math.min(GRID_COLS - 1 - half, col));
-    }
-
-    private int clampRow(int index, int row) {
-        int half = TILE_H[index] / 2;
-        return Math.max(half, Math.min(GRID_ROWS - 1 - half, row));
-    }
-
-    private int[] getCell(int index) {
-        String key = PANEL_KEYS[index];
-        String raw = prefs.getString(CELL_PREFIX + key, "");
-        if (raw.length() > 0) {
-            String[] p = raw.split(",");
-            try {
-                return new int[]{clampCol(index, Integer.parseInt(p[0])), clampRow(index, Integer.parseInt(p[1]))};
-            } catch (Exception ignored) {}
-        }
-        String old = prefs.getString(POS_PREFIX + key, "");
-        if (old.length() > 0) {
-            String[] p = old.split(",");
-            try {
-                View v = panelByKey(key);
-                int w = v != null && v.getWidth() > 0 ? v.getWidth() : fallbackWidth(index);
-                int h = v != null && v.getHeight() > 0 ? v.getHeight() : fallbackHeight(index);
-                int cw = Math.max(1, safeContentWidth() / GRID_COLS);
-                int ch = Math.max(1, safeContentHeight() / GRID_ROWS);
-                int centerX = Integer.parseInt(p[0]) + w / 2;
-                int centerY = Integer.parseInt(p[1]) + h / 2;
-                return new int[]{
-                        clampCol(index, Math.round(centerX / (float) cw - 0.5f)),
-                        clampRow(index, Math.round(centerY / (float) ch - 0.5f))
-                };
-            } catch (Exception ignored) {}
-        }
-        return new int[]{clampCol(index, DEFAULT_COLS[index]), clampRow(index, DEFAULT_ROWS[index])};
-    }
-
     private void setWallpaperResource(int id) {
         View target = wallpaperView();
         if (target != null) target.setBackgroundResource(id);
@@ -1721,225 +1883,83 @@ public class MainActivity extends Activity {
         return safe.getHeight() - safe.getPaddingTop() - safe.getPaddingBottom();
     }
 
-    private int fallbackWidth(int index) {
-        if (index == 0) return dpToPx(300);
-        if (index == 1) return dpToPx(380);
-        if (index == 2) return dpToPx(440);
-        return dpToPx(700);
+    private float legacyCenter(String oldKey, boolean horizontal, int span) {
+        String cell = prefs.getString(CELL_PREFIX + oldKey, "");
+        if (!cell.isEmpty()) {
+            try {
+                String[] parts = cell.split(",");
+                int count = horizontal ? 9 : 5;
+                int index = Math.max(0, Math.min(count - 1, Integer.parseInt(parts[horizontal ? 0 : 1])));
+                // Old constructor cells were centered in a hard-coded 90% safe region.
+                return (.05f + .90f * (index + .5f) / count) * span;
+            } catch (RuntimeException ignored) {}
+        }
+        return Float.NaN;
     }
 
-    private int fallbackHeight(int index) {
-        if (index == 0) return dpToPx(70);
-        if (index == 1) return dpToPx(130);
-        if (index == 2) return dpToPx(220);
-        return dpToPx(132);
-    }
-
-    private void saveCell(int index, int col, int row) {
-        String key = PANEL_KEYS[index];
-        prefs.edit().putBoolean("home_layout_custom_positions", true)
-                .putString(CELL_PREFIX + key, col + "," + row).apply();
-    }
-
-    private void applySinglePosition(int index) {
-        View moving = panelByKey(PANEL_KEYS[index]);
-        if ("islands".equals(homeLayout()) && AnimPolicy.enabled(this) && moving != null) {
-            moving.animate().cancel();
-            moving.setAlpha(.82f);
-            requestHomeLayout();
-            moving.post(() -> moving.animate().alpha(1f)
-                    .setDuration(AnimPolicy.duration(this, 160L))
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start());
-        } else {
-            requestHomeLayout();
+    private void migrateAxis(SharedPreferences.Editor editor, String newKey, String oldCellKey,
+                             boolean horizontal, int span, int renderedSpan, int offsetPx,
+                             boolean explicitLegacyOffset, boolean custom) {
+        if (prefs.contains(newKey) || renderedSpan <= 0) return;
+        int travel = HomeComposition.travel(span, renderedSpan);
+        int target = HomeComposition.pixelAtPercent(travel, homePositionDefault(newKey));
+        float oldCenter = custom ? legacyCenter(oldCellKey, horizontal, span) : Float.NaN;
+        if (!Float.isNaN(oldCenter)) {
+            target = Math.round(oldCenter - renderedSpan / 2f);
+        } else if (custom) {
+            String pos = prefs.getString(POS_PREFIX + oldCellKey, "");
+            if (!pos.isEmpty()) {
+                try {
+                    target = Integer.parseInt(pos.split(",")[horizontal ? 0 : 1])
+                            + Math.round(.05f * span);
+                    oldCenter = target;
+                } catch (RuntimeException ignored) {}
+            }
+        }
+        if (!Float.isNaN(oldCenter) || explicitLegacyOffset) {
+            editor.putInt(newKey, HomeComposition.percentAtPixel(travel, target + offsetPx));
         }
     }
 
-    private void applyPositions() {
-        requestHomeLayout();
-    }
-
-    private void showConstructorDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dpToPx(18), dpToPx(18), dpToPx(18), dpToPx(18));
-
-        final ConstructorView field = new ConstructorView(this);
-        field.setLayoutParams(new LinearLayout.LayoutParams(dpToPx(560), dpToPx(340)));
-        box.addView(field);
-
-        final TextView hint = new TextView(this);
-        hint.setTextColor(Color.WHITE);
-        hint.setTextSize(14f);
-        hint.setGravity(Gravity.CENTER);
-        hint.setText(getString(R.string.lgt_035));
-        box.addView(hint);
-        field.hint = hint;
-
-        LinearLayout buttons = new LinearLayout(this);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        buttons.setGravity(Gravity.CENTER);
-        buttons.setPadding(0, dpToPx(12), 0, 0);
-
-        Button reset = new Button(this);
-        reset.setText(R.string.constructor_reset);
-        Button done = new Button(this);
-        done.setText(R.string.constructor_done);
-        done.setPadding(dpToPx(20), 0, dpToPx(20), 0);
-        buttons.addView(reset);
-        buttons.addView(done);
-        box.addView(buttons);
-
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.constructor).setView(box).create();
-        dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
-            @Override public boolean onKey(DialogInterface d, int keyCode, KeyEvent event) {
-                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-                View focused = ((Dialog) d).getCurrentFocus();
-                if (focused instanceof Button && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
-                        || keyCode == KeyEvent.KEYCODE_ENTER)) return false;
-                if (keyCode == KeyEvent.KEYCODE_BACK) {
-                    d.dismiss();
-                    return true;
-                }
-                return field.handleKey(keyCode);
-            }
-        });
-        reset.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                SharedPreferences.Editor e = prefs.edit();
-                for (String key : PANEL_KEYS) {
-                    e.remove(CELL_PREFIX + key);
-                    e.remove(POS_PREFIX + key);
-                }
-                e.apply();
-                dialog.dismiss();
-                recreate();
-            }
-        });
-        done.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dialog.dismiss(); }
-        });
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface d) {
-                field.saveAll();
-                applyPositions();
-            }
-        });
-        dialog.show();
-    }
-
-    private class ConstructorView extends View {
-        Paint gridPaint = new Paint();
-        Paint tilePaint = new Paint();
-        Paint textPaint = new Paint();
-        int[] cols = new int[PANEL_KEYS.length];
-        int[] rows = new int[PANEL_KEYS.length];
-        int selected = 0;
-        boolean picked;
-        TextView hint;
-
-        ConstructorView(Context context) {
-            super(context);
-            setFocusable(true);
-            gridPaint.setColor(0x66FFFFFF);
-            gridPaint.setStrokeWidth(dpToPx(1));
-            tilePaint.setStyle(Paint.Style.FILL);
-            textPaint.setColor(Color.WHITE);
-            textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setTextSize(dpToPx(14));
-            textPaint.setFakeBoldText(true);
-            for (int i = 0; i < PANEL_KEYS.length; i++) {
-                int[] cell = getCell(i);
-                cols[i] = cell[0];
-                rows[i] = cell[1];
+    private void migrateHomePositions(int width, int height, int clockW, int clockH,
+                                      int weatherW, int weatherH, float weatherScale,
+                                      int dockW, int dockH) {
+        if (prefs.getBoolean(KEY_HOME_POSITIONS_V2, false)) return;
+        boolean custom = prefs.getBoolean("home_layout_custom_positions", false);
+        SharedPreferences.Editor editor = prefs.edit();
+        int oldClockY = prefs.getInt(KEY_CENTER_OFFSET, 0);
+        int oldWeatherX = prefs.getInt(KEY_WEATHER_OFFSET, 34) - 34;
+        int oldWeatherY = prefs.getInt(KEY_WEATHER_Y, 0);
+        int oldDockBottom = prefs.getInt(KEY_DOCK_BOTTOM, 36);
+        migrateAxis(editor, KEY_CLOCK_X, "centerBlock", true, width,
+                clockW > 0 ? clockW : dpToPx(240), 0, false, custom);
+        migrateAxis(editor, KEY_CLOCK_Y, "centerBlock", false, height,
+                clockH > 0 ? clockH : dpToPx(120),
+                dpToPx(oldClockY), oldClockY != 0, custom);
+        // A hidden card's old offsets still migrate against a reasonable intrinsic estimate.
+        int renderedWeatherW = (int) Math.ceil(weatherW * (weatherScale > 0f ? weatherScale : .9f));
+        int renderedWeatherH = weatherH > 0
+                ? (int) Math.ceil(weatherH * weatherScale) : dpToPx(160);
+        migrateAxis(editor, KEY_WEATHER_X, "weatherPanel", true, width, renderedWeatherW,
+                dpToPx(oldWeatherX), oldWeatherX != 0, custom);
+        migrateAxis(editor, KEY_WEATHER_Y_PERCENT, "weatherPanel", false, height, renderedWeatherH,
+                dpToPx(oldWeatherY), oldWeatherY != 0, custom);
+        migrateAxis(editor, KEY_DOCK_X, "favoritesScroll", true, width, dockW,
+                0, false, custom);
+        if (!prefs.contains(KEY_DOCK_Y)) {
+            if (custom && (!Float.isNaN(legacyCenter("favoritesScroll", false, height))
+                    || prefs.contains(POS_PREFIX + "favoritesScroll"))) {
+                migrateAxis(editor, KEY_DOCK_Y, "favoritesScroll", false, height, dockH,
+                        -dpToPx(oldDockBottom - 36), oldDockBottom != 36, true);
+            } else if (oldDockBottom != 36) {
+                int travel = HomeComposition.travel(height, dockH);
+                editor.putInt(KEY_DOCK_Y, HomeComposition.percentAtPixel(travel, height - dockH - dpToPx(oldDockBottom)));
             }
         }
-
-        void saveAll() {
-            for (int i = 0; i < PANEL_KEYS.length; i++) saveCell(i, cols[i], rows[i]);
-        }
-
-        boolean handleKey(int code) {
-            if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
-                if (picked) {
-                    saveCell(selected, cols[selected], rows[selected]);
-                    applySinglePosition(selected);
-                    picked = false;
-                    if (hint != null) hint.setText(getString(R.string.lgt_036));
-                } else {
-                    picked = true;
-                    if (hint != null) hint.setText(getString(R.string.lgt_037));
-                }
-                invalidate();
-                return true;
-            }
-            int dx = 0, dy = 0;
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT) dx = -1;
-            else if (code == KeyEvent.KEYCODE_DPAD_RIGHT) dx = 1;
-            else if (code == KeyEvent.KEYCODE_DPAD_UP) dy = -1;
-            else if (code == KeyEvent.KEYCODE_DPAD_DOWN) dy = 1;
-            else return false;
-
-            if (picked) {
-                cols[selected] = clampCol(selected, cols[selected] + dx);
-                rows[selected] = clampRow(selected, rows[selected] + dy);
-                saveCell(selected, cols[selected], rows[selected]);
-                applySinglePosition(selected);
-            } else {
-                int best = -1;
-                float bestDist = Float.MAX_VALUE;
-                for (int i = 0; i < PANEL_KEYS.length; i++) {
-                    if (i == selected) continue;
-                    int dc = cols[i] - cols[selected];
-                    int dr = rows[i] - rows[selected];
-                    boolean ok = (dx < 0 && dc < 0) || (dx > 0 && dc > 0) || (dy < 0 && dr < 0) || (dy > 0 && dr > 0);
-                    if (!ok) continue;
-                    float dist = Math.abs(dc) + Math.abs(dr);
-                    if (dist < bestDist) {
-                        bestDist = dist;
-                        best = i;
-                    }
-                }
-                if (best >= 0) selected = best;
-            }
-            invalidate();
-            return true;
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float cw = getWidth() / (float) GRID_COLS;
-            float ch = getHeight() / (float) GRID_ROWS;
-            for (int c = 0; c <= GRID_COLS; c++) {
-                float x = c * cw;
-                canvas.drawLine(x, 0, x, getHeight(), gridPaint);
-            }
-            for (int r = 0; r <= GRID_ROWS; r++) {
-                float y = r * ch;
-                canvas.drawLine(0, y, getWidth(), y, gridPaint);
-            }
-
-            int[] colors = {0x664285F4, 0x6634D399, 0x66FF9800, 0x66EC407A};
-            for (int i = 0; i < PANEL_KEYS.length; i++) {
-                float cx = (cols[i] + 0.5f) * cw;
-                float cy = (rows[i] + 0.5f) * ch;
-                float tw = TILE_W[i] * cw * 0.86f;
-                float th = TILE_H[i] * ch * 0.78f;
-                RectF rect = new RectF(cx - tw / 2, cy - th / 2, cx + tw / 2, cy + th / 2);
-                tilePaint.setColor(colors[i % colors.length]);
-                canvas.drawRoundRect(rect, dpToPx(12), dpToPx(12), tilePaint);
-                if (i == selected) {
-                    tilePaint.setStyle(Paint.Style.STROKE);
-                    tilePaint.setColor(picked ? Color.YELLOW : Color.WHITE);
-                    tilePaint.setStrokeWidth(picked ? dpToPx(5) : dpToPx(3));
-                    canvas.drawRoundRect(rect, dpToPx(12), dpToPx(12), tilePaint);
-                    tilePaint.setStyle(Paint.Style.FILL);
-                }
-                String[] shortLabels = {getString(R.string.lgt_038), getString(R.string.lgt_039), getString(R.string.lgt_040), getString(R.string.lgt_041)};
-                canvas.drawText(shortLabels[i], cx, cy + dpToPx(5), textPaint);
-            }
-        }
+        editor.putBoolean(KEY_HOME_POSITIONS_V2, true).remove("home_layout_custom_positions");
+        editor.remove(KEY_CENTER_OFFSET).remove(KEY_WEATHER_OFFSET).remove(KEY_WEATHER_Y).remove(KEY_DOCK_BOTTOM);
+        for (String key : PANEL_KEYS) editor.remove(CELL_PREFIX + key).remove(POS_PREFIX + key);
+        editor.apply();
     }
 
     private LinkedHashSet<String> loadFavorites() {
@@ -2103,7 +2123,9 @@ public class MainActivity extends Activity {
                 new int[]{GlassDesign.surfaceColor(base, opacity, weatherDarkText, true),
                         GlassDesign.surfaceColor(base, opacity, weatherDarkText, false)});
         surface.setCornerRadius(dpToPx(radius));
-        surface.setStroke(dpToPx(1), 0x42FFFFFF);
+        // The entire glass surface, including its rim, disappears at zero opacity.
+        int strokeAlpha = Math.round(66f * Math.max(0, Math.min(100, opacity)) / 100f);
+        surface.setStroke(dpToPx(1), (strokeAlpha << 24) | 0x00FFFFFF);
         return surface;
     }
 
@@ -2112,6 +2134,9 @@ public class MainActivity extends Activity {
         if (glassPreviewView != null) glassPreviewView.setBackground(glassSurface(10, opacity));
         if (favoritesContainer != null) {
             favoritesContainer.setBackground(glassSurface(26, opacity));
+        }
+        if (centerBlock != null && "islands".equals(homeLayout())) {
+            centerBlock.setBackground(glassSurface(18, opacity));
         }
         if (weatherPanel != null) {
             weatherPanel.setBackgroundColor(Color.TRANSPARENT);
@@ -2209,10 +2234,12 @@ public class MainActivity extends Activity {
                 }
             }
         }
+        Set<String> visualHidden = visualHiddenPackages();
         for (ResolveInfo info : activities.values()) {
             if (info.activityInfo == null || info.activityInfo.packageName.equals(getPackageName())) continue;
-            if (prefs.getBoolean(KEY_HIDE_BLOAT, true)
-                    && SystemOptimizer.isBloat(info.activityInfo.packageName)) continue;
+            String pkg = info.activityInfo.packageName;
+            if (visualHidden != null ? visualHidden.contains(pkg)
+                    : prefs.getBoolean(KEY_HIDE_BLOAT, false) && SystemOptimizer.isBloat(pkg)) continue;
             AppInfo app = new AppInfo();
             CharSequence label = info.loadLabel(pm);
             app.label = label == null ? info.activityInfo.packageName : label.toString();
@@ -2282,7 +2309,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < keys.length; i++) {
             if (keys[i].equals(cur)) checked = i;
         }
-        new AlertDialog.Builder(this)
+        launcherDialogs.builder(this)
                 .setTitle(R.string.sort_apps)
                 .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
@@ -2394,9 +2421,8 @@ public class MainActivity extends Activity {
             pillBg.setCornerRadius(density * 10f);
             pillBg.setStroke(Math.max(1, Math.round(density)), 0x38FFFFFF);
             label.setBackground(pillBg);
-            label.setPadding(dpToPx(9), dpToPx(3), dpToPx(9), dpToPx(3));
-            label.setScaleX(0.86f);
-            label.setScaleY(0.86f);
+            label.setPadding(dpToPx(6), dpToPx(3), dpToPx(6), dpToPx(3));
+            label.setAlpha(.90f);
         }
 
         final GlassEdgeDrawable edge = new GlassEdgeDrawable(density, 2, 100, 0);
@@ -2428,10 +2454,7 @@ public class MainActivity extends Activity {
                         if (label != null) {
                             label.animate().cancel();
                             long d = AnimPolicy.duration(MainActivity.this, 180L);
-                            label.animate().alpha(hasFocus ? 1f : 0f)
-                                    .scaleX(hasFocus ? 1f : 0.86f)
-                                    .scaleY(hasFocus ? 1f : 0.86f)
-                                    .translationY(hasFocus ? 0f : -4f * density)
+                            label.animate().alpha(hasFocus ? 1f : .90f)
                                     .setDuration(d).start();
                         }
                         if (favoritesContainer != null) {
@@ -2442,27 +2465,9 @@ public class MainActivity extends Activity {
                                     @Override public void run() {
                                         if (favoritesContainer != null && !favoritesContainer.hasFocus()) {
                                             applyDockNeighborWave(-1);
-                                            staticWallpaperView.animate().cancel();
-                                            staticWallpaperView.animate().translationX(0f)
-                                                    .setDuration(AnimPolicy.duration(MainActivity.this, 180L)).start();
                                         }
                                     }
                                 });
-                            }
-                        }
-                        if (hasFocus && animOn && favoritesContainer != null
-                                && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW) {
-                            int idx = favoritesContainer.indexOfChild(v);
-                            int total = Math.max(1, favoritesContainer.getChildCount() - 1);
-                            float norm = (idx / (float) total) - 0.5f;
-                            float shiftPx = -norm * dpToPx(8);
-                            View bgTarget = staticWallpaperView;
-                            if (bgTarget != null) {
-                                bgTarget.animate().cancel();
-                                bgTarget.animate().translationX(shiftPx)
-                                        .setDuration(AnimPolicy.duration(MainActivity.this, 320L))
-                                        .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                                        .start();
                             }
                         }
                     }
@@ -2546,14 +2551,14 @@ public class MainActivity extends Activity {
             AppInfo app = byKey.get(key);
             if (app == null) continue;
             View item = makeDockView(app);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dpToPx(dock), dpToPx(dock));
-            lp.setMargins(0, 0, Math.round(dpToPx(18) * ratio), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dockCellWidthPx(), dockCellHeightPx());
+            lp.setMargins(0, 0, dockGapPx(), 0);
             item.setLayoutParams(lp);
             if (item.getId() == View.NO_ID) item.setId(View.generateViewId());
             favoritesContainer.addView(item);
         }
         View allAppsTile = makeAllAppsTile(dpToPx(dock), ratio);
-        LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(dpToPx(dock), dpToPx(dock));
+        LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(dockCellWidthPx(), dockCellHeightPx());
         allLp.setMargins(0, 0, 0, 0);
         allAppsTile.setLayoutParams(allLp);
         favoritesContainer.addView(allAppsTile);
@@ -2564,16 +2569,7 @@ public class MainActivity extends Activity {
             if (i > 0) child.setNextFocusLeftId(favoritesContainer.getChildAt(i - 1).getId());
             if (i < childCount - 1) child.setNextFocusRightId(favoritesContainer.getChildAt(i + 1).getId());
         }
-        if (childCount > 0) {
-            int firstId = favoritesContainer.getChildAt(0).getId();
-            if (wifiButton != null) wifiButton.setNextFocusDownId(firstId);
-            View cpBtn = findViewById(R.id.settingsButton);
-            if (cpBtn != null) {
-                cpBtn.setNextFocusDownId(firstId);
-                if (dynamicIsland != null) cpBtn.setNextFocusUpId(dynamicIsland.getId());
-            }
-            if (dynamicIsland != null) dynamicIsland.setExitFocusId(firstId);
-        }
+        refreshHomeFocusLinks();
 
         requestHomeLayout();
         if (hadDockFocus) {
@@ -2593,23 +2589,15 @@ public class MainActivity extends Activity {
     }
 
     private void centerDockScroll() {
-        if (favoritesScroll == null || favoritesContainer == null) return;
-        int scrollW = favoritesScroll.getWidth();
-        int contentW = favoritesContainer.getMeasuredWidth();
-        if (scrollW <= 0 || contentW <= 0) return;
-        int side = Math.max(0, (scrollW - contentW) / 2);
-        int top = favoritesScroll.getPaddingTop();
-        if (favoritesScroll.getPaddingLeft() != side || favoritesScroll.getPaddingRight() != side
-                || favoritesScroll.getPaddingBottom() != 0) {
-            favoritesScroll.setPadding(side, top, side, 0);
-        }
+        // The dock viewport is measured to its content and placed independently on the display.
+        if (favoritesScroll != null && favoritesContainer != null) requestHomeLayout();
     }
 
     private View makeAllAppsTile(final int dockPx, final float ratio) {
         View view = LayoutInflater.from(this).inflate(R.layout.dock_item, null);
         view.setId(View.generateViewId());
         FrameLayout frame = view.findViewById(R.id.dockIconFrame);
-        frame.setLayoutParams(new FrameLayout.LayoutParams(dockPx, dockPx));
+        frame.setLayoutParams(new FrameLayout.LayoutParams(dockPx, dockPx, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.RECTANGLE);
         bg.setColor(0xB81C2430);
@@ -2620,26 +2608,7 @@ public class MainActivity extends Activity {
                 bg, new android.graphics.drawable.InsetDrawable(glyph, inset, inset, inset, inset)
         });
         ((ImageView) view.findViewById(R.id.dockIcon)).setImageDrawable(icon);
-        if (prefs.getBoolean(KEY_DOCK_LABELS, false)) {
-            TextView labelView = new TextView(this);
-            labelView.setId(R.id.dockLabel);
-            labelView.setText(R.string.all_apps);
-            labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
-            labelView.setTextColor(0xF2FFFFFF);
-            labelView.setSingleLine(false);
-            labelView.setMaxWidth(dpToPx(180));
-            labelView.setMaxLines(2);
-            labelView.setGravity(Gravity.CENTER);
-            labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            labelView.setIncludeFontPadding(false);
-            labelView.setShadowLayer(4f, 1f, 1f, 0x99000000);
-            labelView.setAlpha(0f);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = -Math.round(dpToPx(46) * ratio);
-            ((FrameLayout) view).addView(labelView, lp);
-        }
+        if (prefs.getBoolean(KEY_DOCK_LABELS, false)) addDockLabel((FrameLayout) view, getString(R.string.all_apps), dockPx);
         view.setDefaultFocusHighlightEnabled(false);
         view.setNextFocusUpId(R.id.settingsButton);
         view.setContentDescription(getString(R.string.all_apps));
@@ -2670,33 +2639,14 @@ public class MainActivity extends Activity {
         int dockPx = dpToPx(dock);
         float ratio = dock / 66f;
         View frame = view.findViewById(R.id.dockIconFrame);
-        frame.setLayoutParams(new FrameLayout.LayoutParams(dockPx, dockPx));
+        frame.setLayoutParams(new FrameLayout.LayoutParams(dockPx, dockPx, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         frame.setForeground(new GlassEdgeDrawable(getResources().getDisplayMetrics().density, 1, 80, 0));
         String pkg = app.key.contains("/") ? app.key.substring(0, app.key.indexOf('/')) : app.key;
         Drawable icon = AppleIcons.dockIcon(this, pkg, app.icon, dockPx);
         ((ImageView) view.findViewById(R.id.dockIcon)).setImageDrawable(icon);
         String label = app.label;
         if (label != null && label.endsWith(" +")) label = label.substring(0, label.length() - 2).trim();
-        if (prefs.getBoolean(KEY_DOCK_LABELS, false)) {
-            TextView labelView = new TextView(this);
-            labelView.setId(R.id.dockLabel);
-            labelView.setText(label);
-            labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
-            labelView.setTextColor(0xF2FFFFFF);
-            labelView.setSingleLine(false);
-            labelView.setMaxLines(2);
-            labelView.setMaxWidth(dpToPx(180));
-            labelView.setGravity(Gravity.CENTER);
-            labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            labelView.setIncludeFontPadding(false);
-            labelView.setShadowLayer(4f, 1f, 1f, 0x99000000);
-            labelView.setAlpha(0f);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = -Math.round(dpToPx(46) * ratio);
-            ((FrameLayout) view).addView(labelView, lp);
-        }
+        if (prefs.getBoolean(KEY_DOCK_LABELS, false)) addDockLabel((FrameLayout) view, label, dockPx);
         view.setDefaultFocusHighlightEnabled(false);
         view.setNextFocusUpId(R.id.settingsButton);
         view.setContentDescription(getString(R.string.lgt_245, label));
@@ -2709,6 +2659,26 @@ public class MainActivity extends Activity {
             @Override public boolean onLongClick(View v) { toggleFavorite((AppInfo) v.getTag()); return true; }
         });
         return view;
+    }
+
+    private void addDockLabel(FrameLayout view, CharSequence label, int dockPx) {
+        TextView title = new TextView(this);
+        title.setId(R.id.dockLabel);
+        title.setText(label);
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f);
+        title.setTextColor(0xFFFFFFFF);
+        title.setSingleLine(false);
+        title.setMaxLines(2);
+        title.setGravity(Gravity.CENTER);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setIncludeFontPadding(true);
+        title.setShadowLayer(3f, 0f, 1f, 0x99000000);
+        title.setAlpha(.90f);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dockLabelHeightPx(),
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = dockPx + dpToPx(6);
+        view.addView(title, lp);
     }
 
     private void migrateWallpaperSelection() {
@@ -2728,30 +2698,18 @@ public class MainActivity extends Activity {
     }
 
     private List<Integer> slideshowSelection() {
-        List<Integer> result = new ArrayList<Integer>();
-        String raw = prefs.getString(KEY_SLIDESHOW_SET, "");
-        if (raw.length() == 0) {
-            for (int i = 0; i < WALLPAPER_COUNT; i++) result.add(i);
-            return result;
-        }
-        for (String part : raw.split(",")) {
-            try {
-                int idx = Integer.parseInt(part.trim());
-                if (idx >= 0 && idx < WALLPAPER_COUNT && !result.contains(idx)) result.add(idx);
-            } catch (Exception ignored) {}
-        }
-        return result;
+        return WallpaperSelection.decodeSlideshow(prefs.getString(KEY_SLIDESHOW_SET, ""));
     }
 
     private String slideshowCountLabel() {
         int n = slideshowSelection().size();
-        return n + getString(R.string.lgt_042);
+        return getString(R.string.wallpaper_selected_count, n, WALLPAPER_COUNT);
     }
 
     private void scheduleSlideshow() {
         handler.removeCallbacks(slideshowTick);
         if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) return;
-        if (!prefs.getBoolean(KEY_SLIDESHOW, false)) return;
+        if (!prefs.getBoolean(KEY_SLIDESHOW, false) || slideshowSelection().isEmpty()) return;
         int intervalIndex = prefs.getInt(KEY_SLIDESHOW_INTERVAL, 1);
         if (intervalIndex < 0 || intervalIndex >= SLIDESHOW_MS.length) intervalIndex = 1;
         handler.postDelayed(slideshowTick, SLIDESHOW_MS[intervalIndex]);
@@ -2762,9 +2720,9 @@ public class MainActivity extends Activity {
         int current = "wallpaper".equals(prefs.getString(KEY_BG_TYPE, "wallpaper"))
                 ? prefs.getInt(KEY_WALLPAPER, -1) : -1;
         if (current >= 0 && current < WALLPAPER_COUNT) selected.add(current);
-        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, WALLPAPERS,
+        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, launcherDialogs.builder(this), WALLPAPERS,
                 getResources().getStringArray(R.array.wallpaper_names), selected, false,
-                R.string.lgt_100, selection -> {
+                R.string.lgt_100, null, selection -> {
                     int index = selection.get(0);
                     prefs.edit().putString(KEY_BG_TYPE, "wallpaper").putInt(KEY_WALLPAPER, index).apply();
                     applyBackground();
@@ -2820,7 +2778,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         lastModalDialog = dialog;
         if (wallpaperPreviewLoader != null) wallpaperPreviewLoader.close();
         final WallpaperLoader previewLoader = new WallpaperLoader(this, true);
@@ -2926,38 +2884,56 @@ public class MainActivity extends Activity {
         if (wCard != null) wCard.setVisibility("card".equals(style) ? View.VISIBLE : View.GONE);
         if (wStrip != null) wStrip.setVisibility("strip".equals(style) ? View.VISIBLE : View.GONE);
         View wPanel = mini.findViewById(R.id.weatherPanel);
+        int previewW = contentWidthPx(), previewH = contentHeightPx();
         if (wPanel != null) {
             wPanel.setVisibility(prefs.getBoolean(KEY_SHOW_WEATHER, true) ? View.VISIBLE : View.GONE);
-            int pct = Math.max(75, Math.min(90, prefs.getInt(KEY_WEATHER_SIZE, 100)));
-            float f = pct / 100f;
-            wPanel.setPivotX(0f);
-            wPanel.setPivotY(0f);
-            wPanel.setScaleX(f);
-            wPanel.setScaleY(f);
-            ViewGroup.LayoutParams wlp = wPanel.getLayoutParams();
-            if (wlp instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams wflp = (FrameLayout.LayoutParams) wlp;
-                wflp.width = Math.round(dpToPx("line".equals(style) ? 340 : 280) * f);
-                int off = Math.max(34, Math.min(154, prefs.getInt(KEY_WEATHER_OFFSET, 34)));
-                int previewWidth = mini.getWidth() > 0 ? mini.getWidth() : dpToPx(420);
-                int previewPanelWidth = Math.round(dpToPx("line".equals(style) ? 340 : 280) * f);
-                int previewMaxLeft = Math.max(0, previewWidth - previewPanelWidth);
-                int previewLeft = dpToPx(34) + dpToPx((off - 34) / 4);
-                wflp.leftMargin = Math.max(0, Math.min(previewMaxLeft, previewLeft));
-                wflp.setMarginStart(wflp.leftMargin);
-                wPanel.setLayoutParams(wflp);
-            }
+            int naturalW = dpToPx("line".equals(style) ? 340 : 280);
+            int naturalH = measureHome(wPanel, naturalW, true);
+            float scale = Math.max(75, Math.min(90, prefs.getInt(KEY_WEATHER_SIZE, 90))) / 100f;
+            placeHome(wPanel, HomeComposition.place(previewW, previewH, naturalW, naturalH, scale,
+                    homePosition(KEY_WEATHER_X), homePosition(KEY_WEATHER_Y_PERCENT)), true);
         }
-        View g = mini.findViewById(R.id.greeting);
-        if (g != null) g.setVisibility(prefs.getBoolean(KEY_SHOW_GREETING, true) ? View.VISIBLE : View.GONE);
-        View c = mini.findViewById(R.id.clock);
-        if (c != null) c.setVisibility(prefs.getBoolean(KEY_SHOW_CLOCK, true) ? View.VISIBLE : View.GONE);
-        View d = mini.findViewById(R.id.date);
-        if (d != null) d.setVisibility(prefs.getBoolean(KEY_SHOW_DATE, true) ? View.VISIBLE : View.GONE);
+        TextView g = mini.findViewById(R.id.greeting);
+        boolean greetingVisible = prefs.getBoolean(KEY_SHOW_GREETING, true)
+                && !"minimal".equals(clockStyle()) && !"compact".equals(clockStyle());
+        if (g != null) g.setVisibility(greetingVisible ? View.VISIBLE : View.GONE);
+        TextView c = mini.findViewById(R.id.clock);
+        if (c != null) {
+            c.setVisibility(prefs.getBoolean(KEY_SHOW_CLOCK, true) ? View.VISIBLE : View.GONE);
+            c.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, clockSizeSp());
+            c.setTypeface(clockTypeface());
+        }
+        TextView d = mini.findViewById(R.id.date);
+        if (d != null) d.setVisibility(showHomeDate() ? View.VISIBLE : View.GONE);
+        float labelSp = Math.max(14f, Math.min(28f, clockSizeSp() * .1875f));
+        if (g != null) g.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, labelSp);
+        if (d != null) d.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, labelSp);
+        View previewClock = mini.findViewById(R.id.centerBlock);
+        if (previewClock != null) {
+            if ("islands".equals(homeLayout())) {
+                previewClock.setBackground(glassSurface(18, prefs.getInt(KEY_GLASS_OPACITY, 78)));
+                int pad = dpToPx(18);
+                previewClock.setPadding(pad, pad, pad, pad);
+            }
+            previewClock.measure(View.MeasureSpec.makeMeasureSpec(previewW, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            placeHome(previewClock, HomeComposition.place(previewW, previewH, previewClock.getMeasuredWidth(),
+                    previewClock.getMeasuredHeight(), 1f, homePosition(KEY_CLOCK_X), homePosition(KEY_CLOCK_Y)), true);
+        }
         View w = mini.findViewById(R.id.wifiButton);
-        if (w != null) w.setVisibility(prefs.getBoolean(KEY_SHOW_WIFI, true) ? View.VISIBLE : View.GONE);
+        if (w != null) w.setVisibility(prefs.getBoolean(KEY_SHOW_WIFI, false) ? View.VISIBLE : View.GONE);
         View cp = mini.findViewById(R.id.settingsButton);
         if (cp != null) cp.setVisibility(prefs.getBoolean(KEY_SHOW_CONTROL_PANEL, true) ? View.VISIBLE : View.GONE);
+        View previewTop = mini.findViewById(R.id.topButtons);
+        if (previewTop != null && "control_center".equals(homeLayout())) previewTop.setVisibility(View.GONE);
+        View previewPanel = mini.findViewById(R.id.homeControlPanel);
+        if (previewPanel != null && "control_center".equals(homeLayout())) {
+            previewPanel.setVisibility(View.VISIBLE);
+            int naturalW = Math.min(dpToPx(360), Math.max(dpToPx(320), Math.round(previewW * .36f)));
+            int naturalH = measureHome(previewPanel, naturalW, true);
+            placeHome(previewPanel, HomeComposition.fit(dpToPx(12), dpToPx(12), previewW - dpToPx(24),
+                    previewH - dpToPx(24), naturalW, naturalH, 1f, 1f, 0f, 0, 0), true);
+        }
 
         LinearLayout dock = (LinearLayout) mini.findViewById(R.id.favoritesContainer);
         if (dock != null) {
@@ -2971,35 +2947,49 @@ public class MainActivity extends Activity {
                 AppInfo app = byKey.get(key);
                 if (app == null) continue;
                 View item = makeDockView(app);
-                int dockPx = dockSizeDp();
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dpToPx(dockPx), dpToPx(dockPx));
-                ilp.setMargins(0, 0, dpToPx(18), 0);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dockCellWidthPx(), dockCellHeightPx());
+                ilp.setMargins(0, 0, dockGapPx(), 0);
                 item.setLayoutParams(ilp);
                 dock.addView(item);
                 if (++n >= 8) break;
             }
+            View all = makeAllAppsTile(dpToPx(dockSizeDp()), dockSizeDp() / 66f);
+            dock.addView(all, new LinearLayout.LayoutParams(dockCellWidthPx(), dockCellHeightPx()));
+            int pad = dockPaddingPx();
+            dock.setPadding(pad, pad, pad, pad);
+            dock.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            View previewDock = mini.findViewById(R.id.favoritesScroll);
+            int cap = Math.max(dockCellWidthPx() + 2 * pad,
+                    Math.round(previewW * HomeComposition.dockWidthFraction(homeLayout())));
+            if (previewDock != null) placeHome(previewDock, HomeComposition.place(previewW, previewH,
+                    Math.min(previewW, Math.min(cap, dock.getMeasuredWidth())),
+                    Math.min(previewH, dockCellHeightPx() + 2 * pad), 1f,
+                    homePosition(KEY_DOCK_X), homePosition(KEY_DOCK_Y)), false);
         }
     }
 
     private String[] settingsSections() {
         return new String[]{
-                getString(R.string.lgt_044),
                 getString(R.string.lgt_045),
-                getString(R.string.lgt_046),
+                getString(R.string.lgt_044),
+                getString(R.string.settings_wallpapers_effects),
+                getString(R.string.settings_general),
                 getString(R.string.lgt_047)
         };
     }
     private String[] settingsSubtitles() {
         return new String[]{
-            getString(R.string.lgt_048),
             getString(R.string.lgt_049),
-            getString(R.string.lgt_050),
-            getString(R.string.lgt_051)
+            getString(R.string.settings_apps_subtitle),
+            getString(R.string.settings_wallpapers_subtitle),
+            getString(R.string.settings_general_subtitle),
+            getString(R.string.settings_about_subtitle)
         };
     }
     private static final int[] SETTINGS_ICONS = {
-            R.drawable.ic_tab_apps, R.drawable.ic_tab_home,
-            R.drawable.ic_tab_image, R.drawable.ic_tab_info
+            R.drawable.ic_tab_home, R.drawable.ic_tab_apps, R.drawable.ic_tab_image,
+            R.drawable.ic_cc_settings, R.drawable.ic_tab_info
     };
 
     private void showWideLauncherSettingsPanel() {
@@ -3013,13 +3003,13 @@ public class MainActivity extends Activity {
         navScroll.setVerticalScrollBarEnabled(false);
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.VERTICAL);
-        nav.setPadding(0, dpToPx(6), dpToPx(12), dpToPx(6));
+        nav.setPadding(0, dpToPx(8), dpToPx(12), dpToPx(8));
         navScroll.addView(nav);
-        shell.addView(navScroll, new LinearLayout.LayoutParams(dpToPx(204), -1));
+        shell.addView(navScroll, new LinearLayout.LayoutParams(dpToPx(228), -1));
 
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
-        right.setPadding(dpToPx(16), dpToPx(6), 0, 0);
+        right.setPadding(dpToPx(22), dpToPx(8), 0, 0);
         shell.addView(right, new LinearLayout.LayoutParams(0, -1, 1f));
         TextView title = new TextView(this);
         title.setTextSize(24);
@@ -3027,7 +3017,7 @@ public class MainActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         right.addView(title);
         TextView subtitle = new TextView(this);
-        subtitle.setTextColor(0xFFB3C7D9);
+        subtitle.setTextColor(0xCCFFFFFF);
         subtitle.setTextSize(13);
         subtitle.setPadding(0, dpToPx(4), 0, dpToPx(10));
         right.addView(subtitle);
@@ -3038,7 +3028,7 @@ public class MainActivity extends Activity {
         scroll.addView(body);
         right.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(shell).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(shell).create();
         settingsDialogOpen = true;
         settingsPanelDialog = dialog;
         lastModalDialog = dialog;
@@ -3054,19 +3044,20 @@ public class MainActivity extends Activity {
             scroll.scrollTo(0, 0);
         };
         TextView heading = new TextView(this);
-        heading.setText(R.string.lgt_052);
-        heading.setTextSize(19);
+        heading.setText(R.string.settings_launcher_title);
+        heading.setTextSize(20);
         heading.setTypeface(null, Typeface.BOLD);
         heading.setTextColor(0xFFFFFFFF);
-        heading.setPadding(dpToPx(8), 0, 0, dpToPx(18));
+        heading.setPadding(dpToPx(8), 0, dpToPx(8), dpToPx(18));
         nav.addView(heading);
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             TextView item = new TextView(this);
             item.setText(labels[i]);
-            item.setTextSize(15);
+            item.setTextSize(16);
             item.setTextColor(0xFFFFFFFF);
             item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setMaxLines(2);
             item.setPadding(dpToPx(12), 0, dpToPx(8), 0);
             item.setCompoundDrawablesWithIntrinsicBounds(SETTINGS_ICONS[i], 0, 0, 0);
             item.setCompoundDrawablePadding(dpToPx(9));
@@ -3090,6 +3081,11 @@ public class MainActivity extends Activity {
                 return false;
             });
         }
+        View spacer = new View(this);
+        nav.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
+        LinearLayout restart = settingsRowBase(nav, getString(R.string.restart_launcher), null,
+                R.drawable.ic_settings_restart, false);
+        restart.setOnClickListener(v -> { dialog.dismiss(); recreate(); });
         update.run();
         dialog.setOnDismissListener(d -> {
             settingsDialogOpen = false;
@@ -3099,7 +3095,7 @@ public class MainActivity extends Activity {
         });
         dialog.setOnKeyListener((d, code, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (code == KeyEvent.KEYCODE_HOME) { d.dismiss(); return true; }
+            if (code == KeyEvent.KEYCODE_HOME) { dismissActiveDialogs(); return true; }
             if (code == KeyEvent.KEYCODE_BACK && body.hasFocus()) {
                 rows[selected[0]].requestFocus();
                 return true;
@@ -3109,18 +3105,17 @@ public class MainActivity extends Activity {
         dialog.show();
         pauseEffectsForDialog();
         WindowManager.LayoutParams lp = dialog.getWindow().getAttributes();
-        lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-        lp.x = dpToPx(20);
+        lp.gravity = Gravity.CENTER;
         dialog.getWindow().setAttributes(lp);
         dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        dialog.getWindow().setLayout(Math.min(dpToPx(740), getResources().getDisplayMetrics().widthPixels - dpToPx(40)),
+        dialog.getWindow().setLayout(Math.min(dpToPx(1000), getResources().getDisplayMetrics().widthPixels - dpToPx(32)),
                 getResources().getDisplayMetrics().heightPixels - dpToPx(40));
         rows[selected[0]].requestFocus();
     }
 
     private void showLauncherSettingsPanel() {
-        if (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density >= 840f) {
+        if (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density >= 720f) {
             showWideLauncherSettingsPanel();
             return;
         }
@@ -3130,7 +3125,7 @@ public class MainActivity extends Activity {
         final ScrollView scroll = (ScrollView) view.findViewById(R.id.settingsScroll);
         final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         final Runnable[] resize = new Runnable[1];
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         settingsDialogOpen = true;
         settingsPanelDialog = dialog;
         lastModalDialog = dialog;
@@ -3145,7 +3140,7 @@ public class MainActivity extends Activity {
         dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
             @Override public boolean onKey(DialogInterface d, int code, KeyEvent event) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_HOME) {
-                    d.dismiss();
+                    dismissActiveDialogs();
                     return true;
                 }
                 return false;
@@ -3153,7 +3148,7 @@ public class MainActivity extends Activity {
         });
 
         TextView title = new TextView(this);
-        title.setText(getString(R.string.lgt_052));
+        title.setText(getString(R.string.settings_launcher_title));
         title.setTextSize(24);
         title.setTextColor(0xFFFFFFFF);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -3172,7 +3167,7 @@ public class MainActivity extends Activity {
         final View[] headers = new View[labels.length];
         final TextView[] chevrons = new TextView[labels.length];
         final LinearLayout[] bodies = new LinearLayout[labels.length];
-        final int[] open = {-1};
+        final int[] open = {Math.max(0, Math.min(labels.length - 1, settingsSectionRef))};
         final Runnable[] showOpen = new Runnable[1];
 
         for (int i = 0; i < labels.length; i++) {
@@ -3191,10 +3186,11 @@ public class MainActivity extends Activity {
             hlp.bottomMargin = dpToPx(4);
             header.setLayoutParams(hlp);
             TextView headText = new TextView(this);
-            headText.setText(labels[i].toUpperCase(L.locale()));
-            headText.setTextSize(12);
-            headText.setTextColor(0xCCFFFFFF);
-            headText.setLetterSpacing(0.18f);
+            headText.setText(labels[i]);
+            headText.setTextSize(16);
+            headText.setTextColor(0xFFFFFFFF);
+            headText.setCompoundDrawablesWithIntrinsicBounds(SETTINGS_ICONS[i], 0, 0, 0);
+            headText.setCompoundDrawablePadding(dpToPx(10));
             headText.setIncludeFontPadding(false);
             header.addView(headText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             TextView chev = new TextView(this);
@@ -3222,6 +3218,9 @@ public class MainActivity extends Activity {
             });
         }
 
+        LinearLayout restart = settingsRowBase(content, getString(R.string.restart_launcher), null,
+                R.drawable.ic_settings_restart, false);
+        restart.setOnClickListener(v -> { dialog.dismiss(); recreate(); });
         resize[0] = new Runnable() {
             @Override public void run() {
                 int side = dpToPx(20);
@@ -3277,18 +3276,21 @@ public class MainActivity extends Activity {
         panel.post(new Runnable() {
             @Override public void run() { resize[0].run(); }
         });
-        headers[0].requestFocus();
-        headers[0].post(new Runnable() {
-            @Override public void run() { headers[0].requestFocus(); }
-        });
+        headers[open[0]].requestFocus();
+        headers[open[0]].post(() -> headers[Math.max(0, open[0])].requestFocus());
     }
 
     
     private void refreshSettingsSection() {
         if (settingsPanelDialog != null && settingsPanelDialog.isShowing()
                 && settingsTitleRef != null && settingsSubtitleRef != null && settingsContentRef != null) {
+            // Keep the focused row on refresh (for example after choosing a preset).
+            java.util.ArrayList<View> before = settingsContentRef.getFocusables(View.FOCUS_FORWARD);
+            int focusIndex = before.indexOf(settingsContentRef.findFocus());
             renderSettingsSection(settingsSectionRef, settingsTitleRef, settingsSubtitleRef,
                     settingsContentRef, settingsPanelDialog);
+            java.util.ArrayList<View> after = settingsContentRef.getFocusables(View.FOCUS_FORWARD);
+            if (focusIndex >= 0 && !after.isEmpty()) after.get(Math.min(focusIndex, after.size() - 1)).requestFocus();
         }
     }
 
@@ -3320,9 +3322,9 @@ public class MainActivity extends Activity {
         val.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
         val.setTextColor(0xFFFFFFFF);
         val.setIncludeFontPadding(false);
-        val.setMaxWidth(dpToPx(170));
-        val.setSingleLine(true);
-        val.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        val.setMaxWidth(dpToPx(180));
+        val.setSingleLine(false);
+        val.setGravity(Gravity.END);
         row.addView(val, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         if (KEY_GLASS_OPACITY.equals(prefKey)) {
@@ -3384,9 +3386,9 @@ public class MainActivity extends Activity {
         val.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
         val.setTextColor(0xFFFFFFFF);
         val.setIncludeFontPadding(false);
-        val.setMaxWidth(dpToPx(170));
-        val.setSingleLine(true);
-        val.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        val.setMaxWidth(dpToPx(180));
+        val.setSingleLine(false);
+        val.setGravity(Gravity.END);
         row.addView(val, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         final int[] at = {0};
@@ -3440,9 +3442,9 @@ public class MainActivity extends Activity {
         val.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
         val.setTextColor(0xFFFFFFFF);
         val.setIncludeFontPadding(false);
-        val.setMaxWidth(dpToPx(170));
-        val.setSingleLine(true);
-        val.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        val.setMaxWidth(dpToPx(180));
+        val.setSingleLine(false);
+        val.setGravity(Gravity.END);
         row.addView(val, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         final int[] at = {0};
@@ -3484,9 +3486,9 @@ public class MainActivity extends Activity {
         val.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
         val.setTextColor(0xFFFFFFFF);
         val.setIncludeFontPadding(false);
-        val.setMaxWidth(dpToPx(170));
-        val.setSingleLine(true);
-        val.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        val.setMaxWidth(dpToPx(180));
+        val.setSingleLine(false);
+        val.setGravity(Gravity.END);
         row.addView(val, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         final int[] at = {0};
@@ -3545,16 +3547,16 @@ public class MainActivity extends Activity {
 
     private LinearLayout settingsGroup(LinearLayout content, String titleText) {
         TextView head = new TextView(this);
-        head.setText(titleText.toUpperCase(L.locale()));
-        head.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
-        head.setTextColor(0xCCFFFFFF);
-        head.setLetterSpacing(0.18f);
+        head.setText(titleText);
+        head.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+        head.setTypeface(null, Typeface.BOLD);
+        head.setTextColor(0xEFFFFFFF);
         head.setIncludeFontPadding(false);
         head.setPadding(dpToPx(4), dpToPx(14), dpToPx(4), dpToPx(6));
         content.addView(head);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dpToPx(8), 0, 0, 0);
+        card.setPadding(0, 0, 0, 0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dpToPx(6);
@@ -3566,7 +3568,8 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dpToPx(14), dpToPx(11), dpToPx(14), dpToPx(11));
+        row.setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12));
+        row.setMinimumHeight(dpToPx(50));
         row.setBackgroundResource(R.drawable.home_settings_row);
         row.setFocusable(true);
         row.setClickable(true);
@@ -3575,12 +3578,21 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dpToPx(4);
         row.setLayoutParams(lp);
+        if (iconRes != 0) {
+            ImageView glyph = new ImageView(this);
+            glyph.setImageResource(iconRes);
+            glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            glyph.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams glyphLp = new LinearLayout.LayoutParams(dpToPx(23), dpToPx(23));
+            glyphLp.rightMargin = dpToPx(11);
+            row.addView(glyph, glyphLp);
+        }
         TextView tv = new TextView(this);
         tv.setText(name);
         tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setTextColor(0xE6FFFFFF);
-        tv.setSingleLine(true);
-        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tv.setSingleLine(false);
+        tv.setMaxLines(4);
         tv.setIncludeFontPadding(false);
         row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         if (value != null && value.length() > 0) {
@@ -3588,9 +3600,9 @@ public class MainActivity extends Activity {
             val.setText(value);
             val.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
             val.setTextColor(0xFFFFFFFF);
-            val.setMaxWidth(dpToPx(170));
-            val.setSingleLine(true);
-            val.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            val.setMaxWidth(dpToPx(180));
+        val.setSingleLine(false);
+        val.setGravity(Gravity.END);
             val.setIncludeFontPadding(false);
             LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -3607,6 +3619,15 @@ public class MainActivity extends Activity {
         }
         card.addView(row);
         return row;
+    }
+
+    private void settingsNote(LinearLayout card, String message) {
+        TextView note = new TextView(this);
+        note.setText(message);
+        note.setTextSize(13);
+        note.setTextColor(0xCCFFFFFF);
+        note.setPadding(dpToPx(12), dpToPx(4), dpToPx(12), dpToPx(10));
+        card.addView(note);
     }
 
     private void settingsRow(LinearLayout card, String name, String value, int iconRes, boolean chevron,
@@ -3667,6 +3688,13 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void settingsPositionPair(LinearLayout card, String xKey, String yKey) {
+        settingsStepper(card, getString(R.string.settings_position_x), "%", xKey,
+                homePositionDefault(xKey), 0, 100, 1, this::requestHomeLayout);
+        settingsStepper(card, getString(R.string.settings_position_y), "%", yKey,
+                homePositionDefault(yKey), 0, 100, 1, this::requestHomeLayout);
+    }
+
     private void renderSettingsSection(int section, TextView title, TextView subtitle,
                                        final LinearLayout content, final AlertDialog dialog) {
         settingsSectionRef = section;
@@ -3678,111 +3706,125 @@ public class MainActivity extends Activity {
         content.animate().alpha(1f).translationX(0f).setDuration(AnimPolicy.duration(this, 220L)).start();
 
         if (section == 0) {
-            LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_041));
-            settingsRow(g1, getString(R.string.lgt_059), favorites.size() + " " + getString(R.string.lgt_060).trim(), R.drawable.ic_tab_apps, true, dialog, new Runnable() {
-                @Override public void run() { showFavoritesDialog(); }
-            });
-            settingsRow(g1, getString(R.string.lgt_061), currentSortLabel(), R.drawable.ic_tab_apps, true, dialog, new Runnable() {
-                @Override public void run() { showSortDialog(); }
-            });
-            settingsRow(g1, getString(R.string.lgt_062), hiddenCountLabel(), R.drawable.ic_tab_apps, true, dialog, new Runnable() {
-                @Override public void run() { showRestoreHiddenDialog(); }
-            });
-            LinearLayout g2 = settingsGroup(content, getString(R.string.lgt_063));
-            settingsRow(g2, getString(R.string.lgt_064), "", R.drawable.ic_tab_apps, true, dialog, new Runnable() {
-                @Override public void run() { showAppsGrid(); }
-            });
-            settingsRow(g2, getString(R.string.lgt_065), "", R.drawable.ic_tab_apps, true, dialog, new Runnable() {
-                @Override public void run() { openSettingsIntent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS); }
-            });
-            settingsRow(g2, getString(R.string.lgt_066), "", R.drawable.ic_tab_apps, true, dialog, new Runnable() {
-                @Override public void run() { openSettingsIntent(Settings.ACTION_SETTINGS); }
-            });
-        } else if (section == 1) {
-            LinearLayout gv = settingsGroup(content, getString(R.string.lgt_067));
-            settingsSwitch(gv, "Wi-Fi", R.drawable.ic_tab_home, KEY_SHOW_WIFI, true);
-            settingsSwitch(gv, getString(R.string.lgt_068), R.drawable.ic_tab_home, KEY_SHOW_CONTROL_PANEL, true);
-            settingsStringChooser(gv, getString(R.string.lang_title), KEY_LANG, "system",
-                    new String[]{"system", "ru", "en"},
-                    new String[]{getString(R.string.lang_system), getString(R.string.lang_ru), getString(R.string.lang_en)},
-                    new Runnable() {
-                        @Override public void run() { recreate(); }
+            LinearLayout layout = settingsGroup(content, getString(R.string.home_layout_title));
+            settingsStringChooser(layout, getString(R.string.home_layout_title), KEY_HOME_LAYOUT, "cinematic",
+                    new String[]{"cinematic", "control_center", "islands", "classic", "compact", "focus"},
+                    new String[]{getString(R.string.home_layout_cinematic), getString(R.string.home_layout_control_center),
+                        getString(R.string.home_layout_islands), getString(R.string.home_layout_classic),
+                        getString(R.string.home_layout_compact), getString(R.string.home_layout_focus)},
+                    () -> {
+                        // Explicitly choosing a ready-made layout applies that layout's geometry.
+                        resetHomePositions();
+                        prefs.edit().remove(KEY_CLOCK_SIZE).remove(KEY_DOCK_SIZE).apply();
+                        applyHomeLayout();
+                        refreshSettingsSection();
                     });
+            settingsNote(layout, getString(R.string.settings_position_hint));
+            settingsRow(layout, getString(R.string.settings_reset_positions), null, R.drawable.ic_tab_home, false,
+                    dialog, () -> { resetHomePositions(); refreshSettingsSection(); });
+
+            LinearLayout gc = settingsGroup(content, getString(R.string.lgt_076));
+            settingsSwitch(gc, getString(R.string.lgt_077), R.drawable.ic_tab_clock, KEY_SHOW_CLOCK, true);
+            settingsSwitch(gc, getString(R.string.lgt_078), R.drawable.ic_tab_clock, KEY_SHOW_DATE, true);
+            settingsSwitch(gc, getString(R.string.lgt_079), R.drawable.ic_tab_clock, KEY_SHOW_GREETING, true);
+            settingsSwitch(gc, getString(R.string.clock_format_24), R.drawable.ic_tab_clock, KEY_CLOCK_24, true);
+            settingsStringChooser(gc, getString(R.string.clock_style_title), KEY_CLOCK_STYLE, "classic",
+                    new String[]{"classic", "minimal", "cinematic", "compact"},
+                    new String[]{getString(R.string.clock_classic), getString(R.string.clock_minimal),
+                        getString(R.string.clock_cinematic), getString(R.string.clock_compact)},
+                    () -> { applyHomeVisibility(); requestHomeLayout(); refreshSettingsSection(); });
+            settingsChooser(gc, getString(R.string.lgt_082), KEY_CLOCK_WEIGHT, Typeface.BOLD,
+                    new int[]{Typeface.NORMAL, Typeface.BOLD},
+                    new String[]{getString(R.string.lgt_083), getString(R.string.lgt_084)});
+            settingsStepper(gc, getString(R.string.lgt_080), " sp",
+                    KEY_CLOCK_SIZE, clockSizeDefaultSp(), clockSizeMinSp(), clockSizeMaxSp(), 4, () -> requestHomeLayout());
+            settingsPositionPair(gc, KEY_CLOCK_X, KEY_CLOCK_Y);
 
             LinearLayout gw = settingsGroup(content, getString(R.string.lgt_040));
             settingsSwitch(gw, getString(R.string.lgt_069), R.drawable.ic_tab_clock, KEY_SHOW_WEATHER, true);
             settingsStringChooser(gw, getString(R.string.lgt_070), KEY_WEATHER_STYLE, "card",
                     new String[]{"line", "card", "strip"},
-                    new String[]{
-                            getString(R.string.lgt_056), getString(R.string.lgt_058), getString(R.string.lgt_057)
-                    },
-                    new Runnable() {
-                        @Override public void run() { applyWeatherStyle(); }
-                    });
+                    new String[]{getString(R.string.lgt_056), getString(R.string.lgt_058), getString(R.string.lgt_057)},
+                    () -> applyWeatherStyle());
             settingsStepper(gw, getString(R.string.lgt_071), "%",
-                    KEY_WEATHER_SIZE, 100, 75, 90, 5, () -> syncWeatherPanelBelowClock());
-            settingsStepper(gw, getString(R.string.lgt_072), " dp",
-                    KEY_WEATHER_OFFSET, 34, 34, 154, 10, () -> requestHomeLayout());
-            settingsStepper(gw, getString(R.string.lgt_073), " dp",
-                    KEY_WEATHER_Y, 0, -10, 10, 5, new Runnable() {
-                        @Override public void run() { applyWeatherYOffset(); }
-                    });
-            settingsRow(gw, getString(R.string.lgt_074), weatherLocation.getText().toString(), R.drawable.ic_tab_clock, true, dialog, new Runnable() {
-                @Override public void run() { showWeatherDialog(); }
-            });
+                    KEY_WEATHER_SIZE, 90, 75, 90, 5, () -> requestHomeLayout());
+            settingsPositionPair(gw, KEY_WEATHER_X, KEY_WEATHER_Y_PERCENT);
+            settingsRow(gw, getString(R.string.lgt_074), weatherLocation.getText().toString(),
+                    R.drawable.ic_tab_clock, true, dialog, this::showWeatherDialog);
 
-            LinearLayout gc = settingsGroup(content, getString(R.string.lgt_076));
-            settingsStringChooser(gc, getString(R.string.home_layout_title), KEY_HOME_LAYOUT, "cinematic",
-                new String[]{"cinematic", "control_center", "islands", "classic", "compact", "focus"},
-                new String[]{getString(R.string.home_layout_cinematic),
-                        getString(R.string.home_layout_control_center), getString(R.string.home_layout_islands),
-                        getString(R.string.home_layout_classic),
-                        getString(R.string.home_layout_compact), getString(R.string.home_layout_focus)},
-                () -> applyHomeLayout());
-            settingsRow(gc, getString(R.string.home_layout_customize), "", R.drawable.ic_tab_home,
-                    true, dialog, () -> showConstructorDialog());
-        settingsStringChooser(gc, getString(R.string.clock_style_title), KEY_CLOCK_STYLE, "classic",
-                    new String[]{"classic", "minimal", "cinematic", "compact"},
-                    new String[]{getString(R.string.clock_classic), getString(R.string.clock_minimal),
-                            getString(R.string.clock_cinematic), getString(R.string.clock_compact)},
-                    () -> { applyHomeVisibility(); syncWeatherPanelBelowClock(); });
-            settingsSwitch(gc, getString(R.string.lgt_077), R.drawable.ic_tab_clock, KEY_SHOW_CLOCK, true);
-            settingsSwitch(gc, getString(R.string.lgt_078), R.drawable.ic_tab_clock, KEY_SHOW_DATE, true);
-            settingsSwitch(gc, getString(R.string.lgt_079), R.drawable.ic_tab_clock, KEY_SHOW_GREETING, true);
-            settingsSwitch(gc, getString(R.string.clock_format_24), R.drawable.ic_tab_clock, KEY_CLOCK_24, true);
-            settingsStepper(gc, getString(R.string.lgt_080), " sp",
-                    KEY_CLOCK_SIZE, 96, 64, 144, 8, () -> syncWeatherPanelBelowClock());
-            settingsStepper(gc, getString(R.string.lgt_081), " dp",
-                    KEY_CENTER_OFFSET, 0, -50, 50, 5, new Runnable() {
-                        @Override public void run() {
-                            applySinglePosition(1);
-                        }
-                    });
-            settingsChooser(gc, getString(R.string.lgt_082), KEY_CLOCK_WEIGHT, Typeface.BOLD,
-                    new int[]{Typeface.NORMAL, Typeface.BOLD},
-                    new String[]{
-                            getString(R.string.lgt_083), getString(R.string.lgt_084)
-                    });
+            LinearLayout gd = settingsGroup(content, getString(R.string.lgt_041));
+            settingsRow(gd, getString(R.string.lgt_059), favorites.size() + " " + getString(R.string.lgt_060).trim(),
+                    R.drawable.ic_tab_apps, true, dialog, this::showFavoritesDialog);
+            settingsStepper(gd, getString(R.string.lgt_086), " dp", KEY_DOCK_SIZE,
+                    dockSizeDefaultDp(), Math.min(48, dockSizeMaxDp()), dockSizeMaxDp(), 2, this::renderFavorites);
+            settingsPositionPair(gd, KEY_DOCK_X, KEY_DOCK_Y);
+            settingsBoolChooser(gd, getString(R.string.lgt_088), KEY_DOCK_LABELS,
+                    new String[]{getString(R.string.lgt_089), getString(R.string.lgt_090)});
 
             LinearLayout glass = settingsGroup(content, getString(R.string.glass_title));
             settingsSwitch(glass, getString(R.string.glass_adaptive), R.drawable.ic_tab_image, KEY_GLASS_ADAPTIVE, true);
-            settingsStepper(glass, getString(R.string.glass_opacity), "%", KEY_GLASS_OPACITY, 78, 70, 95, 5,
-                    () -> applyAdaptiveGlass());
+            settingsStepper(glass, getString(R.string.glass_opacity), "%", KEY_GLASS_OPACITY, 78, 0, 100, 5,
+                    this::applyAdaptiveGlass);
+            LinearLayout gv = settingsGroup(content, getString(R.string.lgt_067));
+            settingsSwitch(gv, getString(R.string.settings_wifi_shortcut), R.drawable.ic_tab_home, KEY_SHOW_WIFI, false);
+            settingsSwitch(gv, getString(R.string.lgt_068), R.drawable.ic_tab_home, KEY_SHOW_CONTROL_PANEL, true);
+        } else if (section == 1) {
+            LinearLayout appsGroup = settingsGroup(content, getString(R.string.lgt_044));
+            settingsRow(appsGroup, getString(R.string.lgt_064), null, R.drawable.ic_tab_apps, true,
+                    dialog, this::showAppsGrid);
+            settingsRow(appsGroup, getString(R.string.lgt_061), currentSortLabel(), R.drawable.ic_tab_apps, true,
+                    dialog, this::showSortDialog);
+            settingsRow(appsGroup, getString(R.string.lgt_065), null, R.drawable.ic_tab_apps, true,
+                    dialog, () -> openSettingsIntent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS));
+            // Old settings remain recoverable without advertising a redundant hiding tool.
+            if (!hidden.isEmpty()) settingsRow(appsGroup, getString(R.string.settings_restore_hidden),
+                    hiddenCountLabel(), R.drawable.ic_tab_apps, true, dialog, this::showRestoreHiddenDialog);
+        } else if (section == 2) {
+            LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_099));
+            settingsRow(g1, getString(R.string.lgt_100), String.valueOf(WALLPAPER_COUNT), R.drawable.ic_tab_image, true,
+                    dialog, () -> showWallpaperCollection(dialog));
+            LinearLayout g2 = settingsGroup(content, getString(R.string.lgt_102));
+            settingsSwitch(g2, getString(R.string.lgt_103), R.drawable.ic_tab_image, KEY_SLIDESHOW, false);
+            String[] intervals = getResources().getStringArray(R.array.slideshow_intervals);
+            int idx = Math.max(0, Math.min(intervals.length - 1, prefs.getInt(KEY_SLIDESHOW_INTERVAL, 1)));
+            settingsRow(g2, getString(R.string.lgt_104), intervals[idx], R.drawable.ic_tab_image, true,
+                    dialog, this::showSlideshowDialog);
+            settingsRow(g2, getString(R.string.slideshow_pick), slideshowCountLabel(), R.drawable.ic_tab_image, true,
+                    dialog, this::showSlideshowPicker);
+            LinearLayout effects = settingsGroup(content, getString(R.string.lgt_091));
+            settingsSwitch(effects, getString(R.string.lgt_092), R.drawable.ic_tab_home, KEY_GARLAND, true);
+            settingsSwitch(effects, getString(R.string.lgt_093), R.drawable.ic_tab_home, KEY_TREE, true);
+        } else if (section == 3) {
+            LinearLayout screensaver = settingsGroup(content, getString(R.string.settings_screensaver));
+            settingsSwitch(screensaver, getString(R.string.settings_screensaver), R.drawable.ic_tab_clock, KEY_AMBIENT, true);
+            settingsStringChooser(screensaver, getString(R.string.display_type_title), KEY_DISPLAY_TYPE, "standard",
+                    new String[]{"standard", "oled", "unknown"},
+                    new String[]{getString(R.string.settings_display_standard), getString(R.string.settings_display_oled),
+                        getString(R.string.settings_display_unknown)}, this::scheduleAmbient);
+            settingsNote(screensaver, getString(R.string.settings_display_explanation));
+            settingsRow(screensaver, getString(R.string.settings_screensaver_delay), ambientDelayLabel(),
+                    R.drawable.ic_tab_clock, true, dialog, this::showAmbientDelayDialog);
+            settingsSwitch(screensaver, getString(R.string.lgt_095), R.drawable.ic_tab_home, KEY_NIGHT_DIM, false);
 
-            LinearLayout gd = settingsGroup(content, getString(R.string.lgt_085));
-            settingsStepper(gd, getString(R.string.lgt_086), " dp",
-                    KEY_DOCK_SIZE, 66, 48, 90, 6, new Runnable() {
-                        @Override public void run() { renderFavorites(); }
-                    });
-            settingsStepper(gd, getString(R.string.lgt_087), " dp",
-                    KEY_DOCK_BOTTOM, 36, 0, 260, 10, new Runnable() {
-                        @Override public void run() { applySinglePosition(3); }
-                    });
-            settingsBoolChooser(gd, getString(R.string.lgt_088), KEY_DOCK_LABELS,
-                    new String[]{
-                            getString(R.string.lgt_089),
-                            getString(R.string.lgt_090)
-                    });
+            LinearLayout basic = settingsGroup(content, getString(R.string.settings_general));
+            settingsStringChooser(basic, getString(R.string.lang_title), KEY_LANG, "system",
+                    new String[]{"system", "ru", "en"},
+                    new String[]{getString(R.string.lang_system), getString(R.string.lang_ru), getString(R.string.lang_en)},
+                    this::recreate);
+            settingsRow(basic, getString(R.string.lgt_107), receiverName(), R.drawable.ic_cc_airplay, true,
+                    dialog, this::showReceiverNameDialog);
+            settingsRow(basic, getString(R.string.lgt_098), null, R.drawable.ic_cc_miracast, false, dialog, this::resetMiracastP2p);
+            settingsRow(basic, getString(R.string.lgt_110), null, R.drawable.ic_cc_settings, true, dialog, () -> {
+                try {
+                    Intent info = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    info.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(info);
+                } catch (Exception ignored) {}
+            });
+            settingsRow(basic, getString(R.string.di_permission_title),
+                    MediaIslandListener.hasNotificationAccess(MainActivity.this)
+                            ? getString(R.string.di_permission_on) : getString(R.string.di_permission_off),
+                    R.drawable.ic_cc_settings, true, dialog, this::openNotificationListenerSettings);
 
             LinearLayout performance = settingsGroup(content, getString(R.string.performance_title));
             settingsStringChooser(performance, getString(R.string.performance_mode), KEY_PERFORMANCE_MODE,
@@ -3796,89 +3838,18 @@ public class MainActivity extends Activity {
                         applyBackground();
                         applyWeatherFx();
                     });
+            settingsRow(performance, getString(R.string.lgt_112), null, R.drawable.ic_cc_memory, true, dialog,
+                    () -> showOptimizerDialog(dialog));
 
-            LinearLayout gf = settingsGroup(content, getString(R.string.lgt_091));
-            settingsSwitch(gf, getString(R.string.lgt_092), R.drawable.ic_tab_home, KEY_GARLAND, true);
-            settingsSwitch(gf, getString(R.string.lgt_093), R.drawable.ic_tab_home, KEY_TREE, true);
-
-            LinearLayout g2 = settingsGroup(content, getString(R.string.lgt_094));
-            settingsSwitch(g2, getString(R.string.lgt_095), R.drawable.ic_tab_home, KEY_NIGHT_DIM, false);
-            settingsSwitch(g2, getString(R.string.lgt_096), R.drawable.ic_tab_home, KEY_AMBIENT, true);
-            settingsStringChooser(g2, getString(R.string.display_type_title), KEY_DISPLAY_TYPE, "standard",
-                    new String[]{"standard", "oled", "unknown"},
-                    new String[]{getString(R.string.display_type_standard), getString(R.string.display_type_oled),
-                            getString(R.string.display_type_unknown)}, () -> scheduleAmbient());
-            settingsRow(g2, getString(R.string.lgt_097), ambientDelayLabel(), R.drawable.ic_tab_clock, true, dialog, new Runnable() {
-                @Override public void run() { showAmbientDelayDialog(); }
-            }, true);
-            settingsRow(g2, getString(R.string.lgt_098), "",
-                    R.drawable.ic_tab_home, false, dialog, new Runnable() {
-                        @Override public void run() { resetMiracastP2p(); }
-                    });
-            settingsRow(g2, getString(R.string.launcher_service), "", R.drawable.ic_tab_home, true, dialog, new Runnable() {
-                @Override public void run() { showLauncherServiceMenu(dialog); }
-            });
-        } else if (section == 2) {
-            LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_099));
-            settingsRow(g1, getString(R.string.lgt_100), WALLPAPER_COUNT + "", R.drawable.ic_tab_image, true,
-                    dialog, () -> showWallpaperCollection(dialog));
-            LinearLayout g2 = settingsGroup(content, getString(R.string.lgt_102));
-            settingsSwitch(g2, getString(R.string.lgt_103), R.drawable.ic_tab_image, KEY_SLIDESHOW, false);
-            String[] intervals = getResources().getStringArray(R.array.slideshow_intervals);
-            int idx = Math.max(0, Math.min(intervals.length - 1, prefs.getInt(KEY_SLIDESHOW_INTERVAL, 1)));
-            settingsRow(g2, getString(R.string.lgt_104), intervals[idx], R.drawable.ic_tab_image, true, dialog, new Runnable() {
-                @Override public void run() { showSlideshowDialog(); }
-            }, true);
-            settingsRow(g2, getString(R.string.slideshow_pick), slideshowCountLabel(), R.drawable.ic_tab_image, true, dialog, new Runnable() {
-                @Override public void run() { showSlideshowPicker(); }
-            }, true);
+            LinearLayout data = settingsGroup(content, getString(R.string.settings_data));
+            settingsRow(data, getString(R.string.settings_backup), null, R.drawable.ic_tab_info, false, dialog, this::backupSettings);
+            settingsRow(data, getString(R.string.settings_restore), null, R.drawable.ic_tab_info, false, dialog, this::restoreSettings);
         } else {
             LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_105));
-            settingsRow(g1, getString(R.string.lgt_106), APP_VERSION, R.drawable.ic_tab_info, false, dialog, new Runnable() {
-                @Override public void run() {
-                    Toast.makeText(MainActivity.this,
-                            getString(R.string.app_name) + " " + APP_VERSION, Toast.LENGTH_SHORT).show();
-                }
-            });
-            settingsRow(g1, getString(R.string.lgt_107), receiverName(), R.drawable.ic_tab_info, true, dialog, new Runnable() {
-                @Override public void run() { showReceiverNameDialog(); }
-            }, true);
-            settingsRow(g1, getString(R.string.lgt_108), getString(R.string.lgt_109), R.drawable.ic_tab_info, true, dialog, new Runnable() {
-                @Override public void run() { showQrDialog(); }
-            }, true);
-            settingsRow(g1, getString(R.string.settings_backup), "", R.drawable.ic_tab_info, false, dialog, new Runnable() {
-                @Override public void run() { backupSettings(); }
-            });
-            settingsRow(g1, getString(R.string.settings_restore), "", R.drawable.ic_tab_info, false, dialog, new Runnable() {
-                @Override public void run() { restoreSettings(); }
-            });
-            LinearLayout g2 = settingsGroup(content, getString(R.string.lgt_063));
-            settingsRow(g2, getString(R.string.lgt_110), "", R.drawable.ic_tab_info, true, dialog, new Runnable() {
-                @Override public void run() {
-                    try {
-                        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                        i.setData(Uri.parse("package:" + getPackageName()));
-                        startActivity(i);
-                    } catch (Exception ignored) {}
-                }
-            });
-            settingsRow(g2, getString(R.string.lgt_111), "", R.drawable.ic_tab_info, true, dialog, new Runnable() {
-                @Override public void run() { openSettingsIntent(Settings.ACTION_SETTINGS); }
-            });
-            // Check root only when the user explicitly opens the optimizer, not on the UI thread.
-            settingsRow(g2, getString(R.string.lgt_112), "",
-                    R.drawable.ic_tab_info, true, dialog, new Runnable() {
-                        @Override public void run() { showOptimizerDialog(dialog); }
-                    }, true);
-            settingsRow(g2, getString(R.string.check_update), "", R.drawable.ic_tab_info, false, dialog, new Runnable() {
-                @Override public void run() { showUpdateCheck(); }
-            });
-            settingsRow(g2, getString(R.string.di_permission_title),
-                    MediaIslandListener.hasNotificationAccess(MainActivity.this)
-                            ? getString(R.string.di_permission_on) : getString(R.string.di_permission_off),
-                    R.drawable.ic_tab_info, true, dialog, new Runnable() {
-                        @Override public void run() { openNotificationListenerSettings(); }
-                    }, true);
+            settingsRow(g1, getString(R.string.lgt_106), APP_VERSION, R.drawable.ic_tab_info, false, dialog,
+                    () -> Toast.makeText(MainActivity.this, getString(R.string.app_name) + " " + APP_VERSION, Toast.LENGTH_SHORT).show());
+            settingsRow(g1, getString(R.string.lgt_108), getString(R.string.lgt_109), R.drawable.ic_tab_info, true, dialog, this::showQrDialog);
+            settingsRow(g1, getString(R.string.check_update), null, R.drawable.ic_cc_updates, false, dialog, this::showUpdateCheck);
         }
     }
 
@@ -3893,7 +3864,7 @@ public class MainActivity extends Activity {
                 getString(R.string.lgt_023), getString(R.string.lgt_024), getString(R.string.lgt_025),
                 getString(R.string.lgt_026), getString(R.string.lgt_027), getString(R.string.lgt_028)
         };
-        new AlertDialog.Builder(this)
+        launcherDialogs.builder(this)
                 .setTitle(getString(R.string.lgt_097))
                 .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
@@ -3912,137 +3883,181 @@ public class MainActivity extends Activity {
     private boolean optimizerLoading;
 
     private void showOptimizerDialog(final AlertDialog owner) {
+        if (optimizerLoading) {
+            Toast.makeText(this, R.string.optimizer_busy, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        optimizerLoading = true;
+        new Thread(() -> {
+            try {
+                List<SystemOptimizer.Candidate> visual = SystemOptimizer.visualPlan(getApplicationContext());
+                List<SystemOptimizer.Candidate> restore = SystemOptimizer.restorePlan(getApplicationContext());
+                handler.post(() -> {
+                    optimizerLoading = false;
+                    if (!optimizerOwnerVisible(owner)) return;
+                    CharSequence[] actions = {
+                            getString(R.string.optimizer_visual_mode),
+                            getString(R.string.optimizer_disable_mode),
+                            getString(R.string.optimizer_restore_mode) + " (" + restore.size() + ")"
+                    };
+                    AlertDialog d = launcherDialogs.builder(this)
+                            .setTitle(R.string.lgt_112)
+                            .setItems(actions, (menu, which) -> {
+                                if (which == 0) showVisualOptimizerDialog(visual);
+                                else if (which == 1) checkSystemOptimizer(owner);
+                                else showRecordedRestoreDialog(restore);
+                            })
+                            .setNegativeButton(android.R.string.cancel, null).create();
+                    lastModalDialog = d;
+                    d.show();
+                });
+            } catch (RuntimeException error) {
+                handler.post(() -> optimizerCheckFailed(owner));
+            }
+        }, "optimizer-list").start();
+    }
+
+    private boolean optimizerOwnerVisible(AlertDialog owner) {
+        return !isFinishing() && !isDestroyed() && activityResumed && owner != null && owner.isShowing();
+    }
+
+    private void optimizerCheckFailed(AlertDialog owner) {
+        optimizerLoading = false;
+        if (optimizerOwnerVisible(owner)) {
+            Toast.makeText(this, R.string.optimizer_check_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private CharSequence[] optimizerLabels(List<SystemOptimizer.Candidate> candidates) {
+        CharSequence[] labels = new CharSequence[candidates.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = candidates.get(i).toString();
+        return labels;
+    }
+
+    private void showVisualOptimizerDialog(List<SystemOptimizer.Candidate> visual) {
+        Set<String> existing = visualHiddenPackages();
+        boolean legacy = prefs.getBoolean(KEY_HIDE_BLOAT, false);
+        boolean[] checked = new boolean[visual.size()];
+        for (int i = 0; i < checked.length; i++) {
+            checked[i] = existing != null ? existing.contains(visual.get(i).pkg) : legacy;
+        }
+        AlertDialog.Builder builder = launcherDialogs.builder(this)
+                .setTitle(R.string.optimizer_visual_title)
+                .setPositiveButton(R.string.optimizer_visual_apply, (dialog, which) -> {
+                    Set<String> selected = new HashSet<>();
+                    for (int i = 0; i < checked.length; i++) if (checked[i]) selected.add(visual.get(i).pkg);
+                    saveVisualHidden(selected);
+                })
+                .setNeutralButton(R.string.optimizer_visual_clear, (dialog, which) -> saveVisualHidden(new HashSet<>()))
+                .setNegativeButton(android.R.string.cancel, null);
+        if (visual.isEmpty()) builder.setMessage(R.string.optimizer_no_visual);
+        else builder.setMultiChoiceItems(optimizerLabels(visual), checked,
+                (dialog, which, selected) -> checked[which] = selected);
+        AlertDialog d = builder.create();
+        lastModalDialog = d;
+        d.show();
+    }
+
+    private Set<String> visualHiddenPackages() {
+        try {
+            Set<String> values = prefs.getStringSet(KEY_VISUALLY_HIDDEN_PACKAGES, null);
+            if (values == null) return null;
+            Set<String> safe = new HashSet<>();
+            for (String pkg : values) if (SystemOptimizer.isBloat(pkg)) safe.add(pkg);
+            return safe;
+        } catch (ClassCastException invalidBackup) {
+            return new HashSet<>();
+        }
+    }
+
+    private void saveVisualHidden(Set<String> selected) {
+        prefs.edit().putStringSet(KEY_VISUALLY_HIDDEN_PACKAGES, new HashSet<>(selected))
+                .putBoolean(KEY_HIDE_BLOAT, false).apply();
+        loadAppsAsync(null);
+        Toast.makeText(this, R.string.optimizer_visual_saved, Toast.LENGTH_LONG).show();
+    }
+
+    private void checkSystemOptimizer(final AlertDialog owner) {
         if (optimizerLoading) return;
         optimizerLoading = true;
-        Toast.makeText(this, getString(R.string.lgt_131), Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.lgt_131, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            boolean full = false;
-            List<SystemOptimizer.Candidate> plan = null;
-            boolean failed = false;
             try {
-                full = SystemOptimizer.canDisableSystemApps(getApplicationContext());
-                if (full) plan = SystemOptimizer.plan(getApplicationContext());
+                boolean full = SystemOptimizer.canDisableSystemApps(getApplicationContext());
+                List<SystemOptimizer.Candidate> plan = full
+                        ? SystemOptimizer.plan(getApplicationContext()) : new ArrayList<>();
+                handler.post(() -> {
+                    optimizerLoading = false;
+                    if (!optimizerOwnerVisible(owner)) return;
+                    if (full) showOptimizerPlanDialog(plan);
+                    else launcherDialogs.builder(this).setTitle(R.string.optimizer_disable_mode)
+                            .setMessage(R.string.optimizer_no_privilege)
+                            .setPositiveButton(android.R.string.ok, null).show();
+                });
             } catch (RuntimeException error) {
-                failed = true;
+                handler.post(() -> optimizerCheckFailed(owner));
             }
-            final boolean canOptimize = full;
-            final boolean checkFailed = failed;
-            final List<SystemOptimizer.Candidate> candidates = plan;
+        }, "optimizer-capability").start();
+    }
+
+    private void showOptimizerPlanDialog(List<SystemOptimizer.Candidate> plan) {
+        showSystemOptimizerSelection(plan, false);
+    }
+
+    private void showRecordedRestoreDialog(List<SystemOptimizer.Candidate> plan) {
+        showSystemOptimizerSelection(plan, true);
+    }
+
+    private void showSystemOptimizerSelection(List<SystemOptimizer.Candidate> plan, boolean restore) {
+        boolean[] checked = new boolean[plan.size()];
+        // No real system disable is preselected. Restoring journaled changes is the inverse operation.
+        if (restore) java.util.Arrays.fill(checked, true);
+        AlertDialog.Builder builder = launcherDialogs.builder(this)
+                .setTitle(restore ? R.string.optimizer_restore_title : R.string.optimizer_disable_title)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (plan.isEmpty()) {
+            builder.setMessage(restore ? R.string.optimizer_no_records : R.string.lgt_132);
+            builder.setPositiveButton(android.R.string.ok, null);
+        } else {
+            builder.setMultiChoiceItems(optimizerLabels(plan), checked,
+                    (dialog, which, selected) -> checked[which] = selected);
+            builder.setPositiveButton(restore ? R.string.optimizer_restore_apply : R.string.optimizer_disable_apply, (dialog, which) -> {
+                List<SystemOptimizer.Candidate> selected = new ArrayList<>();
+                for (int i = 0; i < checked.length; i++) if (checked[i]) selected.add(plan.get(i));
+                if (selected.isEmpty()) {
+                    Toast.makeText(this, R.string.optimizer_select_one, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                applySystemOptimizer(selected, restore);
+            });
+        }
+        AlertDialog d = builder.create();
+        lastModalDialog = d;
+        d.show();
+    }
+
+    private void applySystemOptimizer(List<SystemOptimizer.Candidate> selected, boolean restore) {
+        if (optimizerLoading) return;
+        optimizerLoading = true;
+        Toast.makeText(this, R.string.optimizer_busy, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            SystemOptimizer.Result result;
+            try {
+                result = restore ? SystemOptimizer.restore(getApplicationContext(), selected)
+                        : SystemOptimizer.disable(getApplicationContext(), selected);
+            } catch (RuntimeException error) { result = SystemOptimizer.Result.FAILED; }
+            final SystemOptimizer.Result outcome = result;
             handler.post(() -> {
                 optimizerLoading = false;
-                if (isFinishing() || isDestroyed() || !activityResumed || !owner.isShowing()) return;
-                if (checkFailed) {
-                    Toast.makeText(MainActivity.this, R.string.lgt_138, Toast.LENGTH_LONG).show();
-                } else if (canOptimize) {
-                    showOptimizerPlanDialog(candidates);
-                } else {
-                    showRestrictedOptimizerDialog();
-                }
+                if (isFinishing() || isDestroyed()) return;
+                int message = outcome == SystemOptimizer.Result.OK
+                        ? (restore ? R.string.lgt_139 : R.string.lgt_136)
+                        : outcome == SystemOptimizer.Result.NO_PRIVILEGE
+                        ? R.string.optimizer_no_privilege : (restore ? R.string.lgt_140 : R.string.lgt_138);
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                loadAppsAsync(null);
             });
-        }, "optimizer-check").start();
-    }
-
-    private void showRestrictedOptimizerDialog() {
-        String msg = getString(R.string.lgt_123)
-                + getString(R.string.lgt_124)
-                + getString(R.string.lgt_125);
-        final AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.lgt_112))
-                .setMessage(msg)
-                .setPositiveButton(getString(R.string.lgt_126), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        prefs.edit().putBoolean(KEY_HIDE_BLOAT, true).apply();
-                        loadAppsAsync(null);
-                        Toast.makeText(MainActivity.this,
-                                getString(R.string.lgt_127), Toast.LENGTH_SHORT).show();
-                        new Thread(() -> {
-                            final boolean animOk = SystemOptimizer.applyAnimations(getApplicationContext());
-                            handler.post(() -> {
-                                if (!animOk && activityResumed && !isFinishing() && !isDestroyed()) {
-                                    Toast.makeText(MainActivity.this, R.string.lgt_128, Toast.LENGTH_LONG).show();
-                                }
-                            });
-                        }, "optimizer-animations").start();
-                    }
-                })
-                .setNeutralButton(getString(R.string.lgt_129), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        prefs.edit().putBoolean(KEY_HIDE_BLOAT, false).apply();
-                        loadAppsAsync(null);
-                        Toast.makeText(MainActivity.this, getString(R.string.lgt_130),
-                                Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        lastModalDialog = d;
-        d.show();
-    }
-
-    private void showOptimizerPlanDialog(final List<SystemOptimizer.Candidate> plan) {
-        StringBuilder sb = new StringBuilder();
-        if (plan.isEmpty()) {
-            sb.append(getString(R.string.lgt_132));
-        } else {
-            sb.append(getString(R.string.lgt_133));
-            sb.append("\n\n");
-            int limit = Math.min(plan.size(), 25);
-            for (int i = 0; i < limit; i++) {
-                sb.append("• ").append(plan.get(i).label).append("\n");
-            }
-            if (plan.size() > limit) {
-                sb.append("… ").append(getString(R.string.lgt_134)).append(plan.size() - limit);
-            }
-        }
-        AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.lgt_112))
-                .setMessage(sb.toString())
-                .setPositiveButton(plan.isEmpty() ? null : getString(R.string.lgt_135), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        new Thread(new Runnable() {
-                            @Override public void run() {
-                                final SystemOptimizer.Result res = SystemOptimizer.disable(MainActivity.this, plan);
-                                final boolean animOk = SystemOptimizer.applyAnimations(MainActivity.this);
-                                handler.post(new Runnable() {
-                                    @Override public void run() {
-                                        if (res == SystemOptimizer.Result.OK) {
-                                            Toast.makeText(MainActivity.this, getString(R.string.lgt_136), Toast.LENGTH_LONG).show();
-                                        } else if (res == SystemOptimizer.Result.NO_PRIVILEGE) {
-                                            Toast.makeText(MainActivity.this, getString(R.string.lgt_137), Toast.LENGTH_LONG).show();
-                                        } else {
-                                            Toast.makeText(MainActivity.this, getString(R.string.lgt_138), Toast.LENGTH_LONG).show();
-                                        }
-                                        if (!animOk) {
-                                            Toast.makeText(MainActivity.this, getString(R.string.lgt_128), Toast.LENGTH_LONG).show();
-                                                    }
-                                        loadAppsAsync(null);
-                                    }
-                                });
-                            }
-                        }).start();
-                    }
-                })
-                .setNeutralButton(getString(R.string.lgt_129), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        new Thread(new Runnable() {
-                            @Override public void run() {
-                                final SystemOptimizer.Result res = SystemOptimizer.restore(MainActivity.this);
-                                handler.post(new Runnable() {
-                                    @Override public void run() {
-                                        Toast.makeText(MainActivity.this, res == SystemOptimizer.Result.OK
-                                                ? getString(R.string.lgt_139)
-                                                : getString(R.string.lgt_140), Toast.LENGTH_LONG).show();
-                                        loadAppsAsync(null);
-                                    }
-                                });
-                            }
-                        }).start();
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        lastModalDialog = d;
-        d.show();
+        }, "optimizer-apply").start();
     }
 
     private String receiverName() {
@@ -4076,7 +4091,7 @@ public class MainActivity extends Activity {
         box.addView(input, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        final AlertDialog dialog = new AlertDialog.Builder(this)
+        final AlertDialog dialog = launcherDialogs.builder(this)
                 .setTitle(R.string.receiver_name_title)
                 .setView(box)
                 .setPositiveButton(getString(R.string.lgt_142), null)
@@ -4093,7 +4108,7 @@ public class MainActivity extends Activity {
         dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
             @Override public boolean onKey(DialogInterface d, int code, KeyEvent event) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_HOME) {
-                    d.dismiss();
+                    dismissActiveDialogs();
                     return true;
                 }
                 return false;
@@ -4155,6 +4170,10 @@ public class MainActivity extends Activity {
         int vis = available ? View.VISIBLE : View.GONE;
         if (settingsBadge != null) settingsBadge.setVisibility(vis);
         if (ccUpdatesBadge != null) ccUpdatesBadge.setVisibility(vis);
+        if (homeControlPanel != null) {
+            View badge = homeControlPanel.findViewById(R.id.ccUpdatesBadge);
+            if (badge != null) badge.setVisibility(vis);
+        }
     }
 
     private static int[] versionParts(String s) {
@@ -4207,6 +4226,7 @@ public class MainActivity extends Activity {
     }
 
     private void checkForUpdates(final boolean manual, final Runnable onDone) {
+        final long request = homeGeneration;
         if (manual) Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override public void run() {
@@ -4268,14 +4288,14 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         applyUpdateBadge(found);
                         if (onDone != null) onDone.run();
-                        if (manual) {
+                        if (manual && request == homeGeneration && activityResumed) {
                             String msg = found
                                     ? getString(R.string.update_available, prefs.getString(KEY_UPDATE_VERSION, ""))
                                       + (prefs.getString(KEY_UPDATE_CHANGELOG, "").trim().isEmpty()
                                          ? "" : "\n\n" + prefs.getString(KEY_UPDATE_CHANGELOG, "").trim())
                                     : (err != null && !err.isEmpty()
                                         ? err : getString(R.string.update_up_to_date, APP_VERSION));
-                            new AlertDialog.Builder(MainActivity.this)
+                            launcherDialogs.builder(MainActivity.this)
                                     .setTitle(R.string.check_update)
                                     .setMessage(msg)
                                     .setPositiveButton(found ? R.string.update_install : android.R.string.ok,
@@ -4319,7 +4339,7 @@ public class MainActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         box.addView(hint);
 
-        final AlertDialog d = new AlertDialog.Builder(this)
+        final AlertDialog d = launcherDialogs.builder(this)
                 .setTitle(getString(R.string.lgt_147))
                 .setView(box)
                 .setPositiveButton(android.R.string.ok, null)
@@ -4335,7 +4355,7 @@ public class MainActivity extends Activity {
         if (found) {
             msg = getString(R.string.update_available, prefs.getString(KEY_UPDATE_VERSION, "")) + "\n" + msg;
         }
-        final AlertDialog d = new AlertDialog.Builder(this)
+        final AlertDialog d = launcherDialogs.builder(this)
                 .setTitle(R.string.check_update)
                 .setMessage(msg)
                 .setPositiveButton(found ? getString(R.string.update_install) : getString(R.string.lgt_148),
@@ -4372,7 +4392,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(10));
         bp.topMargin = dpToPx(14);
         box.addView(bar, bp);
-        final AlertDialog progress = new AlertDialog.Builder(this).setView(box).setCancelable(true).create();
+        final AlertDialog progress = launcherDialogs.builder(this).setView(box).setCancelable(true).create();
         if (progress.getWindow() != null) {
             progress.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
@@ -4571,7 +4591,7 @@ public class MainActivity extends Activity {
         if (prefs.getBoolean(KEY_DI_PROMPTED, false)) return;
         if (isFinishing() || isDestroyed()) return;
         prefs.edit().putBoolean(KEY_DI_PROMPTED, true).commit();
-        final AlertDialog d = new AlertDialog.Builder(this)
+        final AlertDialog d = launcherDialogs.builder(this)
                 .setTitle(R.string.di_permission_title)
                 .setMessage(R.string.di_permission_msg)
                 .setPositiveButton(R.string.di_permission_open, new DialogInterface.OnClickListener() {
@@ -4633,24 +4653,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showLauncherServiceMenu(final AlertDialog settingsDialog) {
-        final AlertDialog serviceDialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.launcher_service)
-                .setItems(new String[]{getString(R.string.restart_launcher)}, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface menu, int which) {
-                        settingsDialog.dismiss();
-                        recreate();
-                    }
-                })
-                .create();
-        serviceDialog.show();
-    }
-
     private void showControlCenter() {
         hubOpen = true;
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_control_center, null);
-        TextView ccClock = view.findViewById(R.id.ccClock);
-        ccClock.setText(clockView != null ? clockView.getText() : timeFormat.format(new Date()));
         updateWifiChip();
         TextView ccWifiStatus = view.findViewById(R.id.ccWifiStatus);
         if (wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText()) && !"Wi-Fi".contentEquals(wifiText.getText())) {
@@ -4671,7 +4676,7 @@ public class MainActivity extends Activity {
             memoryStatus.setText(getString(R.string.lgt_160) + formatBytes(mi.availMem) + " · "+ (int)(100L * mi.availMem / Math.max(1L, mi.totalMem)) + getString(R.string.lgt_161));
         }
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         hubDialog = dialog;
         lastModalDialog = dialog;
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -4681,7 +4686,8 @@ public class MainActivity extends Activity {
             @Override public boolean onKey(DialogInterface d, int code, KeyEvent event) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN
                         && (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME)) {
-                    d.dismiss();
+                    if (code == KeyEvent.KEYCODE_HOME) dismissActiveDialogs();
+                    else d.dismiss();
                     return true;
                 }
                 return false;
@@ -4700,7 +4706,7 @@ public class MainActivity extends Activity {
         bindControlCenterTile(view, R.id.ccAirPlay, R.id.ccGlyphAirPlay, ControlCenterMotion.Motion.AIRPLAY, getString(R.string.cc_airplay_sub));
 
         setControlAction(view, R.id.ccWifi, dialog, Settings.ACTION_WIFI_SETTINGS);
-        setControlAction(view, R.id.ccBluetooth, dialog, Settings.ACTION_BLUETOOTH_SETTINGS);
+        view.findViewById(R.id.ccBluetooth).setOnClickListener(v -> openBluetoothSettings(dialog));
         setControlAction(view, R.id.ccSound, dialog, Settings.ACTION_SOUND_SETTINGS);
         setControlAction(view, R.id.ccSystem, dialog, Settings.ACTION_SETTINGS);
         View launcherCard = view.findViewById(R.id.ccLauncher);
@@ -4716,23 +4722,32 @@ public class MainActivity extends Activity {
             }
         });
         toastCard(view, R.id.ccChannels, dialog, getString(R.string.lgt_163));
-        View sleepCard = view.findViewById(R.id.ccSleep);
-        ((TextView) view.findViewById(R.id.ccSleepStatus)).setText(
-                prefs.getString(KEY_SLEEP_STATUS, getString(R.string.sleep_off)));
-        sleepCard.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                dialog.dismiss();
-                showSleepDialog((TextView) view.findViewById(R.id.ccSleepStatus));
-            }
+        view.findViewById(R.id.ccSleep).setOnClickListener(v -> {
+            dialog.dismiss();
+            openScreensaverSettings();
         });
         View airPlayCard = view.findViewById(R.id.ccAirPlay);
         airPlayCard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); openAirPlay(); }
         });
-        int panelWidth = Math.max(1, Math.min(dpToPx(340),
-                getResources().getDisplayMetrics().widthPixels - dpToPx(32)));
-        int panelHeight = Math.max(1, Math.min(dpToPx(360),
-                getResources().getDisplayMetrics().heightPixels - dpToPx(32)));
+        int visibleWidth = rootView != null && rootView.getWidth() > 0
+                ? rootView.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        int visibleHeight = rootView != null && rootView.getHeight() > 0
+                ? rootView.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        int panelTop = dpToPx(16);
+        // Keep the popup below the actual visible home shortcuts, not on top of them.
+        if (rootView != null && topButtons != null && topButtons.isShown()
+                && topButtons.getHeight() > 0) {
+            int[] homeLocation = new int[2];
+            int[] buttonLocation = new int[2];
+            rootView.getLocationOnScreen(homeLocation);
+            topButtons.getLocationOnScreen(buttonLocation);
+            panelTop = Math.max(panelTop, buttonLocation[1] - homeLocation[1]
+                    + topButtons.getHeight() + dpToPx(8));
+        }
+        panelTop = Math.min(panelTop, Math.max(dpToPx(16), visibleHeight - dpToPx(150)));
+        int panelWidth = Math.max(1, Math.min(dpToPx(340), visibleWidth - dpToPx(32)));
+        int maxPanelHeight = Math.max(1, visibleHeight - panelTop - dpToPx(16));
         // Scale the round controls to fit even compact / low-density TV displays.
         int circleSize = Math.max(1, Math.min(dpToPx(52), (panelWidth - dpToPx(52)) / 5));
         for (int id : new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay}) {
@@ -4742,6 +4757,9 @@ public class MainActivity extends Activity {
             lp.height = circleSize;
             button.setLayoutParams(lp);
         }
+        view.measure(View.MeasureSpec.makeMeasureSpec(panelWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(maxPanelHeight, View.MeasureSpec.AT_MOST));
+        int panelHeight = Math.max(1, Math.min(maxPanelHeight, view.getMeasuredHeight()));
         android.view.Window w = dialog.getWindow();
         if (w != null) {
             // Glass belongs to each tile, not a single opaque panel behind them.
@@ -4749,7 +4767,7 @@ public class MainActivity extends Activity {
             WindowManager.LayoutParams wlp = w.getAttributes();
             wlp.gravity = Gravity.TOP | Gravity.END;
             wlp.x = dpToPx(16);
-            wlp.y = dpToPx(16);
+            wlp.y = panelTop;
             wlp.width = panelWidth;
             wlp.height = panelHeight;
             wlp.dimAmount = 0f;
@@ -4760,6 +4778,9 @@ public class MainActivity extends Activity {
         }
         dialog.show();
         if (dialog.getWindow() != null) dialog.getWindow().setLayout(panelWidth, panelHeight);
+        ControlCenterBackdrop.attach(getWindow(), rootView, view,
+                new int[]{R.id.ccLauncher, R.id.ccWifi, R.id.ccBluetooth, R.id.ccSound, R.id.ccSleep},
+                new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay});
         if (AnimPolicy.enabled(this)) {
             view.setTranslationX(dpToPx(24));
             view.setAlpha(0f);
@@ -4776,6 +4797,19 @@ public class MainActivity extends Activity {
             first.post(new Runnable() {
                 @Override public void run() { first.requestFocus(); }
             });
+        }
+    }
+
+    private void openBluetoothSettings(AlertDialog dialog) {
+        com.liquidglasstv.launcher.ui.TvSettingsLauncher.Result opened =
+                com.liquidglasstv.launcher.ui.TvSettingsLauncher.openBluetooth(this);
+        if (opened == com.liquidglasstv.launcher.ui.TvSettingsLauncher.Result.UNAVAILABLE) {
+            Toast.makeText(this, R.string.bluetooth_settings_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (dialog != null) dialog.dismiss();
+        if (opened == com.liquidglasstv.launcher.ui.TvSettingsLauncher.Result.GENERAL) {
+            Toast.makeText(this, R.string.bluetooth_settings_manual, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -4797,91 +4831,6 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
             }
         });
-    }
-
-    private void showSleepDialog(final TextView status) {
-        CharSequence[] items = new CharSequence[]{
-                getString(R.string.sleep_off), getString(R.string.sleep_5),
-                getString(R.string.sleep_10), getString(R.string.sleep_30)
-        };
-        new AlertDialog.Builder(this).setTitle(R.string.sleep_timer)
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) cancelSleep(status);
-                        else scheduleSleep(which == 1 ? 5 : (which == 2 ? 10 : 30), status);
-                    }
-                }).setNegativeButton(R.string.cancel, null).show();
-    }
-
-    private boolean isSleeping() {
-        return sleepOverlay != null && sleepOverlay.getVisibility() == View.VISIBLE;
-    }
-
-    private void wakeFromSleep() {
-        if (sleepOverlay != null) {
-            sleepOverlay.setVisibility(View.GONE);
-            if (sleepOverlay.getParent() instanceof ViewGroup) {
-                ((ViewGroup) sleepOverlay.getParent()).removeView(sleepOverlay);
-            }
-        }
-        resumeHomeEffects();
-        scheduleAmbient();
-        startAmbientMotion();
-    }
-
-    private void enterSleep() {
-        if (rootView instanceof FrameLayout) {
-            FrameLayout root = (FrameLayout) rootView;
-            if (sleepOverlay == null) {
-                sleepOverlay = new View(this);
-                sleepOverlay.setBackgroundColor(Color.BLACK);
-                sleepOverlay.setClickable(true);
-                sleepOverlay.setFocusable(false);
-                sleepOverlay.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { wakeFromSleep(); }
-                });
-            }
-            if (sleepOverlay.getParent() != root) {
-                if (sleepOverlay.getParent() instanceof ViewGroup) {
-                    ((ViewGroup) sleepOverlay.getParent()).removeView(sleepOverlay);
-                }
-                root.addView(sleepOverlay, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            }
-            sleepOverlay.bringToFront();
-            sleepOverlay.setVisibility(View.VISIBLE);
-        }
-        pauseHomeEffects();
-        stopAmbientMotion();
-        // A launcher timer only darkens the UI; physical power remains under system/user control.
-        prefs.edit().putString(KEY_SLEEP_STATUS, getString(R.string.sleep_dimmed)).apply();
-    }
-
-    private void cancelSleep(TextView status) {
-        if (sleepRunnable != null) {
-            handler.removeCallbacks(sleepRunnable);
-            sleepRunnable = null;
-        }
-        if (isSleeping()) wakeFromSleep();
-        prefs.edit().remove(KEY_SLEEP_STATUS).apply();
-        if (status != null) status.setText(R.string.sleep_off);
-        updateHomeQuickPowerStatus();
-    }
-
-    private void scheduleSleep(int minutes, final TextView status) {
-        cancelSleep(status);
-        sleepRunnable = new Runnable() {
-            @Override public void run() {
-                sleepRunnable = null;
-                enterSleep();
-            }
-        };
-        handler.postDelayed(sleepRunnable, minutes * 60L * 1000L);
-        String label = getString(R.string.sleep_timer) + " · " + minutes;
-        prefs.edit().putString(KEY_SLEEP_STATUS, label).apply();
-        if (status != null) status.setText(label);
-        updateHomeQuickPowerStatus();
-        Toast.makeText(this, getString(R.string.sleep_timer) + " " + minutes, Toast.LENGTH_SHORT).show();
     }
 
     private static final String MIRACAST_RECEIVER_PKG = "top.jast.miracastreceiver";
@@ -4923,6 +4872,10 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) {}
         wifiText.setText(label);
+        if (inlineControlCenterVisible()) {
+            TextView inlineWifi = homeControlPanel.findViewById(R.id.ccWifiStatus);
+            inlineWifi.setText("Wi-Fi".equals(label) ? getString(R.string.cc_wifi_settings) : label);
+        }
     }
 
     private String formatBytes(long bytes) {
@@ -4933,7 +4886,7 @@ public class MainActivity extends Activity {
     }
 
     private void showColorDialog() {
-        new AlertDialog.Builder(this).setTitle(R.string.solid_background)
+        launcherDialogs.builder(this).setTitle(R.string.solid_background)
                 .setSingleChoiceItems(R.array.background_names, prefs.getInt(KEY_COLOR, 0),
                         new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) {
@@ -4949,7 +4902,7 @@ public class MainActivity extends Activity {
                 prefs.getBoolean(KEY_SLIDESHOW, false) ? getString(R.string.slideshow_off) : getString(R.string.slideshow_on),
                 getString(R.string.slideshow_pick), getString(R.string.slideshow_interval)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.slideshow)
+        launcherDialogs.builder(this).setTitle(R.string.slideshow)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) {
@@ -4959,7 +4912,7 @@ public class MainActivity extends Activity {
                         } else if (which == 1) {
                             showSlideshowPicker();
                         } else {
-                            new AlertDialog.Builder(MainActivity.this).setTitle(R.string.slideshow_interval)
+                            launcherDialogs.builder(MainActivity.this).setTitle(R.string.slideshow_interval)
                                     .setSingleChoiceItems(R.array.slideshow_intervals, prefs.getInt(KEY_SLIDESHOW_INTERVAL, 1),
                                             new DialogInterface.OnClickListener() {
                                                 @Override public void onClick(DialogInterface d, int w) {
@@ -4975,17 +4928,11 @@ public class MainActivity extends Activity {
     }
 
     private void showSlideshowPicker() {
-        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, WALLPAPERS,
+        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, launcherDialogs.builder(this), WALLPAPERS,
                 getResources().getStringArray(R.array.wallpaper_names), slideshowSelection(), true,
-                R.string.slideshow_pick, selected -> {
-                    StringBuilder sb = new StringBuilder();
-                    for (Integer i : selected) {
-                        if (sb.length() > 0) sb.append(",");
-                        sb.append(i);
-                    }
-                    prefs.edit().putString(KEY_SLIDESHOW_SET, sb.toString()).apply();
+                R.string.slideshow_pick, this::refreshSettingsSection, selected -> {
+                    prefs.edit().putString(KEY_SLIDESHOW_SET, WallpaperSelection.encodeSlideshow(selected)).apply();
                     scheduleSlideshow();
-                    refreshSettingsSection();
                 });
     }
 
@@ -4994,7 +4941,7 @@ public class MainActivity extends Activity {
                 getString(R.string.weather_auto), getString(R.string.weather_city),
                 getString(R.string.weather_coords), getString(R.string.weather_refresh)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.weather_settings)
+        launcherDialogs.builder(this).setTitle(R.string.weather_settings)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) {
@@ -5012,7 +4959,7 @@ public class MainActivity extends Activity {
     }
 
     private void showCityPicker() {
-        new AlertDialog.Builder(this).setTitle(R.string.weather_city)
+        launcherDialogs.builder(this).setTitle(R.string.weather_city)
                 .setItems(R.array.weather_cities, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         String[] coords = getResources().getStringArray(R.array.weather_city_slugs);
@@ -5030,7 +4977,7 @@ public class MainActivity extends Activity {
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         input.setHint("55.75, 37.61");
         input.setText(prefs.getString(KEY_WEATHER_VALUE, ""));
-        new AlertDialog.Builder(this).setTitle(R.string.weather_coords).setView(input)
+        launcherDialogs.builder(this).setTitle(R.string.weather_coords).setView(input)
                 .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         prefs.edit().putString(KEY_WEATHER_MODE, "coords")
@@ -5349,7 +5296,10 @@ public class MainActivity extends Activity {
 
     
     private String homeLayout() {
-        return prefs.getString(KEY_HOME_LAYOUT, "cinematic");
+        String layout = prefs.getString(KEY_HOME_LAYOUT, "cinematic");
+        if ("classic".equals(layout) || "compact".equals(layout) || "focus".equals(layout)
+                || "islands".equals(layout) || "control_center".equals(layout)) return layout;
+        return "cinematic";
     }
 
     private void applyHomeLayout() {
@@ -5360,6 +5310,7 @@ public class MainActivity extends Activity {
         applyAdaptiveGlass();
         requestHomeLayout();
         appliedHomeLayout = nextLayout;
+        if (changed && favoritesContainer != null) renderFavorites();
         if (changed && AnimPolicy.enabled(this) && rootView != null) {
             rootView.post(() -> animateHomeLayoutTransition(nextLayout));
         }
@@ -5432,128 +5383,42 @@ public class MainActivity extends Activity {
         int width = safeContentWidth();
         int height = safeContentHeight();
         if (width <= 0 || height <= 0) return;
-        int gap = Math.min(dpToPx(20), Math.max(1, height / 24));
-        int edge = Math.min(dpToPx(32), Math.max(1, width / 24));
+        if (width != lastHomeWidth || height != lastHomeHeight) {
+            lastHomeWidth = width;
+            lastHomeHeight = height;
+            applyClockTypography();
+        }
         String layout = homeLayout();
-        boolean customPositions = prefs.getBoolean("home_layout_custom_positions", false);
-        boolean customCards = "islands".equals(layout) || customPositions;
-        int focusRoom = dpToPx(12);
-        int top = focusRoom;
-        int usableW = Math.max(1, width - focusRoom * 2);
 
-        int dockPx = dpToPx(dockSizeDp());
-        int labelRoom = prefs.getBoolean(KEY_DOCK_LABELS, false)
-                ? Math.round(dpToPx(54) * dockSizeDp() / 66f) + dpToPx(12) : dpToPx(10);
-        int requestedDockHeight = dockPx + 2 * dockPaddingPx() + labelRoom + dpToPx(6);
-        int minContent = Math.min(dpToPx(180), height / 3);
-
+        // Ready presets establish independent anchors. Overlap between manually placed cards is intentional.
+        // No dock, weather, clock, or panel reserves another card's movement area.
+        int headerInset = Math.min(dpToPx(12), Math.min(width, height) / 12);
+        int usableW = Math.max(1, width - headerInset * 2);
         int controlsH = measureHome(topButtons, usableW, false);
-        int controlsW = controlsH == 0 ? 0 : topButtons.getMeasuredWidth();
-        int islandH = measureHome(dynamicIsland, usableW, false);
-        int islandW = islandH == 0 ? 0 : dynamicIsland.getMeasuredWidth();
-        int controlsX = width - focusRoom - controlsW;
-        int controlsY = top;
         if (controlsH > 0) {
-            if (customCards) {
-                int[] controlsCell = getCell(0);
-                int cx = Math.round((controlsCell[0] + .5f) * width / GRID_COLS);
-                int cy = Math.round((controlsCell[1] + .5f) * height / GRID_ROWS);
-                controlsX = Math.max(focusRoom, Math.min(width - focusRoom - controlsW, cx - controlsW / 2));
-                int islandReserve = islandH > 0 ? islandH + gap : 0;
-                int maxY = Math.max(focusRoom, height - requestedDockHeight - minContent
-                        - controlsH - islandReserve - 2 * gap);
-                controlsY = Math.max(focusRoom, Math.min(maxY, cy - controlsH / 2));
-                placeHome(topButtons, new HomeComposition.Box(controlsX, controlsY,
-                        controlsW, controlsH, 1f), false);
-            } else {
-                placeHome(topButtons, HomeComposition.fit(focusRoom, top, usableW, controlsH,
-                        controlsW, controlsH, 1f, 1f, 0f, 0, 0), true);
-            }
-            top = controlsY + controlsH + gap;
+            placeHome(topButtons, HomeComposition.fit(headerInset, headerInset, usableW,
+                    height - headerInset, topButtons.getMeasuredWidth(), controlsH,
+                    1f, 1f, 0f, 0, 0), true);
         }
+        int islandH = measureHome(dynamicIsland, usableW, false);
         if (islandH > 0) {
-            int islandX = focusRoom + (usableW - islandW) / 2;
-            boolean sameRow = controlsH > 0 && controlsY == focusRoom
-                    && (islandX + islandW + gap <= controlsX
-                    || controlsX + controlsW + gap <= islandX);
-            int islandY = sameRow ? focusRoom : top;
-            placeHome(dynamicIsland, HomeComposition.fit(focusRoom, islandY, usableW, islandH,
-                    islandW, islandH, 1f, .5f, 0f, 0, 0), false);
-            top = Math.max(top, islandY + islandH + gap);
-        }
-
-        int dockHeight = Math.min(requestedDockHeight, Math.max(1, height - top - gap));
-        int maxBottom = Math.max(0, height - top - dockHeight - minContent - gap);
-        int dockBottom = Math.min(dpToPx(dockBottomDp()), maxBottom);
-        int actualDockTop = height - dockHeight - dockBottom;
-        if (!customCards) {
-            FrameLayout.LayoutParams dock = (FrameLayout.LayoutParams) favoritesScroll.getLayoutParams();
-            int dockGravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            if (dock.gravity != dockGravity || dock.height != dockHeight || dock.width != -1
-                    || dock.bottomMargin != dockBottom || dock.topMargin != 0
-                    || dock.leftMargin != 0 || dock.rightMargin != 0) {
-                dock.gravity = dockGravity;
-                dock.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                dock.height = dockHeight;
-                dock.setMargins(0, 0, 0, dockBottom);
-                dock.setMarginStart(0);
-                dock.setMarginEnd(0);
-                favoritesScroll.setLayoutParams(dock);
+            // Dynamic Island stays near the center, independently from user-positioned home cards.
+            int islandW = dynamicIsland.getMeasuredWidth();
+            int islandY = headerInset;
+            if (controlsH > 0 && islandW + 2 * topButtons.getMeasuredWidth() + dpToPx(8) > usableW) {
+                islandY += controlsH + dpToPx(8);
             }
-        }
-        int actualLabelRoom = Math.min(labelRoom, Math.max(0, dockHeight - dockPx));
-        if (favoritesScroll.getPaddingTop() != actualLabelRoom) {
-            favoritesScroll.setPadding(favoritesScroll.getPaddingLeft(), actualLabelRoom,
-                    favoritesScroll.getPaddingRight(), 0);
+            placeHome(dynamicIsland, HomeComposition.fit(headerInset, islandY, usableW,
+                    Math.max(0, height - islandY), islandW, islandH, 1f, .5f, 0f, 0, 0), false);
         }
 
-        if (customCards) {
-            int[] dockCell = getCell(3);
-            int dockWidth = Math.max(dpToPx(480), width * TILE_W[3] / GRID_COLS);
-            dockWidth = Math.min(width, dockWidth);
-            int dockCenterX = Math.round((dockCell[0] + .5f) * width / GRID_COLS);
-            int dockCenterY = Math.round((dockCell[1] + .5f) * height / GRID_ROWS);
-            int dockX = Math.max(0, Math.min(width - dockWidth, dockCenterX - dockWidth / 2));
-            // The constructor selects the coarse row; the slider remains an independent offset.
-            int desiredDockY = dockCenterY - dockHeight / 2 - dpToPx(dockBottomDp() - 36);
-            actualDockTop = HomeComposition.dockTop(height, top, dockHeight, gap, minContent, desiredDockY);
-            placeHome(favoritesScroll,
-                    new HomeComposition.Box(dockX, actualDockTop, dockWidth, dockHeight, 1f), false);
-            if (favoritesScroll instanceof android.widget.HorizontalScrollView) {
-                ((android.widget.HorizontalScrollView) favoritesScroll).setFillViewport(true);
-            }
-            if (favoritesContainer != null) {
-                favoritesContainer.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
-            }
-        } else if (favoritesScroll instanceof android.widget.HorizontalScrollView) {
-            ((android.widget.HorizontalScrollView) favoritesScroll).setFillViewport(false);
-            if (favoritesContainer != null) favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
-        }
-        int bottom = HomeComposition.contentBottom(top, actualDockTop, gap);
-
-        // Reserve the actual rendered width of the right-hand quick panel, not a guessed percentage.
-        int panelNaturalW = 0;
-        int panelRoomW = 0;
-        int panelH = 0;
-        if ("control_center".equals(layout) && homeControlPanel != null
-                && homeControlPanel.getVisibility() == View.VISIBLE) {
-            panelNaturalW = Math.min(dpToPx(360), Math.max(dpToPx(280), width / 3));
-            panelH = measureHome(homeControlPanel, panelNaturalW, true);
-            panelRoomW = Math.min(panelNaturalW,
-                    Math.max(0, Math.round((width - 2 * edge - gap) * .40f)));
-        }
-        int rightReserve = panelRoomW > 0 && panelH > 0 ? panelRoomW + gap : 0;
-
-        int clockGravity = Gravity.TOP | (("cinematic".equals(layout)
-                || "control_center".equals(layout) || "islands".equals(layout))
-                ? Gravity.CENTER_HORIZONTAL : Gravity.START);
-        if (((LinearLayout) centerBlock).getGravity() != clockGravity) {
-            ((LinearLayout) centerBlock).setGravity(clockGravity);
-        }
-        int clockH = 0;
-        int clockW = 0;
+        int clockGravity = Gravity.TOP | (("cinematic".equals(layout) || "focus".equals(layout)
+                || "islands".equals(layout)) ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        LinearLayout clockBlock = (LinearLayout) centerBlock;
+        if (clockBlock.getGravity() != clockGravity) clockBlock.setGravity(clockGravity);
+        int clockH = 0, clockW = 0;
         if (centerBlock.getVisibility() != View.GONE) {
-            centerBlock.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            centerBlock.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
             clockH = centerBlock.getMeasuredHeight();
             clockW = centerBlock.getMeasuredWidth();
@@ -5561,45 +5426,52 @@ public class MainActivity extends Activity {
         String weatherStyle = prefs.getString(KEY_WEATHER_STYLE, "card");
         int weatherW = dpToPx("line".equals(weatherStyle) ? 340 : 280);
         int weatherH = measureHome(weatherPanel, weatherW, true);
-        if (weatherH == 0) weatherW = 0;
-        float weatherScale = Math.max(75, Math.min(90, prefs.getInt(KEY_WEATHER_SIZE, 100))) / 100f;
-        int clockDx = 0;
-        int clockDy = dpToPx(centerOffsetDp());
-        int weatherDx = dpToPx(prefs.getInt(KEY_WEATHER_OFFSET, 34) - 34);
-        int weatherDy = dpToPx(weatherYDp());
-        if (prefs.getBoolean("home_layout_custom_positions", false)) {
-            HomeComposition.Box[] defaults = HomeComposition.arrange(layout, width, top, bottom, edge, gap,
-                    clockW, clockH, weatherW, weatherH, weatherScale, 0, 0, 0, 0, rightReserve);
-            int[] clockCell = getCell(1);
-            int[] weatherCell = getCell(2);
-            clockDx += Math.round((clockCell[0] + .5f) * width / GRID_COLS)
-                    - (defaults[0].x + defaults[0].right()) / 2;
-            clockDy += Math.round((clockCell[1] + .5f) * height / GRID_ROWS)
-                    - (defaults[0].y + defaults[0].bottom()) / 2;
-            weatherDx += Math.round((weatherCell[0] + .5f) * width / GRID_COLS)
-                    - (defaults[1].x + defaults[1].right()) / 2;
-            weatherDy += Math.round((weatherCell[1] + .5f) * height / GRID_ROWS)
-                    - (defaults[1].y + defaults[1].bottom()) / 2;
-        }
-        // Keep preferred positions independent of dock sliders; constrain only when space runs out.
-        int referenceDockHeight = dpToPx(66) + 2 * dpToPx(14) + dpToPx(10) + dpToPx(6);
-        int referenceBottom = Math.max(top, height - referenceDockHeight - dpToPx(36) - gap);
-        HomeComposition.Box[] boxes = customPositions
-                ? HomeComposition.arrange(layout, width, top, bottom, edge, gap,
-                        clockW, clockH, weatherW, weatherH, weatherScale,
-                        clockDx, clockDy, weatherDx, weatherDy, rightReserve)
-                : HomeComposition.arrangeAnchored(layout, width, top, bottom, edge, gap,
-                        clockW, clockH, weatherW, weatherH, weatherScale,
-                        clockDx, clockDy, weatherDx, weatherDy, rightReserve, referenceBottom);
-        placeHome(centerBlock, boxes[0], true);
-        placeHome(weatherPanel, boxes[1], true);
+        float preferredWeatherScale = Math.max(75, Math.min(90, prefs.getInt(KEY_WEATHER_SIZE, 90))) / 100f;
+        float actualWeatherScale = HomeComposition.scaleToFit(width, height, weatherW,
+                weatherH, preferredWeatherScale);
 
-        if ("control_center".equals(layout) && homeControlPanel != null
-                && homeControlPanel.getVisibility() == View.VISIBLE) {
-            HomeComposition.Box panel = HomeComposition.fit(width - edge - panelRoomW, top,
-                    panelRoomW, bottom - top, panelNaturalW, panelH, 1f, 1f, .22f, 0, 0);
-            placeHome(homeControlPanel, panel, true);
+        // A dock has its own viewport, sized to its actual content (and a preset-specific maximum).
+        int requestedDockH = dockCellHeightPx() + 2 * dockPaddingPx();
+        int dockContentW = 0;
+        if (favoritesContainer != null) {
+            favoritesContainer.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            dockContentW = favoritesContainer.getMeasuredWidth();
         }
+        int dockWidthCap = Math.max(dockCellWidthPx() + 2 * dockPaddingPx(),
+                Math.round(width * HomeComposition.dockWidthFraction(layout)));
+        int dockW = Math.min(width, Math.max(1, Math.min(Math.max(1, dockContentW), dockWidthCap)));
+        int dockH = Math.min(height, Math.max(1, requestedDockH));
+
+        migrateHomePositions(width, height, clockW, clockH, weatherW, weatherH,
+                actualWeatherScale, dockW, dockH);
+
+        placeHome(centerBlock, HomeComposition.place(width, height, clockW, clockH, 1f,
+                homePosition(KEY_CLOCK_X), homePosition(KEY_CLOCK_Y)), true);
+        placeHome(weatherPanel, HomeComposition.place(width, height, weatherW, weatherH,
+                preferredWeatherScale, homePosition(KEY_WEATHER_X), homePosition(KEY_WEATHER_Y_PERCENT)), true);
+        placeHome(favoritesScroll, HomeComposition.place(width, height, dockW, dockH, 1f,
+                homePosition(KEY_DOCK_X), homePosition(KEY_DOCK_Y)), false);
+        if (favoritesScroll.getPaddingLeft() != 0 || favoritesScroll.getPaddingRight() != 0
+                || favoritesScroll.getPaddingTop() != 0 || favoritesScroll.getPaddingBottom() != 0) {
+            favoritesScroll.setPadding(0, 0, 0, 0);
+        }
+        if (favoritesScroll instanceof android.widget.HorizontalScrollView) {
+            ((android.widget.HorizontalScrollView) favoritesScroll).setFillViewport(false);
+        }
+
+        if (inlineControlCenterVisible()) {
+            int panelW = Math.min(dpToPx(360), Math.max(dpToPx(320), Math.round(width * .36f)));
+            int panelH = measureHome(homeControlPanel, panelW, true);
+            int panelY = headerInset;
+            if (islandH > 0 && dynamicIsland.getMeasuredWidth() + 2 * panelW > usableW) {
+                panelY += islandH + dpToPx(8);
+            }
+            placeHome(homeControlPanel, HomeComposition.fit(headerInset, panelY,
+                    usableW, Math.max(0, height - panelY - headerInset), panelW, panelH,
+                    1f, 1f, 0f, 0, 0), true);
+        }
+        refreshHomeFocusLinks();
     }
 
     private void applyHomeStyle() {
@@ -5718,7 +5590,7 @@ public class MainActivity extends Activity {
         blp.topMargin = dpToPx(8);
         root.addView(done, blp);
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(root).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(root).create();
         holder[0] = dialog;
         lastModalDialog = dialog;
         done.setOnClickListener(new View.OnClickListener() {
@@ -5886,7 +5758,7 @@ public class MainActivity extends Activity {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_favorites, null);
         final LinearLayout list = (LinearLayout) view.findViewById(R.id.favManagerList);
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         for (int i = 0; i < apps.size(); i++) {
             final AppInfo app = apps.get(i);
             View row = LayoutInflater.from(this).inflate(R.layout.fav_manager_item, null);
@@ -5917,7 +5789,7 @@ public class MainActivity extends Activity {
         if (visible.isEmpty()) return;
         final CharSequence[] names = new CharSequence[visible.size()];
         for (int i = 0; i < visible.size(); i++) names[i] = visible.get(i).label;
-        new AlertDialog.Builder(this).setTitle(R.string.hide_app)
+        launcherDialogs.builder(this).setTitle(R.string.hide_app)
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         AppInfo app = visible.get(which);
@@ -5941,7 +5813,7 @@ public class MainActivity extends Activity {
         }
         final CharSequence[] names = new CharSequence[hiddenApps.size()];
         for (int i = 0; i < hiddenApps.size(); i++) names[i] = hiddenApps.get(i).label;
-        new AlertDialog.Builder(this).setTitle(R.string.restore_hidden)
+        launcherDialogs.builder(this).setTitle(R.string.restore_hidden)
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         AppInfo app = hiddenApps.get(which);
@@ -6063,7 +5935,7 @@ public class MainActivity extends Activity {
             return true;
         });
 
-        AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         appsDialog = dialog;
         dialog.setOnDismissListener(d -> {
             appArtwork.cancelPending();

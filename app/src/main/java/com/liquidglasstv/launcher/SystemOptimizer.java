@@ -9,7 +9,8 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
-import android.provider.Settings;
+import android.os.UserManager;
+import android.content.pm.ResolveInfo;
 
 import com.liquidglasstv.launcher.compat.RootShell;
 import com.liquidglasstv.launcher.system.HomeGuard;
@@ -29,7 +30,7 @@ import java.util.regex.Pattern;
  * «Оптимизация системы» (ревью, P0-1, P1-1, P2-1, D-10).
  *
  * Правила:
- *   1. Только allowlist BLOAT — «отключить всё, что не в keep-листе» запрещено.
+ *   1. Узкий allowlist для системного отключения, отдельный список для визуального скрытия.
  *   2. Только системные пакеты (FLAG_SYSTEM). Пользовательские приложения не трогаем никогда.
  *   3. Только `pm disable-user --user 0` (обратимо). `pm uninstall` не используется вообще.
  *   4. Сначала plan() -> пользователь видит список -> только потом disable().
@@ -40,8 +41,9 @@ public final class SystemOptimizer {
 
     private static final String PREFS = "optimizer";
     private static final String KEY_DISABLED = "disabled_packages";
+    private static final String KEY_RECORD_PREFIX = "disabled_record_";
 
-    /** Безопасный список: отключается по умолчанию (после подтверждения). */
+    /** Historical suggestions for hiding launcher icons; also used to authorize legacy restoration. */
     private static final Set<String> SAFE_BLOAT = new HashSet<>(Arrays.asList(
             "com.android.adservices.api",
             "com.android.federatedcompute.services",
@@ -94,6 +96,13 @@ public final class SystemOptimizer {
             "com.mitv.tvhome.michannel",
             "com.mitv.tvhome.mitvplus",
             "com.mitv.tvhome.oemtab"
+    ));
+
+    // Real system disable is deliberately narrower than visually hiding shortcuts.
+    private static final Set<String> DISABLE_BLOAT = new HashSet<>(Arrays.asList(
+            "com.google.android.feedback",
+            "com.miui.tv.analytics",
+            "com.xiaomi.statistic"
     ));
 
     /** То, что нельзя трогать, даже если оно случайно попало в BLOAT. */
@@ -159,11 +168,9 @@ public final class SystemOptimizer {
             ApplicationInfo ai = pi.applicationInfo;
             if (ai == null) continue;
             String pkg = pi.packageName;
-            if (!SAFE_BLOAT.contains(pkg)) continue;                         // allowlist-only, safe by default
-            if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0) continue;    // пользовательские — никогда
-            if (PROTECTED.contains(pkg)) continue;
-            if (!ai.enabled) continue;                                      // уже отключено
-            if (HomeGuard.isHomePackage(ctx, pkg) && !HomeGuard.hasOtherHome(ctx, pkg)) continue;
+            if (!canDisablePackageName(pkg)) continue;
+            if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0 || !ai.enabled) continue;
+            if (HomeGuard.isHomePackage(ctx, pkg) || disabled(ctx).contains(pkg)) continue;
             out.add(new Candidate(pkg, String.valueOf(ai.loadLabel(pm))));
         }
         Collections.sort(out, new Comparator<Candidate>() {
@@ -175,74 +182,162 @@ public final class SystemOptimizer {
         return out;
     }
 
+    /** Actual launchable package IDs, regardless of the launcher's current visual filter. */
+    public static List<Candidate> visualPlan(Context ctx) {
+        PackageManager pm = ctx.getPackageManager();
+        Set<String> seen = new HashSet<>();
+        List<Candidate> out = new ArrayList<>();
+        for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
+            for (ResolveInfo resolved : pm.queryIntentActivities(query, 0)) {
+                if (resolved.activityInfo == null) continue;
+                String pkg = resolved.activityInfo.packageName;
+                if (!isBloat(pkg) || !seen.add(pkg)) continue;
+                CharSequence label = resolved.loadLabel(pm);
+                out.add(new Candidate(pkg, label == null ? pkg : label.toString()));
+            }
+        }
+        out.sort(Comparator.comparing(c -> c.label, String.CASE_INSENSITIVE_ORDER));
+        return out;
+    }
+
+    /** Only entries owned by this optimizer's rollback journal, never arbitrary disabled apps. */
+    public static List<Candidate> restorePlan(Context ctx) {
+        PackageManager pm = ctx.getPackageManager();
+        List<Candidate> out = new ArrayList<>();
+        for (String pkg : disabled(ctx)) {
+            if (!isLegacyRestorable(pkg)) continue;
+            String label = pkg;
+            try {
+                label = String.valueOf(pm.getApplicationInfo(pkg,
+                        PackageManager.MATCH_UNINSTALLED_PACKAGES).loadLabel(pm));
+            } catch (PackageManager.NameNotFoundException ignored) {}
+            out.add(new Candidate(pkg, label));
+        }
+        out.sort(Comparator.comparing(c -> c.label, String.CASE_INSENSITIVE_ORDER));
+        return out;
+    }
+
+    static boolean canDisablePackageName(String pkg) {
+        return pkg != null && SAFE_PKG.matcher(pkg).matches()
+                && DISABLE_BLOAT.contains(pkg) && !PROTECTED.contains(pkg);
+    }
+
+    private static boolean isLegacyRestorable(String pkg) {
+        return pkg != null && SAFE_PKG.matcher(pkg).matches()
+                && SAFE_BLOAT.contains(pkg) && !PROTECTED.contains(pkg);
+    }
+
     // ------------------------------------------------------------------ apply
 
     public enum Result {OK, NO_PRIVILEGE, FAILED}
 
-    /** Отключение ровно того, что пришло в plan. Блокирующая — звать из фонового потока. */
-    public static Result disable(Context ctx, List<Candidate> plan) {
-        if (plan.isEmpty()) return Result.OK;
-
-        HomeGuard.rememberCurrentHome(ctx);
-
-        Set<String> done = new LinkedHashSet<>();
-        if (isDeviceOwner(ctx)) {
-            DevicePolicyManager dpm = ctx.getSystemService(DevicePolicyManager.class);
-            if (dpm == null) return Result.FAILED;
-            ComponentName admin = LauncherAdminReceiver.component(ctx);
-            for (Candidate c : plan) {
-                if (HomeGuard.isHomePackage(ctx, c.pkg) && !HomeGuard.hasOtherHome(ctx, c.pkg)) continue;
-                try {
-                    if (dpm.setApplicationHidden(admin, c.pkg, true)) done.add(c.pkg);
-                } catch (SecurityException ignored) {
-                    // пакет не скрылся — не считаем его отключённым
+    /** Recheck the authorized package list immediately before changing its state. */
+    public static synchronized Result disable(Context ctx, List<Candidate> selected) {
+        if (selected.isEmpty()) return Result.OK;
+        boolean owner = isDeviceOwner(ctx);
+        boolean root = !owner && hasSystemUserRoot(ctx);
+        if (!owner && !root) return Result.NO_PRIVILEGE;
+        PackageManager pm = ctx.getPackageManager();
+        DevicePolicyManager dpm = owner ? ctx.getSystemService(DevicePolicyManager.class) : null;
+        ComponentName admin = owner ? LauncherAdminReceiver.component(ctx) : null;
+        if (owner && dpm == null) return Result.FAILED;
+        int done = 0;
+        for (Candidate c : selected) {
+            String pkg = c.pkg;
+            if (!canDisablePackageName(pkg) || disabled(ctx).contains(pkg)) continue;
+            try {
+                ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                if (!ai.enabled || (ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0
+                        || HomeGuard.isHomePackage(ctx, pkg)) continue;
+                if (owner) {
+                    if (dpm.isApplicationHidden(admin, pkg)) continue;
+                    if (!recordBeforeChange(ctx, pkg, "owner")) continue;
+                    if (dpm.setApplicationHidden(admin, pkg, true)) done++;
+                    // Keep the journal even if outcome is ambiguous; restoration is idempotent.
+                } else {
+                    int prior = pm.getApplicationEnabledSetting(pkg);
+                    if (prior != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                            && prior != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) continue;
+                    if (!recordBeforeChange(ctx, pkg, "root:" + prior)) continue;
+                    if (RootShell.run("pm disable-user --user 0 " + pkg)) done++;
                 }
+            } catch (RuntimeException | PackageManager.NameNotFoundException ignored) {
+                // Leave the journal on uncertain failure for explicit recovery.
             }
-        } else if (hasRoot()) {
-            for (Candidate c : plan) {
-                if (!SAFE_PKG.matcher(c.pkg).matches()) continue;
-                if (HomeGuard.isHomePackage(ctx, c.pkg) && !HomeGuard.hasOtherHome(ctx, c.pkg)) continue;
-                if (RootShell.run("pm disable-user --user 0 " + c.pkg)) done.add(c.pkg);
-            }
-        } else {
-            return Result.NO_PRIVILEGE;
         }
-
-        saveDisabled(ctx, done, true);
-        return done.size() == plan.size() ? Result.OK : Result.FAILED;
+        return done == selected.size() ? Result.OK : Result.FAILED;
     }
 
-    /** Возвращает ровно то, что было отключено, и ничего больше. */
-    public static Result restore(Context ctx) {
-        Set<String> pkgs = disabled(ctx);
-        if (pkgs.isEmpty()) return Result.OK;
-
-        Set<String> remaining = new LinkedHashSet<>(pkgs);
-        if (isDeviceOwner(ctx)) {
-            DevicePolicyManager dpm = ctx.getSystemService(DevicePolicyManager.class);
-            if (dpm == null) return Result.FAILED;
-            ComponentName admin = LauncherAdminReceiver.component(ctx);
-            for (String pkg : pkgs) {
-                try {
-                    if (dpm.setApplicationHidden(admin, pkg, false)) remaining.remove(pkg);
-                } catch (SecurityException ignored) {
-                    // оставляем в списке — попробуем в следующий раз
+    /** Restore only selected, journaled packages; never silently change the default HOME app. */
+    public static synchronized Result restore(Context ctx, List<Candidate> selected) {
+        if (selected.isEmpty()) return Result.OK;
+        PackageManager pm = ctx.getPackageManager();
+        boolean owner = isDeviceOwner(ctx);
+        DevicePolicyManager dpm = owner ? ctx.getSystemService(DevicePolicyManager.class) : null;
+        ComponentName admin = owner ? LauncherAdminReceiver.component(ctx) : null;
+        Boolean root = null; // Probe only when a root restoration is actually needed.
+        boolean noPrivilege = false;
+        int done = 0;
+        for (Candidate c : selected) {
+            String pkg = c.pkg;
+            if (!isLegacyRestorable(pkg) || !disabled(ctx).contains(pkg)) continue;
+            String method = prefs(ctx).getString(KEY_RECORD_PREFIX + pkg, "");
+            try {
+                boolean restored = false;
+                if ("owner".equals(method)) {
+                    if (dpm == null) { noPrivilege = true; continue; }
+                    restored = !dpm.isApplicationHidden(admin, pkg)
+                            || dpm.setApplicationHidden(admin, pkg, false);
+                } else if (method.startsWith("root:") || method.isEmpty()) {
+                    // Legacy records contain only IDs. An owner-hidden legacy item can still be recovered.
+                    if (method.isEmpty() && dpm != null && dpm.isApplicationHidden(admin, pkg)) {
+                        restored = dpm.setApplicationHidden(admin, pkg, false);
+                    } else {
+                        int current = pm.getApplicationEnabledSetting(pkg);
+                        int prior = "root:0".equals(method)
+                                ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                                : PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+                        if (!method.isEmpty() && !"root:0".equals(method) && !"root:1".equals(method)) continue;
+                        if (current == prior || (method.isEmpty()
+                                && current == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)) {
+                            restored = pm.getApplicationInfo(pkg, 0).enabled;
+                        } else if (current == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER) {
+                            if (root == null) root = hasSystemUserRoot(ctx);
+                            if (!root) { noPrivilege = true; continue; }
+                            String action = restoreRootAction(method);
+                            restored = action != null && RootShell.run("pm " + action + " --user 0 " + pkg);
+                        }
+                        // A different disabled state may have been set externally: do not override it.
+                    }
                 }
+                if (restored && forgetRecord(ctx, pkg)) done++;
+            } catch (RuntimeException | PackageManager.NameNotFoundException ignored) {
+                // Retain original record; restoration can be retried later.
             }
-        } else if (hasRoot()) {
-            for (String pkg : pkgs) {
-                if (!SAFE_PKG.matcher(pkg).matches()) continue;
-                if (RootShell.run("pm enable --user 0 " + pkg)) remaining.remove(pkg);
-            }
-        } else {
-            return Result.NO_PRIVILEGE;
         }
+        return done == selected.size() ? Result.OK : noPrivilege && done == 0 ? Result.NO_PRIVILEGE : Result.FAILED;
+    }
 
-        Set<String> restored = new LinkedHashSet<>(pkgs);
-        restored.removeAll(remaining);
-        saveDisabled(ctx, restored, false);
-        if (remaining.isEmpty()) HomeGuard.restorePreviousHome(ctx);
-        return remaining.isEmpty() ? Result.OK : Result.FAILED;
+    static String restoreRootAction(String method) {
+        if ("root:0".equals(method)) return "default-state";
+        if ("root:1".equals(method) || "".equals(method)) return "enable";
+        return null;
+    }
+
+    private static boolean recordBeforeChange(Context ctx, String pkg, String method) {
+        Set<String> cur = disabled(ctx);
+        cur.add(pkg);
+        // Durable rollback record before the privileged mutation, including the original method/state.
+        return prefs(ctx).edit().putStringSet(KEY_DISABLED, cur)
+                .putString(KEY_RECORD_PREFIX + pkg, method).commit();
+    }
+
+    private static boolean forgetRecord(Context ctx, String pkg) {
+        Set<String> cur = disabled(ctx);
+        cur.remove(pkg);
+        return prefs(ctx).edit().putStringSet(KEY_DISABLED, cur)
+                .remove(KEY_RECORD_PREFIX + pkg).commit();
     }
 
     // ------------------------------------------------------------------ privileges
@@ -261,61 +356,17 @@ public final class SystemOptimizer {
     }
 
     public static boolean canDisableSystemApps(Context ctx) {
-        return isDeviceOwner(ctx) || hasRoot();
+        return isDeviceOwner(ctx) || hasSystemUserRoot(ctx);
+    }
+
+    private static boolean hasSystemUserRoot(Context ctx) {
+        UserManager users = ctx.getSystemService(UserManager.class);
+        return users != null && users.isSystemUser() && hasRoot();
     }
 
     /** Используется оболочкой для скрытия списка лишних приложений (не отключения). */
     public static boolean isBloat(String pkg) {
         return pkg != null && (SAFE_BLOAT.contains(pkg) || RISKY_BLOAT.contains(pkg)) && !PROTECTED.contains(pkg);
-    }
-
-    // ------------------------------------------------------------------ animations
-
-    /**
-     * Возвращает true только если настройки реально записаны.
-     * Settings.Global недоступны обычному приложению: нужен root или device owner.
-     * false = привилегий нет; UI не должен показывать «анимации ускорены».
-     */
-    public static boolean applyAnimations(Context ctx) {
-        if (ctx == null) return false;
-
-        String[] keys = {
-                Settings.Global.WINDOW_ANIMATION_SCALE,
-                Settings.Global.TRANSITION_ANIMATION_SCALE,
-                Settings.Global.ANIMATOR_DURATION_SCALE
-        };
-
-        if (RootShell.isRootUsable()) {
-            for (String key : keys) {
-                if (!RootShell.run("settings put global " + key + " 0.5")) return false;
-            }
-            return true;
-        }
-
-        if (Build.VERSION.SDK_INT >= 23) {
-            DevicePolicyManager dpm = (DevicePolicyManager) ctx.getSystemService(Context.DEVICE_POLICY_SERVICE);
-            if (dpm != null && dpm.isDeviceOwnerApp(ctx.getPackageName())) {
-                ComponentName admin = LauncherAdminReceiver.component(ctx);
-                try {
-                    for (String key : keys) {
-                        dpm.setGlobalSetting(admin, key, "0.5");
-                    }
-                    return true;
-                } catch (SecurityException | IllegalArgumentException e) {
-                    return false;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * WRITE_SECURE_SETTINGS / Settings.Global нельзя запросить через системный экран
-     * разрешений обычному приложению (только root, device owner или adb shell).
-     * Оставлено возвращать null ради совместимости с существующими вызовами.
-     */
-    public static Intent writeSettingsPermissionIntent(Context ctx) {
-        return null;
     }
 
     // ------------------------------------------------------------------ state
@@ -329,9 +380,4 @@ public final class SystemOptimizer {
         return s == null ? new LinkedHashSet<String>() : new LinkedHashSet<>(s);
     }
 
-    private static void saveDisabled(Context ctx, Set<String> changed, boolean add) {
-        Set<String> cur = disabled(ctx);
-        if (add) cur.addAll(changed); else cur.removeAll(changed);
-        prefs(ctx).edit().putStringSet(KEY_DISABLED, cur).apply();
-    }
 }

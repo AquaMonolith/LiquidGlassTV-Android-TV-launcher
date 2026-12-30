@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_launcher_title">Настройки лаунчера</string>
+    <string name="settings_wallpapers_effects">Обои и эффекты</string>
+    <string name="settings_general">Общие</string>
+    <string name="settings_apps_subtitle">Список и сортировка приложений</string>
+    <string name="settings_wallpapers_subtitle">Фон, слайдшоу и оформление</string>
+    <string name="settings_general_subtitle">Заставка, язык, производительность и данные</string>
+    <string name="settings_about_subtitle">Версия и обновления</string>
+    <string name="settings_position_hint">При выборе макета применяются его размеры и позиции. После этого часы, погоду и док можно перемещать независимо от края до края экрана.</string>
+    <string name="settings_reset_positions">Сбросить положение элементов</string>
+    <string name="settings_position_x">Положение по горизонтали</string>
+    <string name="settings_position_y">Положение по вертикали</string>
+    <string name="settings_wifi_shortcut">Кнопка быстрого доступа Wi-Fi</string>
+    <string name="settings_restore_hidden">Восстановить скрытые приложения</string>
+    <string name="settings_screensaver">Заставка</string>
+    <string name="settings_screensaver_delay">Время до заставки</string>
+    <string name="settings_display_standard">LCD / LED</string>
+    <string name="settings_display_oled">OLED</string>
+    <string name="settings_display_unknown">Не знаю</string>
+    <string name="settings_display_explanation">OLED и «Не знаю» — движущаяся затемнённая заставка для снижения риска выгорания. LCD / LED — обычная заставка.</string>
+    <string name="settings_data">Резервная копия</string>
+</resources>

@@ -22,11 +22,16 @@ public class GlassDesignTest {
         assertEquals(46, (tint >> 16) & 255);
     }
 
-    @Test public void brightWallpaperKeepsGlassReadable() {
+    @Test public void glassOpacityHonorsUserChoiceOnAnyWallpaper() {
         int tint = GlassDesign.wallpaperTint(150, 100, 40);
-        int color = GlassDesign.surfaceColor(tint, 70, true, true);
-        assertTrue((color >>> 24) >= 214);
-        assertTrue((color & 255) < 60);
-        assertTrue((GlassDesign.surfaceColor(tint, 95, false, false) >>> 24) > 230);
+        for (boolean bright : new boolean[]{true, false}) {
+            for (boolean top : new boolean[]{true, false}) {
+                assertEquals(0, GlassDesign.surfaceColor(tint, 0, bright, top) >>> 24);
+                assertEquals(128, GlassDesign.surfaceColor(tint, 50, bright, top) >>> 24);
+                assertEquals(255, GlassDesign.surfaceColor(tint, 100, bright, top) >>> 24);
+                assertEquals(0, GlassDesign.surfaceColor(tint, -1, bright, top) >>> 24);
+                assertEquals(255, GlassDesign.surfaceColor(tint, 101, bright, top) >>> 24);
+            }
+        }
     }
 }
