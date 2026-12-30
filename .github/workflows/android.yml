@@ -2,6 +2,9 @@ name: Android CI
 
 on:
   push:
+    branches: [main]
+    paths:
+      - '.github/release-version'
     tags:
       - '0.*'
       - '1.*'
@@ -55,6 +58,13 @@ jobs:
           PUBLISH_VERSION: ${{ github.event.inputs.publish_version || '' }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            PUBLISH_VERSION=$(cat .github/release-version)
+            if [ -z "$PUBLISH_VERSION" ]; then
+              echo "::error::Release version is empty" >&2
+              exit 1
+            fi
+          fi
           if [ -z "${KEYSTORE_PATH:-}" ] || [ -z "${KEY_ALIAS:-}" ]; then
             echo "::error::Signing secrets are not configured (KEYSTORE_PATH, KEY_ALIAS)" >&2
             exit 1
@@ -87,11 +97,9 @@ jobs:
           fi
           if [ -n "$PUBLISH_VERSION" ]; then
             if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$PUBLISH_VERSION" != "$VERSION_NAME" ]; then
-              echo "::error::Manual publication requires main and an exact APK version match" >&2
+              echo "::error::Publication requires main and an exact APK version match" >&2
               exit 1
             fi
-            # A manual publication may create a new tag, but must never overwrite
-            # or retarget an existing release.
             status=0
             git ls-remote --exit-code --tags origin "refs/tags/$VERSION_NAME" >/dev/null || status=$?
             if [ "$status" -ne 2 ]; then
@@ -107,14 +115,21 @@ jobs:
             --key-pass "pass:$KEY_PASS" \
             --out "$OUT" \
             "$APK"
-          "$BUILD_TOOLS/apksigner" verify "$OUT"
+          CERT=$("$BUILD_TOOLS/apksigner" verify --print-certs "$OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          if [ "$CERT" != "ef92e2e60bf6fb1191ee82c23789ca4e41790aa3fe059053561386f318e1db21" ]; then
+            echo "::error::APK signing certificate differs from the published release" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* || -n "$PUBLISH_VERSION" ]]; then
+            echo "PUBLISH_RELEASE=true" >> "$GITHUB_ENV"
+          fi
           sha256sum "$OUT" | awk '{print $1}' > "${OUT}.sha256"
           echo "APK_NAME=$OUT" >> "$GITHUB_ENV"
           echo "RELEASE_VERSION=$VERSION_NAME" >> "$GITHUB_ENV"
           echo "RELEASE_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
 
       - name: Create GitHub release
-        if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.publish_version != '')
+        if: env.PUBLISH_RELEASE == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_VERSION }}
