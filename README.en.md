@@ -8,6 +8,8 @@ Current release: 0.13.17 (build 208).
 
 ## New in 0.13.17
 
+- Visual gallery of all 28 wallpapers with previews and remote-friendly slideshow multi-select.
+
 - Compact Liquid Glass Control Center with animated icons and remote focus.
 - DVD-style OLED screensaver with subdued moving text; display type is requested only on a fresh install and can be changed in settings. The launcher keeps the display awake; the timer only dims the screen.
 - Dynamic Island exposes supported media commands and can resume the last launched app.
