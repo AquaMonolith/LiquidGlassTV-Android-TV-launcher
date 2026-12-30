@@ -14,14 +14,14 @@ android {
         applicationId 'com.liquidglasstv.launcher'
         minSdk 26
         targetSdk 34
-        versionCode 213
-        versionName '0.13.22'
+        versionCode 214
+        versionName '0.13.23'
     }
 
     sourceSets {
         main {
             manifest.srcFile 'src/main/AndroidManifest.xml'
-            java.srcDirs = ['src/main/java']
+            java.srcDirs = ['src/main/java','../common-update/src/main/java']
             res.srcDirs = ['src/main/res']
             assets.srcDirs = ['src/main/assets']
         }

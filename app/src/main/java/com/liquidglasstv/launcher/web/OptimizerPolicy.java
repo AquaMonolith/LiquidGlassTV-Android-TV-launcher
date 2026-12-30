@@ -8,8 +8,8 @@ import java.util.Set;
 
 /** Fail closed: only exact, conservative optional system-package IDs can open a change card. */
 final class OptimizerPolicy {
-    enum Group { RECOMMENDED, MANUAL, PROTECTED }
-    enum Action { DISABLE, RESTORE, UPDATES }
+    enum Group { RECOMMENDED, MANUAL, PROTECTED, USER }
+    enum Action { DISABLE, RESTORE, UPDATES, UNINSTALL }
     private static final Set<String> RECOMMENDED = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "com.google.android.feedback",
             "com.miui.tv.analytics",
@@ -32,11 +32,23 @@ final class OptimizerPolicy {
             "inputmethod", "keyboard", "accessibility", "talkback", "permission",
             "installer", "settings", "systemui", "setup", "devicepolicy", "keychain",
             "telephony", "providers", "security", "miracast", "cast", "mediashell",
-            "wfd", "airplay", "shell", "playstore"
+            "wfd", "airplay", "shell", "playstore", "adb", "debug", "authenticator", "deviceadmin", "mdm"
     };
     private OptimizerPolicy() {}
 
     static boolean exactCandidate(String id) { return RECOMMENDED.contains(id); }
+
+    static boolean validPackageId(String id) {
+        return id != null && id.length() <= 240 && id.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
+    }
+
+    /** User-installed, independently launchable, and no known protected role. Android still confirms removal. */
+    static Group classifyUser(String id, boolean system, boolean dynamicallyProtected,
+                              boolean checksComplete, boolean launchable) {
+        if (system || !validPackageId(id) || exactCandidate(id) || dynamicallyProtected
+                || !checksComplete || !launchable || protectedName(id)) return Group.PROTECTED;
+        return Group.USER;
+    }
 
     static Group classify(String id, boolean system, boolean dynamicallyProtected, boolean checksComplete) {
         if (!system || id == null || dynamicallyProtected || protectedName(id)) return Group.PROTECTED;
@@ -57,12 +69,15 @@ final class OptimizerPolicy {
         if ("disable".equals(name)) return Action.DISABLE;
         if ("restore".equals(name)) return Action.RESTORE;
         if ("updates".equals(name)) return Action.UPDATES;
+        if ("uninstall".equals(name)) return Action.UNINSTALL;
         throw new IllegalArgumentException("Invalid action");
     }
 
     static boolean mayOpen(Group group, Action action, boolean enabled, boolean disabledByUser,
                            boolean updatedSystemApp, boolean confirmed) {
-        if (group != Group.RECOMMENDED || !confirmed) return false;
+        if (!confirmed) return false;
+        if (group == Group.USER) return action == Action.UNINSTALL;
+        if (group != Group.RECOMMENDED) return false;
         switch (action) {
             case DISABLE: return enabled;
             case RESTORE: return !enabled && disabledByUser;

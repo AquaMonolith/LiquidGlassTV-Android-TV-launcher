@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_home_subtitle">Layout, clock, weather and Control Center</string>
+    <string name="settings_dock_subtitle">Favorites, size, position and labels</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_appearance_subtitle">Glass, wallpapers, slideshow and festive decor</string>
+    <string name="settings_quick_controls">Control Center</string>
+    <string name="settings_media_island">Dynamic Island</string>
+    <string name="auto_backup_failed">Could not save a backup. Changes were not applied.</string>
+    <string name="auto_backup_restore_confirm">Restore launcher settings from the backup dated %1$s? Current settings will be saved first. Android and app data will not change.</string>
+    <string name="auto_backup_note">A backup is created before changing settings. Earlier snapshots and file export are available in phone settings.</string>
+</resources>

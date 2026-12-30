@@ -215,6 +215,61 @@ public final class DockGeometry {
         return clamp(desiredCenter, minimum, maximum);
     }
 
+    /** Preserve a safe edge while still leaving at least one pixel on tiny displays. */
+    public static int labelInset(int displaySpan, int requestedInset) {
+        return clamp(requestedInset, 0, Math.max(0, (displaySpan - 1) / 2));
+    }
+
+    /** Fractional center avoids half-pixel overflow for a label as wide as the safe area. */
+    public static float labelCenter(int displayW, int desiredCenter, float textWidth, int inset) {
+        if (displayW <= 0) return 0f;
+        int margin = labelInset(displayW, inset);
+        float half = Math.max(0f, Math.min(displayW - 2f * margin, textWidth)) * .5f;
+        return Math.max(margin + half, Math.min(displayW - margin - half, desiredCenter));
+    }
+
+    /** Normal names keep their original font size. An exceptionally long name
+     * only scales down if necessary to display the whole name on-screen. */
+    public static float labelScale(float textWidth, float textHeight, int displayW, int displayH, int inset) {
+        if (displayW <= 0 || displayH <= 0 || textWidth <= 0f || textHeight <= 0f) return 1f;
+        int availableW = displayW - 2 * labelInset(displayW, inset);
+        int availableH = displayH - 2 * labelInset(displayH, inset);
+        return Math.min(1f, Math.min(availableW / textWidth, availableH / textHeight));
+    }
+
+    public static final class LabelPlacement {
+        public final int top, height;
+        public final boolean below;
+        private LabelPlacement(int top, int height, boolean below) {
+            this.top = top;
+            this.height = height;
+            this.below = below;
+        }
+        public int bottom() { return top + height; }
+    }
+
+    /**
+     * Prefer the underside of the actual occupied dock/icon rectangle, provided the
+     * full label and gap fit within the safe edge. If neither side fits, choose the
+     * roomier side and clamp; overlapping the dock is better than clipping the name.
+     */
+    public static LabelPlacement labelVertical(int displayH, int occupiedTop, int occupiedBottom,
+                                               int textHeight, int gap, int inset) {
+        int screen = Math.max(0, displayH);
+        int margin = labelInset(screen, inset);
+        int h = clamp(textHeight, 0, Math.max(0, screen - 2 * margin));
+        int upper = clamp(Math.min(occupiedTop, occupiedBottom), 0, screen);
+        int lower = clamp(Math.max(occupiedTop, occupiedBottom), 0, screen);
+        int spacing = Math.max(0, gap);
+        int belowTop = lower + spacing;
+        int aboveBottom = upper - spacing;
+        int belowRoom = Math.max(0, screen - margin - belowTop);
+        int aboveRoom = Math.max(0, aboveBottom - margin);
+        boolean below = belowRoom >= h || (aboveRoom < h && belowRoom >= aboveRoom);
+        int desiredTop = below ? belowTop : aboveBottom - h;
+        return new LabelPlacement(clamp(desiredTop, margin, screen - margin - h), h, below);
+    }
+
     /** Last release's preset anchors, for migrating older constructor pixel offsets. */
     public static int legacyDefaultPercent(String layout) {
         switch (layout) {

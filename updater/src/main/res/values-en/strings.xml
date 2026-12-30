@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">LiquidGlassTV Update</string>
+    <string name="downloading">Downloading update</string>
+    <string name="keep_open">Keep the TV switched on</string>
+    <string name="almost_done">Update is almost complete</string>
+    <string name="verifying">Checking package integrity and signature</string>
+    <string name="installing">Waiting for Android to finish installation</string>
+    <string name="confirm_install">Confirm installation in Android’s system dialog</string>
+    <string name="permission_title">Installation permission</string>
+    <string name="permission_detail">Allow this updater to install apps in Android settings. You still need to confirm installation separately.</string>
+    <string name="permission_open">Open permissions</string>
+    <string name="cancelled">Update cancelled</string>
+    <string name="timeout">Installation was not confirmed</string>
+    <string name="failed">Could not verify the update</string>
+    <string name="failure_detail">Return to the launcher and check the update status.</string>
+    <string name="return_to_launcher">Return to LiquidGlassTV</string>
+</resources>

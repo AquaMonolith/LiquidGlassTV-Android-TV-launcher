@@ -3,6 +3,7 @@ package com.liquidglasstv.launcher.web;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.ConnectivityManager;
@@ -37,6 +38,8 @@ import java.util.function.Consumer;
 public final class WebSettingsSession implements AutoCloseable {
     private final Activity activity;
     private final Supplier<RemoteSettings> settings;
+    private final SharedPreferences preferences;
+    private final Runnable afterRestore;
     private final Supplier<Boolean> launcherVisible;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final int[] wallpaperIds;
@@ -47,10 +50,12 @@ public final class WebSettingsSession implements AutoCloseable {
     private LocalWebServer server;
 
     public WebSettingsSession(Activity activity, Supplier<RemoteSettings> settings,
-                              Supplier<Boolean> launcherVisible, int[] wallpaperIds,
-                              boolean fullScreen, Consumer<WebSettingsSession> ended) throws IOException {
+                              Supplier<Boolean> launcherVisible, int[] wallpaperIds, SharedPreferences preferences,
+                              Runnable afterRestore, boolean fullScreen, Consumer<WebSettingsSession> ended) throws IOException {
         this.activity = activity;
         this.settings = settings;
+        this.preferences = preferences;
+        this.afterRestore = afterRestore;
         this.launcherVisible = launcherVisible;
         this.wallpaperIds = wallpaperIds.clone();
         this.fullScreen = fullScreen;
@@ -73,8 +78,17 @@ public final class WebSettingsSession implements AutoCloseable {
                     @Override public byte[] update(String body) throws Exception {
                         return runOnMain(() -> {
                             if (!launcherVisible.get()) throw new IllegalStateException("Return to launcher");
-                            settings.get().update(body);
+                            settings.get().update(body, () -> WebBackupStore.captureBefore(activity, preferences));
                             return snapshot();
+                        });
+                    }
+                    @Override public byte[] backups() throws Exception {
+                        return runOnMain(() -> WebBackupStore.list(activity, preferences));
+                    }
+                    @Override public byte[] applyBackup(String body) throws Exception {
+                        return runOnMain(() -> {
+                            if (!launcherVisible.get()) throw new IllegalStateException("Return to launcher");
+                            return WebBackupStore.request(activity, preferences, body, afterRestore);
                         });
                     }
                     @Override public byte[] optimization() throws Exception {
@@ -84,7 +98,7 @@ public final class WebSettingsSession implements AutoCloseable {
                     @Override public byte[] openOptimizationCard(String body) throws Exception {
                         return runOnMain(() -> {
                             if (!launcherVisible.get()) throw new IllegalStateException("Return to launcher");
-                            return PhoneOptimizer.openCard(activity, body);
+                            return PhoneOptimizer.openCard(activity, preferences, body);
                         });
                     }
                     @Override public byte[] frame() throws Exception {
@@ -119,7 +133,10 @@ public final class WebSettingsSession implements AutoCloseable {
     }
 
     private byte[] snapshot() throws Exception {
+        JSONObject latest = WebBackupStore.latest(activity);
         return new JSONObject().put("settings", settings.get().snapshot())
+                .put("backup", latest == null ? JSONObject.NULL : latest)
+                .put("currentBackup", WebBackupStore.current(preferences))
                 .put("preview", fullScreen ? "screen" : "launcher")
                 .put("previewActive", fullScreen ? ScreenProjectionService.running() : launcherVisible.get())
                 .toString().getBytes(StandardCharsets.UTF_8);

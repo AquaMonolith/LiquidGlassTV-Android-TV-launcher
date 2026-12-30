@@ -1,0 +1,13 @@
+<resources>
+    <string name="companion_title">LiquidGlassTV Update</string>
+    <string name="companion_installed">Update companion installed</string>
+    <string name="companion_missing">Install update companion</string>
+    <string name="companion_description">This small separate companion keeps the branded screen during launcher replacement and returns to LiquidGlassTV after verifying the result. Install it once with Android’s confirmation. Updates continue normally without the companion.</string>
+    <string name="companion_install">Install companion</string>
+    <string name="companion_permission">Allow installation from this source, then select the companion again.</string>
+    <string name="companion_loading">Downloading update companion</string>
+    <string name="companion_failed">Could not install the companion. Standard updates remain available.</string>
+    <string name="companion_almost_done">Update is almost complete</string>
+    <string name="companion_incompatible">Companion installed but currently unavailable. Standard updates still work.</string>
+    <string name="companion_handoff_failed">Could not open the companion. Try again.</string>
+</resources>

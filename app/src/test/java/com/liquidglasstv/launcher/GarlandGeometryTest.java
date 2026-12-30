@@ -31,6 +31,7 @@ public class GarlandGeometryTest {
         assertTrue(GarlandGeometry.TOP_LED_HEIGHT < .18f);
         assertTrue(GarlandGeometry.TREE_LED_HEIGHT < .04f);
         assertTrue(GarlandGeometry.REFLECTION_RADIUS < 1f);
+        assertTrue(GarlandGeometry.BLOOM_RADIUS < .5f);
     }
 
     @Test public void lightsHaveVisibleContrastAndSmoothTransitions() {
@@ -41,12 +42,24 @@ public class GarlandGeometryTest {
                 float t = i / 100f;
                 float v = GarlandGeometry.intensity(t, p);
                 min = Math.min(min, v); max = Math.max(max, v);
-                assertTrue(v >= .054f && v <= 1.001f);
+                assertTrue(v >= .179f && v <= 1.001f);
                 assertTrue(Math.abs(GarlandGeometry.intensity(t+.1f, p)-v) < .1f);
                 assertEquals(v, GarlandGeometry.intensity(t + GarlandGeometry.PERIOD_SECONDS, p), .00001f);
             }
-            assertTrue(min < .065f && max > .99f);
+            assertTrue(min < .19f && max > .99f);
         }
+    }
+
+    @Test public void redStarPulsesGentlyAndNeverTurnsInvisible() {
+        assertTrue(GarlandGeometry.STAR_HEIGHT > .08f && GarlandGeometry.STAR_HEIGHT < .12f);
+        float min = 1f, max = 0f;
+        for (int i = 0; i <= 360; i++) {
+            float t = i / 100f, v = GarlandGeometry.starIntensity(t);
+            min = Math.min(min, v); max = Math.max(max, v);
+            assertTrue(Math.abs(GarlandGeometry.starIntensity(t + .1f) - v) < .08f);
+            assertEquals(v, GarlandGeometry.starIntensity(t + GarlandGeometry.STAR_PERIOD_SECONDS), .00001f);
+        }
+        assertTrue(min >= .249f && min < .26f && max > .99f);
     }
 
     @Test public void fiveDifferentColorsChaseRatherThanFlashTogether() {
@@ -62,7 +75,7 @@ public class GarlandGeometryTest {
                 float v = GarlandGeometry.intensity(i*.1f, GarlandGeometry.phase(group, 0f));
                 max = Math.max(max, v); min = Math.min(min, v);
             }
-            assertTrue(max > .82f && min < .08f);
+            assertTrue(max > .82f && min < .265f);
         }
     }
 }

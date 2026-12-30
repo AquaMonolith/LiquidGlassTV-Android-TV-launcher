@@ -9,7 +9,7 @@
 :root{color-scheme:dark;--text:#f5f8fc;--muted:#a9bbcb;--glass:#f1f7ff0e;--line:#c5dfff26;--accent:#8cc9ff}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding:14rem}body{margin:0;color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:radial-gradient(ellipse at 30% 0,#294e6f 0,transparent 35rem),#101922}main{max-width:740px;margin:auto;padding:max(16px,env(safe-area-inset-top)) 16px 48px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 16px}.brand{font-weight:730;font-size:23px;letter-spacing:-.05em;line-height:1.2}.brand small{display:block;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;margin-top:3px}.stop{background:#ff676719;color:#ffd2d2;border:1px solid #ff676744;border-radius:20px;padding:9px 16px;font:inherit;font-weight:650;cursor:pointer}.glass{background:linear-gradient(140deg,#daeaff14,#f4fbff06);border:1px solid var(--line);border-radius:24px;box-shadow:0 12px 30px #0000001c;backdrop-filter:blur(16px)}.screen{position:sticky;top:max(0px,env(safe-area-inset-top));padding:10px;z-index:5;box-shadow:0 12px 28px #0007;background:#1a2934f5}.frame{position:relative;display:grid;place-items:center;aspect-ratio:16/9;overflow:hidden;border-radius:15px;background:#05090e}.frame img{display:block;width:100%;height:100%;object-fit:contain}.frame span{position:absolute;text-align:center;padding:20px;color:var(--muted);font-size:13px}.frame img:not([src]){visibility:hidden}.legend{display:flex;align-items:center;gap:7px;padding:9px 4px 1px;color:var(--muted);font-size:12px}.light{width:7px;height:7px;border-radius:50%;background:#c69561;flex:none}.light.live{background:#79edbd;box-shadow:0 0 9px #79edbd99}.note{font-size:12px;color:var(--muted);margin:14px 5px}.status{background:#111c29dc;border:1px solid var(--line);border-radius:13px;padding:10px 12px;font-size:12px;color:#c3e6ff;margin:12px 0}.status.error{color:#ffd2d2;border-color:#ff838344}.group{margin:20px 0}.group h2{color:#c6d9eb;font-size:14px;letter-spacing:.035em;margin:0 5px 8px;font-weight:650}.controls{overflow:hidden}.row{display:flex;justify-content:space-between;align-items:center;padding:14px 15px;gap:14px;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row label{min-width:0;font-weight:560}.row input[type=checkbox]{appearance:none;flex:none;background:#a5bdd22b;border:1px solid #c8dfff29;width:47px;height:28px;border-radius:20px;margin:0;cursor:pointer;position:relative}.row input[type=checkbox]::before{content:"";position:absolute;width:20px;height:20px;border-radius:50%;top:3px;left:3px;background:#f4f8fc;transition:transform .18s}.row input:checked{background:#67a8e8}.row input:checked::before{transform:translateX(19px)}.range{flex-direction:column;align-items:stretch;gap:9px}.rangetop{display:flex;justify-content:space-between;gap:10px}.rangetop output{color:var(--accent);white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums} .rangecontrols{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:11px}.rangecontrols button{display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #cde7fb35;border-radius:14px;background:linear-gradient(145deg,#b3daff20,#486e8d12);color:var(--text);font:500 27px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}.rangecontrols button:active:not(:disabled){background:#79b9f53d}.rangecontrols button:disabled{opacity:.42;cursor:default}.rangecontrols input[type=range]{width:100%;min-width:0;accent-color:var(--accent);margin:0;height:30px}select{max-width:54%;width:auto;min-width:95px;background:#182b3b;color:var(--text);border:1px solid #cde7fb22;border-radius:11px;padding:9px 11px;font:inherit}button,input,select,summary{touch-action:manipulation}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.wallpaper{display:block}.wallpaper summary{cursor:pointer;display:flex;gap:10px;align-items:center;list-style:none}.wallpaper summary::after{content:"⌄";margin-left:auto;color:var(--muted)}.wallpaper summary::-webkit-details-marker{display:none}.wallpaper summary img{width:78px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#10171e}.wallpaper summary span{flex:1}.wallpaper summary small{display:block;color:var(--muted)}.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding-top:12px}.wall{display:block;min-width:0;border:1px solid var(--line);padding:4px;background:#111b26;border-radius:10px;color:#e8f4ff;font:inherit;font-size:11px;line-height:1.3;cursor:pointer;text-align:left}.wall>img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#202e3c}.wall span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;margin:5px 2px 2px}.wall[aria-pressed=true]{border:2px solid #91d4ff;padding:3px;background:#294e6f}.disabled{opacity:.5;pointer-events:none}.hidden{display:none!important}footer{text-align:center;color:#8397a7;font-size:11px;margin:35px 0 0}
 
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 16px;padding:5px;border-radius:20px}
+.category-nav{display:flex;gap:7px;overflow-x:auto;padding:7px 2px 12px}.category-nav button{background:#d7eaff0b;border:1px solid var(--line);border-radius:18px;color:var(--text);font:inherit;font-weight:650;white-space:nowrap;min-height:40px;padding:8px 13px;cursor:pointer}.category-nav button:active{background:#91c8ff35}.category{margin:19px 0 24px}.category>h2{font-size:20px;letter-spacing:-.03em;color:var(--text);margin:0 4px 8px}.category .group{margin:12px 0 18px}.category .group h3{color:#c6d9eb;font-size:13px;font-weight:650;margin:0 5px 8px}.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 16px;padding:5px;border-radius:20px}
 .tabs button,.opt-button{min-height:44px;padding:9px 13px;border:1px solid #c5dfff25;border-radius:14px;background:#d7eaff0b;color:var(--text);font:inherit;font-weight:650;cursor:pointer}
 .tabs button[aria-selected=true]{background:linear-gradient(140deg,#91c8ff35,#5d91d724);border-color:#9bd3ff75;color:#eaf6ff}
 .opt-button{width:100%;margin-top:5px}.opt-button.primary{background:#75b9f02c;border-color:#94ceff55}.opt-button.warn{background:#e8bc7830;border-color:#f1c47b45;color:#ffe1b1}.opt-button:disabled{opacity:.42;cursor:default}
@@ -27,8 +27,8 @@
 <section class="screen glass"><div class="frame"><img id="frame" alt=""><span id="frameMessage">Ожидаем изображение с телевизора…</span></div><div class="legend"><i class="light" id="light"></i><span id="previewLabel">Подключение</span></div></section>
 <p id="note" class="note">Сессия на 10 минут. Изменения сохраняются сразу, пока открыт лаунчер. Используйте только доверенную локальную сеть.</p>
 <div role="status" id="status" class="status">Подключение…</div>
-<nav id="webTabs" class="tabs glass hidden" role="tablist"><button id="settingsTab" type="button" role="tab" aria-selected="true">Настройки</button><button id="optimizerTab" type="button" role="tab" aria-selected="false">Ускорить Android</button></nav>
-<div id="controls" role="tabpanel"></div><section id="optimizer" class="hidden" role="tabpanel"><div id="optimizerHero" class="glass opt-hero"></div><button id="optimizerRefresh" type="button" class="opt-button primary">Проверить состояние</button><div id="optimizerStatus" class="opt-status" role="status"></div><div id="optimizerGroups"></div></section><footer>Liquid Glass TV · by AquaMonolith</footer>
+<nav id="webTabs" class="tabs glass hidden" role="tablist"><button id="settingsTab" type="button" role="tab" aria-selected="true">Настройки</button><button id="optimizerTab" type="button" role="tab" aria-selected="false">Ускорить Android</button><button id="backupTab" type="button" role="tab" aria-selected="false">Копии</button></nav>
+<div id="controls" role="tabpanel"></div><section id="optimizer" class="hidden" role="tabpanel"><div id="optimizerHero" class="glass opt-hero"></div><button id="optimizerRefresh" type="button" class="opt-button primary">Проверить состояние</button><div id="optimizerStatus" class="opt-status" role="status"></div><div id="optimizerGroups"></div></section><section id="backupPanel" class="hidden" role="tabpanel"><div id="backupHero" class="glass opt-hero"></div><button id="backupDownloadLast" type="button" class="opt-button primary" disabled>Скачать последнюю копию</button><button id="backupRefresh" type="button" class="opt-button">Обновить список копий</button><label class="opt-button" style="display:block;text-align:center" for="backupFile" id="backupFileLabel">Выбрать файл для проверки</label><input id="backupFile" type="file" accept=".json,application/json" style="max-width:100%;margin:8px 0"><div id="backupStatus" class="opt-status" role="status"></div><button id="backupApply" type="button" class="opt-button warn" disabled>Восстановить проверенную копию</button><div id="backupEntries"></div></section><footer>Liquid Glass TV · by AquaMonolith</footer>
 </main>
 <script>
 'use strict';
@@ -53,7 +53,7 @@ const O=en?{
  intro:'Recommended packages are a narrow allowlist. Select an action to open Android app info on the TV. Confirm the real change on the TV; the launcher never disables or hides apps itself.',
  caution:'No guaranteed speed increase. Do not clear data or remove system updates unless you understand the consequences. Some firmware will not offer Disable.',
  refresh:'Check state',loading:'Checking installed system apps…',idle:'Select a recommended app or review protected packages.',
- recommended:'Recommended',manual:'Manual review only',protected:'Protected · do not change',audit:'Action history',
+ userApps:'User apps · manual removal',removeUser:'Open Uninstall card on TV',removeWarning:'This user-installed app and its local data may be permanently removed. Backup contains settings/metadata only; it cannot reinstall the app or recover its data. Confirm the Android uninstall prompt separately on the TV.',userReview:'User-installed app, no protected role detected. Uninstall only if you no longer need it.',recommended:'Recommended',manual:'Manual review only',protected:'Protected · do not change',audit:'Action history',
  empty:'No matching packages.',enabled:'Enabled',disabled:'Not enabled',review:'Read-only: no action is offered.',locked:'Protected or not safely verified.',
  disable:'Open Disable card on TV',restore:'Open Enable card on TV',updates:'Open app card · remove updates manually',
  pending:'Return from Android app info to the launcher, then check state. No change has been claimed yet.',
@@ -67,13 +67,13 @@ const O=en?{
  analytics:'Optional manufacturer analytics component; disabling may stop analytics. No performance gain is guaranteed.',
  stats:'Optional manufacturer statistics component; disabling may stop statistics. No performance gain is guaranteed.',
  checksIncomplete:'System role checks could not be completed. Recommended actions are blocked.',
- results:{waiting:'Waiting for return',disabled_observed:'Disabled state observed',restored_observed:'Enabled state observed',updates_changed_observed:'Update/version change observed',unchanged:'No state change observed',other_change_observed:'Other change observed',unknown:'State could not be verified',failed_to_open:'App info failed to open'}
+ results:{waiting:'Waiting for return',disabled_observed:'Disabled state observed',restored_observed:'Enabled state observed',updates_changed_observed:'Update/version change observed',unchanged:'No state change observed',other_change_observed:'Other change observed',unknown:'State could not be verified',failed_to_open:'App info failed to open',not_installed_observed:'Package no longer installed for this user'}
 }:{
  settings:'Настройки',title:'Ускорить Android',mode:'Системная карточка Android · ADB не подключён',
  intro:'Рекомендуемые приложения — узкий список допустимых пакетов. Выберите действие, чтобы открыть карточку Android на ТВ. Реальное изменение подтверждаете на телевизоре; лаунчер не отключает и не скрывает приложения самостоятельно.',
  caution:'Ускорение не гарантируется. Не очищайте данные и не удаляйте системные обновления без необходимости. На некоторых прошивках кнопка «Отключить» недоступна.',
  refresh:'Проверить состояние',loading:'Проверяем установленные системные приложения…',idle:'Выберите рекомендуемое приложение или проверьте защищённые.',
- recommended:'Рекомендуемые',manual:'Ручная проверка',protected:'Защищённые · не трогать',audit:'Журнал действий',
+ userApps:'Пользовательские · удалить вручную',removeUser:'Открыть карточку удаления на ТВ',removeWarning:'Это пользовательское приложение и его локальные данные могут быть удалены безвозвратно. Копия содержит только настройки и сведения: она не установит приложение обратно и не вернёт данные. Отдельно подтвердите удаление в Android на ТВ.',userReview:'Пользовательское приложение, защищённые роли не обнаружены. Удаляйте только если оно больше не нужно.',recommended:'Рекомендуемые',manual:'Ручная проверка',protected:'Защищённые · не трогать',audit:'Журнал действий',
  empty:'Подходящих пакетов нет.',enabled:'Включено',disabled:'Не включено',review:'Только сведения: действия не предлагаются.',locked:'Защищено или безопасность не подтверждена.',
  disable:'Открыть карточку отключения на ТВ',restore:'Открыть карточку включения на ТВ',updates:'Карточка · удалить обновления вручную',
  pending:'Вернитесь из карточки Android в лаунчер и проверьте состояние. Изменение пока не подтверждено.',
@@ -87,7 +87,7 @@ const O=en?{
  analytics:'Необязательная аналитика производителя. Отключение может прекратить её сбор. Ускорение не гарантировано.',
  stats:'Необязательная статистика производителя. Отключение может прекратить её сбор. Ускорение не гарантировано.',
  checksIncomplete:'Не удалось завершить проверку системных ролей. Действия с рекомендуемыми пакетами заблокированы.',
- results:{waiting:'Ожидаем возврата',disabled_observed:'Обнаружено отключённое состояние',restored_observed:'Обнаружено включённое состояние',updates_changed_observed:'Обнаружена смена версии или обновлений',unchanged:'Изменений не обнаружено',other_change_observed:'Обнаружено другое изменение',unknown:'Состояние не удалось подтвердить',failed_to_open:'Карточка не открылась'}
+ results:{waiting:'Ожидаем возврата',disabled_observed:'Обнаружено отключённое состояние',restored_observed:'Обнаружено включённое состояние',updates_changed_observed:'Обнаружена смена версии или обновлений',unchanged:'Изменений не обнаружено',other_change_observed:'Обнаружено другое изменение',unknown:'Состояние не удалось подтвердить',failed_to_open:'Карточка не открылась',not_installed_observed:'Пакет больше не установлен для этого пользователя'}
 };
 const $=id=>document.getElementById(id);
 document.documentElement.lang=en?'en':'ru';
@@ -101,7 +101,7 @@ let active=!!token, frameUrl='', saving=false, failures=0;
 const queued=new Map();
 const fields=new Map(), thumbs=new Map();
 function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);}
-function end(message){active=false;updateRangeAvailability();$('optimizer').classList.add('disabled');$('optimizerRefresh').disabled=true;token='';try{sessionStorage.removeItem('tv-session');}catch(_){}status(message,true);$('controls').classList.add('disabled');$('stop').disabled=true;showNoFrame(message);}
+function end(message){active=false;updateRangeAvailability();$('backupApply').disabled=true;$('backupRefresh').disabled=true;$('backupFile').disabled=true;$('optimizer').classList.add('disabled');$('optimizerRefresh').disabled=true;token='';try{sessionStorage.removeItem('tv-session');}catch(_){}status(message,true);$('controls').classList.add('disabled');$('stop').disabled=true;showNoFrame(message);}
 function showNoFrame(message){$('light').classList.remove('live');$('frameMessage').textContent=message;$('frameMessage').classList.remove('hidden');$('frame').removeAttribute('src');if(frameUrl){URL.revokeObjectURL(frameUrl);frameUrl='';}}
 async function api(path,method='GET',body){
  if(!active) throw Error(T.ended);
@@ -119,9 +119,27 @@ function render(snapshot){
  $('previewLabel').textContent=snapshot.preview==='screen'?T.screen:T.launcher;
  $('note').textContent=T.note+' '+(snapshot.preview==='screen'?T.screenNote:T.launcherNote);
  if(!fields.size){
-   let group=null, container=null;
+   let category=null, group=null, categoryContainer=null, container=null, nav=null;
+   const controls=$('controls');
    for(const f of snapshot.settings){
-    if(f.group!==group){group=f.group;const section=el('section','group');section.append(el('h2','',group));container=el('div','controls glass');section.append(container);$('controls').append(section);}
+    const name=typeof f.category==='string'?f.category:'';
+    if(name!==category){
+      category=name;group=null;categoryContainer=controls;
+      if(name){
+        if(!nav){nav=el('nav','category-nav');nav.setAttribute('aria-label',O.settings);controls.append(nav);}
+        const section=el('section','category');
+        section.append(el('h2','',name));controls.append(section);categoryContainer=section;
+        const shortcut=el('button','',name);shortcut.type='button';
+        shortcut.addEventListener('click',()=>section.scrollIntoView({behavior:(typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches)?'auto':'smooth',block:'start'}));
+        nav.append(shortcut);
+      }
+    }
+    if(f.group!==group){
+      group=f.group;
+      const section=el('section','group');
+      if(!category||group!==category)section.append(el(category?'h3':'h2','',group));
+      container=el('div','controls glass');section.append(container);categoryContainer.append(section);
+    }
     container.append(makeField(f));
    }
  }
@@ -201,7 +219,8 @@ async function send(id,value){
  if(!active)return;
  if(saving){queued.set(id,value);return;}
  saving=true;updateRangeAvailability();status(T.saving);
- try{render(await (await api('/api/settings','POST',{id,value})).json());status(T.saved);}
+ rememberBackup(currentBackup);
+ try{const snapshot=await (await api('/api/settings','POST',{id,value})).json();saveBackupResponse(snapshot);render(snapshot);status(T.saved);}
  catch(e){if(active){status(T.bad,true);try{render(await(await api('/api/settings')).json());}catch(_){}}}
  finally{saving=false;if(queued.size&&active){const [next,value]=queued.entries().next().value;queued.delete(next);send(next,value);}else updateRangeAvailability();}
 }
@@ -214,20 +233,25 @@ function optAvailability(){
  for(const btn of $('optimizerGroups').querySelectorAll('button[data-opt-action]'))
   btn.disabled=!active||optimizerBusy||optimizerScan||optimizerPending;
 }
-function showOptimizerTab(show){
+function showWebTab(tab){
+ const show=tab==='optimizer',backup=tab==='backup';
  optimizerOpen=show;
- $('settingsTab').setAttribute('aria-selected',String(!show));
+ $('settingsTab').setAttribute('aria-selected',String(!show&&!backup));
+ $('backupTab').setAttribute('aria-selected',String(backup));
+ $('backupPanel').classList.toggle('hidden',!backup);
  $('optimizerTab').setAttribute('aria-selected',String(show));
- $('controls').classList.toggle('hidden',show);
+ $('controls').classList.toggle('hidden',show||backup);
  $('optimizer').classList.toggle('hidden',!show);
  if(show&&active&&!optimizerScan&&!optimizerBusy)loadOptimizer();
+ if(backup&&active)loadBackups();
  if(!show&&optimizerTimer){clearTimeout(optimizerTimer);optimizerTimer=null;}
 }
-$('settingsTab').addEventListener('click',()=>showOptimizerTab(false));
-$('optimizerTab').addEventListener('click',()=>showOptimizerTab(true));
+$('settingsTab').addEventListener('click',()=>showWebTab('settings'));
+$('optimizerTab').addEventListener('click',()=>showWebTab('optimizer'));
 $('optimizerRefresh').addEventListener('click',()=>loadOptimizer());
-function actionLabel(action){return action==='disable'?O.disable:action==='restore'?O.restore:O.updates;}
-function actionConfirm(action){return action==='disable'?O.confirmDisable:action==='restore'?O.confirmRestore:O.confirmUpdates;}
+$('backupTab').addEventListener('click',()=>showWebTab('backup'));
+function actionLabel(action){return action==='disable'?O.disable:action==='restore'?O.restore:action==='uninstall'?O.removeUser:O.updates;}
+function actionConfirm(action){return action==='disable'?O.confirmDisable:action==='restore'?O.confirmRestore:action==='uninstall'?O.removeWarning:O.confirmUpdates;}
 function recommendation(pkg){return pkg==='com.google.android.feedback'?O.feedback:pkg==='com.miui.tv.analytics'?O.analytics:O.stats;}
 function optimizerGroup(title,items,kind,expanded){
  const box=el('details','glass opt-group'),head=el('summary','',title+' · '+items.length);
@@ -237,9 +261,10 @@ function optimizerGroup(title,items,kind,expanded){
  for(const item of items){
   const row=el('div','opt-item');
   row.append(el('strong','',item.label),el('small','',item.package+' · '+(item.enabled?O.enabled:O.disabled)));
-  row.append(el('p','',kind==='recommended'?recommendation(item.package):kind==='manual'?O.review:O.locked));
-  if(kind==='recommended')for(const action of item.actions){
-   const b=el('button','opt-button '+(action==='updates'?'warn':'primary'),actionLabel(action));
+  row.append(el('p','',kind==='recommended'?recommendation(item.package):kind==='user'?O.userReview:kind==='manual'?O.review:O.locked));
+  if(kind==='recommended'||kind==='user')for(const action of item.actions){
+   if(kind==='user'&&action!=='uninstall'||kind==='recommended'&&action==='uninstall')continue;
+   const b=el('button','opt-button '+(action==='updates'||action==='uninstall'?'warn':'primary'),actionLabel(action));
    b.type='button';b.setAttribute('data-opt-action',action);
    b.addEventListener('click',()=>openOptimizerCard(item,action));row.append(b);
   }
@@ -268,6 +293,7 @@ async function loadOptimizer(){
   optimizerPending=!!data.pending;
   const groups=$('optimizerGroups');groups.replaceChildren(
    optimizerGroup(O.recommended,data.recommended,'recommended',true),
+   optimizerGroup(O.userApps,data.userApps||[],'user',false),
    optimizerGroup(O.manual,data.manual,'manual',false),
    optimizerGroup(O.protected,data.protected,'protected',false),
    optimizerHistory(data.history));
@@ -280,12 +306,14 @@ async function loadOptimizer(){
 }
 async function openOptimizerCard(item,action){
  if(!active||optimizerBusy||optimizerScan||optimizerPending||!item.actions.includes(action))return;
- if(!['disable','restore','updates'].includes(action))return;
+ if(!['disable','restore','updates','uninstall'].includes(action))return;
  if(!confirm(item.label+' ('+item.package+')\n\n'+actionConfirm(action)))return;
  optimizerBusy=true;optAvailability();optMessage(O.loading);
+ rememberBackup(currentBackup);
  try{
   const result=await(await api('/api/optimization','POST',{package:item.package,action,confirm:true})).json();
   if(result.status!=='opened')throw Error('Card not opened');
+  rememberBackup(result.backup);
   optimizerPending=true;optMessage(O.opened);
  }catch(e){if(active)optMessage(O.failed);}
  finally{
@@ -293,6 +321,112 @@ async function openOptimizerCard(item,action){
   if(active&&optimizerPending)loadOptimizer();
  }
 }
+const B=en?{
+ tab:'Backups',title:'Settings backups',note:'Every accepted change saves the previous launcher settings on the TV first. The latest copy is also kept in this browser session; download a JSON file to keep it on your phone. Files include launcher preferences such as app shortcuts and weather location, not OS images, app data, ADB credentials or tokens.',
+ download:'Download latest previous copy',refresh:'Refresh backups',choose:'Choose JSON file to verify',restore:'Restore verified copy',
+ verify:'Checking file…',verified:'File verified. Restore only launcher settings?',invalid:'Invalid, unsupported or unreadable backup. No changes were made.',
+ current:'Current settings',previous:'Previous snapshots',file:'Download file',rollback:'Restore this copy',
+ systemNote:'Android package state is informational only; return to its allowed system card to restore it. Uninstalled application data cannot be recovered.',
+ normalized:'Legacy values normalized',confirm:'Restore these launcher settings? Your current settings will be backed up first. Android package changes, data and updates are NOT restored.',
+ restored:'Launcher settings restored. Previous settings saved. A language change may require restarting the launcher.',failed:'Could not restore. Check the TV connection and validation.',
+ busy:'Loading backups…',empty:'No previous copy yet. Change a setting to create one.'
+}:{
+ tab:'Копии',title:'Резервные копии настроек',note:'Перед каждым принятым изменением ТВ сохраняет прежние настройки лаунчера. Последняя копия также остаётся в текущей сессии браузера; скачайте JSON-файл, чтобы сохранить его на телефоне. Копия содержит настройки, избранное и город погоды, но не образ ОС, данные приложений, ADB-ключи или токены.',
+ download:'Скачать последнюю копию',refresh:'Обновить список копий',choose:'Выбрать JSON для проверки',restore:'Восстановить проверенную копию',
+ verify:'Проверяем файл…',verified:'Файл проверен. Можно восстановить только настройки лаунчера.',invalid:'Неподдерживаемая, повреждённая или нечитаемая копия. Изменений не внесено.',
+ current:'Текущие настройки',previous:'Предыдущие копии',file:'Скачать файл',rollback:'Восстановить эту копию',
+ systemNote:'Сведения о состоянии Android — только для проверки. Восстановление возможно через соответствующую разрешённую карточку Android. Данные удалённых приложений не восстанавливаются.',
+ normalized:'Устаревшие значения нормализованы',confirm:'Восстановить эти настройки лаунчера? Текущие настройки сохранятся отдельной копией. Изменения пакетов Android, данные и обновления НЕ восстанавливаются.',
+ restored:'Настройки лаунчера восстановлены. Прежняя копия сохранена. После смены языка может потребоваться перезапуск.',failed:'Не удалось восстановить. Проверьте соединение и формат файла.',
+ busy:'Загружаем копии…',empty:'Предыдущих копий пока нет. Измените настройку, чтобы создать копию.'
+};
+let lastBackup=null,currentBackup=null,verifiedBackup=null,backupBusy=false;
+try{const saved=sessionStorage.getItem('tv-last-backup');if(saved)lastBackup=JSON.parse(saved);}catch(_){}
+$('backupTab').textContent=B.tab;$('backupDownloadLast').textContent=B.download;$('backupRefresh').textContent=B.refresh;
+$('backupFileLabel').textContent=B.choose;$('backupApply').textContent=B.restore;
+$('backupHero').append(el('h2','',B.title),el('p','',B.note),el('p','',B.systemNote));
+function backupMessage(message){$('backupStatus').textContent=message;}
+function backupAvailability(){
+ $('backupDownloadLast').disabled=!lastBackup;
+ $('backupRefresh').disabled=!active||backupBusy;
+ $('backupFile').disabled=!active||backupBusy;
+ $('backupApply').disabled=!active||backupBusy||!verifiedBackup;
+}
+function saveBackupResponse(snapshot){
+ if(snapshot.currentBackup)currentBackup=snapshot.currentBackup;
+ rememberBackup(snapshot.backup);
+}
+function rememberBackup(backup){
+ if(!backup||backup.kind!=='liquidglasstv-settings-backup')return;
+ lastBackup=backup;
+ // Session-scoped only: a random HTTP port is not a durable secure origin. Explicit file export is durable.
+ try{sessionStorage.setItem('tv-last-backup',JSON.stringify(backup));}catch(_){}
+ backupAvailability();
+}
+function downloadBackup(backup){
+ if(!backup)return;
+ const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob),a=el('a');
+ a.href=url;a.download='LiquidGlassTV-backup-'+new Date(backup.createdAt).toISOString().replace(/[:.]/g,'-')+'.json';
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function backupEntry(backup,current){
+ const row=el('div','opt-item');
+ row.append(el('strong','',current?B.current:new Date(backup.createdAt).toLocaleString()),
+    el('small','',backup.reason||''));
+ if(backup.normalized?.length)row.append(el('p','',B.normalized+': '+backup.normalized.length));
+ if(backup.system)row.append(el('p','',backup.system.package+' · '+backup.system.action+' · '+B.systemNote));
+ const download=el('button','opt-button',B.file);download.type='button';
+ download.addEventListener('click',()=>downloadBackup(backup));row.append(download);
+ if(!current){const restore=el('button','opt-button warn',B.rollback);restore.type='button';
+  restore.addEventListener('click',()=>restoreBackup(backup));row.append(restore);}
+ return row;
+}
+async function loadBackups(){
+ if(!active||backupBusy)return;
+ backupBusy=true;backupAvailability();backupMessage(B.busy);
+ try{
+  const data=await(await api('/api/backup')).json();
+  currentBackup=data.current;
+  if(data.history.length)rememberBackup(data.history[0]);
+  const list=el('div','glass opt-group'),current=el('div','glass opt-group');current.append(backupEntry(data.current,true));
+  list.append(el('div','opt-item',B.previous+' · '+data.history.length));
+  if(!data.history.length)list.append(el('div','opt-empty',B.empty));
+  for(const copy of data.history)list.append(backupEntry(copy,false));
+  $('backupEntries').replaceChildren(current,list);
+  backupMessage(data.history.length?B.previous:B.empty);
+ }catch(e){if(active)backupMessage(B.failed);}
+ finally{backupBusy=false;backupAvailability();}
+}
+async function verifyBackup(file){
+ if(!active||backupBusy)return;
+ verifiedBackup=null;backupBusy=true;backupAvailability();backupMessage(B.verify);
+ try{
+  if(!file||file.size>48*1024)throw Error('Size');
+  const copy=JSON.parse(await file.text());
+  const result=await(await api('/api/backup','POST',{action:'verify',backup:copy})).json();
+  if(result.valid!==true)throw Error('Invalid');
+  verifiedBackup=copy;backupMessage(B.verified+(result.hasSystem?' '+B.systemNote:'')+(result.normalized?' '+B.normalized+': '+result.normalized:''));
+ }catch(e){backupMessage(B.invalid);}
+ finally{backupBusy=false;backupAvailability();}
+}
+async function restoreBackup(copy){
+ if(!active||backupBusy||!copy||!confirm(B.confirm))return;
+ backupBusy=true;backupAvailability();backupMessage(B.busy);
+ rememberBackup(currentBackup);
+ try{
+  const result=await(await api('/api/backup','POST',{action:'restore',backup:copy,confirm:true})).json();
+  if(result.restored!==true)throw Error('Not restored');
+  rememberBackup(result.backup);verifiedBackup=null;
+  const snapshot=await(await api('/api/settings')).json();saveBackupResponse(snapshot);render(snapshot);backupMessage(B.restored);
+ }catch(e){if(active)backupMessage(B.failed);}
+ finally{backupBusy=false;backupAvailability();}
+}
+$('backupDownloadLast').addEventListener('click',()=>downloadBackup(lastBackup));
+$('backupRefresh').addEventListener('click',()=>loadBackups());
+$('backupFile').addEventListener('change',()=>verifyBackup($('backupFile').files[0]));
+$('backupApply').addEventListener('click',()=>restoreBackup(verifiedBackup));
+backupAvailability();
 async function poll(){
  if(!active)return;
  if(document.hidden){setTimeout(poll,700);return;}
@@ -312,7 +446,7 @@ async function poll(){
 $('stop').addEventListener('click',async()=>{if(!active||!confirm(T.confirm))return;try{await api('/api/stop','POST');end(T.ended);}catch(_){if(active)status(T.stopFailed,true);}});
 (async()=>{
  if(!active){end(T.pair);return;}
- try{render(await(await api('/api/settings')).json());status(T.ready);poll();}
+ try{const snapshot=await(await api('/api/settings')).json();saveBackupResponse(snapshot);render(snapshot);status(T.ready);poll();}
  catch(e){if(active)end(T.error);}
 })();
 </script>

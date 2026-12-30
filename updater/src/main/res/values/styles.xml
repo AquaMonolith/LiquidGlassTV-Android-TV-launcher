@@ -1,0 +1,10 @@
+<resources>
+    <style name="UpdateTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">#FF090D15</item>
+        <item name="android:colorAccent">#FFD7EFFF</item>
+        <item name="android:textColorPrimary">#FFFFFFFF</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

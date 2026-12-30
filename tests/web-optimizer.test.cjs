@@ -40,6 +40,12 @@ test('manual and protected groups never expose mutation buttons even if metadata
  assert.equal(ui.optimizerGroup('protected',s.data.protected,'protected',true).querySelectorAll().length,0);
  assert.equal(ui.optimizerGroup('recommended',s.data.recommended,'recommended',true).querySelectorAll().length,1);
 });
+test('user-app group exposes only separate uninstall action; system group cannot offer uninstall',()=>{
+ const s=setup(false),ui=s.context.testAPI;
+ const item={package:'com.example.player',label:'Player',enabled:true,actions:['disable','uninstall']};
+ assert.equal(ui.optimizerGroup('user',[item],'user',true).querySelectorAll().length,1);
+ assert.equal(ui.optimizerGroup('recommended',[item],'recommended',true).querySelectorAll()[0].attributes['data-opt-action'],'disable');
+});
 test('phone confirmation is per exact action and canceled request never sends POST',async()=>{
  const s=setup(false);
  await s.context.testAPI.loadOptimizer();

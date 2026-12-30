@@ -1,0 +1,13 @@
+<resources>
+    <string name="companion_title">LiquidGlassTV Update</string>
+    <string name="companion_installed">Помощник обновлений установлен</string>
+    <string name="companion_missing">Установить помощник обновлений</string>
+    <string name="companion_description">Отдельный маленький помощник сохраняет фирменный экран во время замены лаунчера и после проверки результата возвращает в LiquidGlassTV. Установка помощника выполняется один раз с подтверждением Android. Без помощника обновление продолжит работать обычным способом.</string>
+    <string name="companion_install">Установить помощник</string>
+    <string name="companion_permission">Разрешите установку из этого источника и повторно выберите помощник.</string>
+    <string name="companion_loading">Загрузка помощника обновлений</string>
+    <string name="companion_failed">Не удалось установить помощник. Обычное обновление остаётся доступным.</string>
+    <string name="companion_almost_done">Обновление почти завершено</string>
+    <string name="companion_incompatible">Помощник установлен, но сейчас недоступен. Обычное обновление работает.</string>
+    <string name="companion_handoff_failed">Не удалось открыть помощник. Попробуйте снова.</string>
+</resources>

@@ -1,0 +1,122 @@
+name: Build LiquidGlassTV Update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/updater-release-version'
+  workflow_dispatch:
+    inputs:
+      publish_tag:
+        description: 'Leave empty to build only; enter updater-1 to publish the separately approved helper'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: liquidglasstv-companion-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Install Android 34 SDK components
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+      - name: Build and test companion
+        run: ./gradlew :updater:assembleRelease :updater:testReleaseUnitTest :updater:lintRelease --no-daemon
+      - name: Verify and sign helper using unchanged release signing key
+        env:
+          KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH || secrets.KEYSTORE }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS || secrets.KEYPASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.KEYALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS || secrets.KEYPASS }}
+          PUBLISH_TAG: ${{ github.event.inputs.publish_tag || '' }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            if [ "$(cat .github/updater-release-version)" != "1" ]; then
+              echo "::error::Unexpected helper release marker" >&2
+              exit 1
+            fi
+            PUBLISH_TAG=updater-1
+          fi
+          if [ -n "$PUBLISH_TAG" ]; then
+            if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$PUBLISH_TAG" != "updater-1" ]; then
+              echo "::error::Publication requires main and exact updater-1 tag" >&2
+              exit 1
+            fi
+            status=0
+            git ls-remote --exit-code --tags origin "refs/tags/$PUBLISH_TAG" >/dev/null || status=$?
+            if [ "$status" -ne 2 ]; then
+              echo "::error::Helper release tag exists or could not be checked" >&2
+              exit 1
+            fi
+          fi
+          if [ -z "${KEYSTORE_PATH:-}" ] || [ -z "${KEY_ALIAS:-}" ]; then
+            echo "::error::Existing release signing secrets are not configured" >&2
+            exit 1
+          fi
+          if [ -f "$KEYSTORE_PATH" ]; then
+            KS="$KEYSTORE_PATH"
+          else
+            KS="$RUNNER_TEMP/lgt-updater-keystore.jks"
+            printf '%s' "$KEYSTORE_PATH" | base64 -d > "$KS"
+          fi
+          TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          APK="$(find updater/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          BADGING=$("$TOOLS/aapt2" dump badging "$APK")
+          printf '%s\n' "$BADGING" | grep -q "^package: name='com.liquidglasstv.updater' versionCode='1' versionName='1.0'"
+          printf '%s\n' "$BADGING" | grep -q "^sdkVersion:'26'"
+          printf '%s\n' "$BADGING" | grep -q "^targetSdkVersion:'34'"
+          OUT=LiquidGlassTV_Update_1.apk
+          "$TOOLS/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEY_PASS" --out "$OUT" "$APK"
+          CERT=$("$TOOLS/apksigner" verify --print-certs "$OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          if [ "$CERT" != "ef92e2e60bf6fb1191ee82c23789ca4e41790aa3fe059053561386f318e1db21" ]; then
+            echo "::error::Helper signer differs from pinned launcher release" >&2
+            exit 1
+          fi
+          sha256sum "$OUT" | awk '{print $1}' > "$OUT.sha256"
+          if [ "$PUBLISH_TAG" = "updater-1" ]; then
+            echo "PUBLISH_HELPER=true" >> "$GITHUB_ENV"
+          fi
+      - name: Save signed build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiquidGlassTV-Update-1
+          path: |
+            LiquidGlassTV_Update_1.apk
+            LiquidGlassTV_Update_1.apk.sha256
+      - name: Publish separate non-latest helper prerelease
+        if: env.PUBLISH_HELPER == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: updater-1
+          target_commitish: ${{ github.sha }}
+          name: LiquidGlassTV Update 1.0
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          body: |
+            Отдельный помощник обновлений. Не является домашним экраном или приёмником.
+            Этот выпуск намеренно не является последней версией лаунчера.
+          files: |
+            LiquidGlassTV_Update_1.apk
+            LiquidGlassTV_Update_1.apk.sha256

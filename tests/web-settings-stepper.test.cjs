@@ -33,7 +33,7 @@ const script = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/web-
     .split('<script>')[1].split('</script>')[0];
 
 function setup(value, step=1) {
-    const data = {id:'test_range',label:'Положение',group:'Main',type:'range',min:0,max:100,step,suffix:'%',value};
+    const data = {id:'test_range',label:'Положение',group:'Clock',category:'Home',type:'range',min:0,max:100,step,suffix:'%',value};
     const snapshot = {preview:'screen',settings:[data]};
     const nodes = new Map(), posts = [];
     let pending = null;
@@ -61,7 +61,7 @@ function setup(value, step=1) {
     const thumb=find(controls,n=>n.tagName==='input'&&n.type==='range');
     const output=find(controls,n=>n.tagName==='output');
     const complete=async()=>{assert(pending);const done=pending;pending=null;done();await new Promise(r=>setImmediate(r));};
-    return {minus,plus,thumb,output,posts,complete,helpers:context.testAPI};
+    return {minus,plus,thumb,output,posts,complete,controls,helpers:context.testAPI};
 }
 
 test('position plus and minus send exactly one percentage point and lock buttons while saving',async()=>{
@@ -107,4 +107,15 @@ test('range thumb is retained and changes continue through authenticated update 
     s.thumb.dispatch('change');assert.deepEqual(s.posts,[{id:'test_range',value:62}]);
     await s.complete();
     assert.equal(s.output.textContent,'62%');
+});
+
+test('phone settings expose the same named categories and keep controls in their group',()=>{
+    const s=setup(50);
+    const category=find(s.controls,n=>n.className==='category');
+    const nav=find(s.controls,n=>n.className==='category-nav');
+    assert(category);assert(nav);
+    assert(find(category,n=>n.tagName==='h2'&&n.textContent==='Home'));
+    assert(find(category,n=>n.tagName==='h3'&&n.textContent==='Clock'));
+    assert(find(nav,n=>n.tagName==='button'&&n.textContent==='Home'));
+    assert(find(category,n=>n===s.thumb));
 });

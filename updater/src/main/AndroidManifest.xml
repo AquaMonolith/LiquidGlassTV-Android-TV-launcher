@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.liquidglasstv.updater">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <permission android:name="com.liquidglasstv.updater.permission.START_UPDATE" android:protectionLevel="signature" />
+    <queries><package android:name="com.liquidglasstv.launcher" /></queries>
+    <application android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:icon="@drawable/launcher_legacy" android:label="@string/app_name" android:theme="@style/UpdateTheme">
+        <activity android:name=".UpdateActivity" android:exported="true"
+            android:permission="com.liquidglasstv.updater.permission.START_UPDATE"
+            android:screenOrientation="landscape" android:taskAffinity="com.liquidglasstv.updater"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|locale|layoutDirection|fontScale" />
+        <provider android:name=".UpdateBridgeProvider" android:authorities="com.liquidglasstv.updater.bridge"
+            android:exported="true" android:permission="com.liquidglasstv.updater.permission.START_UPDATE" />
+        <receiver android:name=".InstallResultReceiver" android:exported="false" />
+    </application>
+</manifest>

@@ -30,12 +30,14 @@ import java.util.concurrent.atomic.AtomicReference;
 /** A deliberately narrow HTTP server: only one explicit, time-limited local settings session. */
 public final class LocalWebServer implements AutoCloseable {
     public static final long SESSION_MS = 10 * 60 * 1000L;
-    private static final int MAX_HEADER = 8192, MAX_BODY = 4096;
+    private static final int MAX_HEADER = 8192, MAX_BODY = 4096, MAX_BACKUP_BODY = 64 * 1024;
     public interface Host {
         byte[] settings() throws Exception;
         byte[] update(String body) throws Exception;
         byte[] frame() throws Exception;
         byte[] wallpaper(int index) throws Exception;
+        default byte[] backups() throws Exception { throw new IllegalArgumentException("Backup unavailable"); }
+        default byte[] applyBackup(String body) throws Exception { throw new IllegalArgumentException("Backup unavailable"); }
         default byte[] optimization() throws Exception { throw new IllegalArgumentException("Optimization unavailable"); }
         default byte[] openOptimizationCard(String body) throws Exception { throw new IllegalArgumentException("Optimization unavailable"); }
         void closed();
@@ -152,6 +154,13 @@ public final class LocalWebServer implements AutoCloseable {
                     respond(out, 415, "text/plain", bytes("JSON required")); return;
                 }
                 respond(out, 200, "application/json; charset=utf-8", host.update(new String(req.body, StandardCharsets.UTF_8)));
+            } else if ("GET".equals(req.method) && "/api/backup".equals(req.path)) {
+                respond(out, 200, "application/json; charset=utf-8", host.backups());
+            } else if ("POST".equals(req.method) && "/api/backup".equals(req.path)) {
+                if (!"application/json".equals(req.headers.get("content-type"))) {
+                    respond(out, 415, "text/plain", bytes("JSON required")); return;
+                }
+                respond(out, 200, "application/json; charset=utf-8", host.applyBackup(new String(req.body, StandardCharsets.UTF_8)));
             } else if ("GET".equals(req.method) && "/api/optimization".equals(req.path)) {
                 respond(out, 200, "application/json; charset=utf-8", host.optimization());
             } else if ("POST".equals(req.method) && "/api/optimization".equals(req.path)) {
@@ -233,7 +242,8 @@ public final class LocalWebServer implements AutoCloseable {
             String length = r.headers.get("content-length");
             if ("POST".equals(r.method) && length == null) throw new IOException();
             int len = length == null ? 0 : Integer.parseInt(length);
-            if (len < 0 || len > MAX_BODY || ("GET".equals(r.method) && len != 0)) throw new IOException();
+            if (len < 0 || len > ("/api/backup".equals(r.path) ? MAX_BACKUP_BODY : MAX_BODY)
+                    || ("GET".equals(r.method) && len != 0)) throw new IOException();
             r.body = new byte[len];
             int pos = 0;
             while (pos < len) {
