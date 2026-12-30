@@ -21,7 +21,7 @@ public final class ControlCenterReveal {
     private ValueAnimator animator;
     private final View.OnLayoutChangeListener panelLayout;
     private float openness;
-    private boolean closing, disposed;
+    private boolean closing, disposed, suspended;
     private Runnable dismiss;
 
     public ControlCenterReveal(FrameLayout host, View panel, View shortcut) {
@@ -58,7 +58,7 @@ public final class ControlCenterReveal {
     }
 
     private void startWhenLaidOut() {
-        if (disposed || panelBounds != null || closing || !panel.isAttachedToWindow()
+        if (disposed || suspended || panelBounds != null || closing || !panel.isAttachedToWindow()
                 || panel.getWidth() <= 0 || panel.getHeight() <= 0) return;
         panel.removeOnLayoutChangeListener(panelLayout);
         panelBounds = screenBounds(panel, false);
@@ -70,6 +70,24 @@ public final class ControlCenterReveal {
     }
 
     public boolean isClosing() { return closing; }
+
+    /** Freeze current progress while the system temporarily takes the launcher away. */
+    public void suspendMotion() {
+        if (disposed || suspended) return;
+        suspended = true;
+        stopAnimation();
+    }
+
+    /** Continue the close from the retained frame after HOME returns to the launcher. */
+    public void resumeMotion() {
+        if (disposed || !suspended) return;
+        suspended = false;
+        // A pending HOME always closes; don't restart the opening animation first.
+        if (closing) {
+            if (panelBounds == null) finishClose();
+            else animateTo(0f);
+        }
+    }
 
     /** Reverses even a partly opened popup. Repeated Back/Home cannot schedule duplicate dismisses. */
     public void close(Runnable onDismiss) {
@@ -97,7 +115,7 @@ public final class ControlCenterReveal {
 
     private void animateTo(float target) {
         stopAnimation();
-        if (disposed) return;
+        if (disposed || suspended) return;
         if (!AnimPolicy.enabled(host.getContext()) || Math.abs(target - openness) < .001f) {
             apply(target);
             if (closing) finishClose();

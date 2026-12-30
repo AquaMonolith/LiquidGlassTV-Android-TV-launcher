@@ -40,9 +40,11 @@ public final class PhoneOptimizer {
 
     private static final class State {
         final String pkg, label;
-        final boolean system, enabled, disabledByUser, updated, protectedRuntime;
+        final boolean system, enabled, disabledByUser, updated, protectedRuntime, launchable;
         final long version;
-        State(PackageManager pm, PackageInfo info, Set<String> protectedPackages) {
+        final int enabledSetting;
+        final long user;
+        State(Context context, PackageManager pm, PackageInfo info, Set<String> protectedPackages) {
             ApplicationInfo ai = info.applicationInfo;
             pkg = info.packageName;
             CharSequence loaded = ai.loadLabel(pm);
@@ -50,13 +52,15 @@ public final class PhoneOptimizer {
             system = (ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
             updated = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
             int setting = pm.getApplicationEnabledSetting(pkg);
+            enabledSetting = setting; user = userSerial(context);
             enabled = ai.enabled && (setting == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
                     || setting == PackageManager.COMPONENT_ENABLED_STATE_ENABLED);
             disabledByUser = !enabled && (setting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
                     || setting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER);
             version = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+            launchable = pm.getLeanbackLaunchIntentForPackage(pkg) != null || pm.getLaunchIntentForPackage(pkg) != null;
             String[] uidPackages = pm.getPackagesForUid(ai.uid);
-            protectedRuntime = protectedPackages.contains(pkg) || ai.uid < 10000
+            protectedRuntime = user < 0 || protectedPackages.contains(pkg) || ai.uid < 10000
                     || (ai.flags & ApplicationInfo.FLAG_PERSISTENT) != 0
                     || uidPackages == null || uidPackages.length != 1;
         }
@@ -85,6 +89,12 @@ public final class PhoneOptimizer {
                 for (ResolveInfo resolved : pm.queryIntentServices(new Intent(action), MATCH_DISABLED))
                     if (resolved.serviceInfo != null) out.packages.add(resolved.serviceInfo.packageName);
             }
+            // Default communication/browser handlers, including user-installed role providers, are protected.
+            for (Intent role : new Intent[]{new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid")),
+                    new Intent(Intent.ACTION_DIAL), new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:123"))}) {
+                ResolveInfo resolved = pm.resolveActivity(role, PackageManager.MATCH_DEFAULT_ONLY);
+                if (resolved != null && resolved.activityInfo != null) out.packages.add(resolved.activityInfo.packageName);
+            }
             DevicePolicyManager dpm = context.getSystemService(DevicePolicyManager.class);
             if (dpm != null) {
                 List<ComponentName> admins = dpm.getActiveAdmins();
@@ -92,6 +102,14 @@ public final class PhoneOptimizer {
             }
         } catch (RuntimeException denied) { out.complete = false; }
         return out;
+    }
+
+    /** Public Android API: durable serial of this app's current user, never a hard-coded user 0. */
+    private static long userSerial(Context context) {
+        try {
+            android.os.UserManager manager = context.getSystemService(android.os.UserManager.class);
+            return manager == null ? -1L : manager.getSerialNumberForUser(android.os.Process.myUserHandle());
+        } catch (RuntimeException denied) { return -1L; }
     }
 
     private static PackageInfo packageInfo(PackageManager pm, String id) throws PackageManager.NameNotFoundException {
@@ -108,18 +126,19 @@ public final class PhoneOptimizer {
                 : pm.getInstalledPackages(MATCH_DISABLED);
         List<State> states = new ArrayList<>();
         for (PackageInfo pkg : packages) {
-            if (pkg.applicationInfo == null || (pkg.applicationInfo.flags
-                    & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) == 0) continue;
-            try { states.add(new State(pm, pkg, protection.packages)); }
+            if (pkg.applicationInfo == null) continue;
+            try { states.add(new State(context, pm, pkg, protection.packages)); }
             catch (RuntimeException unavailable) { /* unavailable packages cannot be acted on */ }
         }
         states.sort(Comparator.comparing(s -> s.label, String.CASE_INSENSITIVE_ORDER));
-        JSONArray recommended = new JSONArray(), manual = new JSONArray(), protectedList = new JSONArray();
+        JSONArray recommended = new JSONArray(), manual = new JSONArray(), protectedList = new JSONArray(), userApps = new JSONArray();
         for (State state : states) {
-            OptimizerPolicy.Group group = OptimizerPolicy.classify(state.pkg, state.system,
-                    state.protectedRuntime, protection.complete);
+            OptimizerPolicy.Group group = state.system
+                    ? OptimizerPolicy.classify(state.pkg, true, state.protectedRuntime, protection.complete)
+                    : OptimizerPolicy.classifyUser(state.pkg, false, state.protectedRuntime, protection.complete, state.launchable);
             JSONObject json = new JSONObject().put("package", state.pkg).put("label", state.label)
-                    .put("enabled", state.enabled).put("updated", state.updated);
+                    .put("enabled", state.enabled).put("updated", state.updated)
+                    .put("version", state.version).put("user", state.user);
             JSONArray actions = new JSONArray();
             for (OptimizerPolicy.Action action : OptimizerPolicy.Action.values()) {
                 if (OptimizerPolicy.mayOpen(group, action, state.enabled, state.disabledByUser, state.updated, true))
@@ -129,17 +148,18 @@ public final class PhoneOptimizer {
             switch (group) {
                 case RECOMMENDED: recommended.put(json); break;
                 case MANUAL: manual.put(json); break;
+                case USER: userApps.put(json); break;
                 default: protectedList.put(json);
             }
         }
         return bytes(new JSONObject().put("mode", "manual_system_card").put("adbConnected", false)
                 .put("checksComplete", protection.complete).put("recommended", recommended)
-                .put("manual", manual).put("protected", protectedList)
+                .put("manual", manual).put("protected", protectedList).put("userApps", userApps)
                 .put("pending", pending(context)).put("history", history(context)));
     }
 
     /** Called on the activity thread after paired HTTP session and foreground checks. */
-    public static synchronized byte[] openCard(Activity activity, String body) throws Exception {
+    public static synchronized byte[] openCard(Activity activity, SharedPreferences launcherPrefs, String body) throws Exception {
         JSONObject request;
         try { request = new JSONObject(body); }
         catch (JSONException invalid) { throw new IllegalArgumentException(invalid); }
@@ -149,14 +169,17 @@ public final class PhoneOptimizer {
         String id = request.getString("package");
         OptimizerPolicy.Action action = OptimizerPolicy.action(request.getString("action"));
         // Untrusted input never reaches an intent or package lookup unless it exactly matches the allowlist.
-        if (!OptimizerPolicy.exactCandidate(id)) throw new IllegalArgumentException("Package not allowed");
+        if (action == OptimizerPolicy.Action.UNINSTALL ? !OptimizerPolicy.validPackageId(id)
+                : !OptimizerPolicy.exactCandidate(id)) throw new IllegalArgumentException("Package not allowed");
         if (pending(activity) != JSONObject.NULL) throw new IllegalStateException("Return from previous system card");
         PackageManager pm = activity.getPackageManager();
         Protection protection = protectedPackages(activity);
         State state;
-        try { state = new State(pm, packageInfo(pm, id), protection.packages); }
+        try { state = new State(activity, pm, packageInfo(pm, id), protection.packages); }
         catch (PackageManager.NameNotFoundException absent) { throw new IllegalArgumentException("Package absent", absent); }
-        OptimizerPolicy.Group group = OptimizerPolicy.classify(id, state.system, state.protectedRuntime, protection.complete);
+        OptimizerPolicy.Group group = state.system
+                ? OptimizerPolicy.classify(id, true, state.protectedRuntime, protection.complete)
+                : OptimizerPolicy.classifyUser(id, false, state.protectedRuntime, protection.complete, state.launchable);
         if (!OptimizerPolicy.mayOpen(group, action, state.enabled, state.disabledByUser, state.updated, true))
             throw new IllegalArgumentException("Action unavailable for current package state");
 
@@ -166,7 +189,14 @@ public final class PhoneOptimizer {
                 .put("action", action.name().toLowerCase(java.util.Locale.ROOT))
                 .put("time", System.currentTimeMillis()).put("beforeEnabled", state.enabled)
                 .put("beforeUpdated", state.updated).put("beforeVersion", state.version)
-                .put("result", "waiting");
+                .put("beforeEnabledSetting", state.enabledSetting).put("beforeUser", state.user)
+                .put("beforeSystem", state.system).put("result", "waiting");
+        JSONObject metadata = new JSONObject().put("package", id)
+                .put("action", event.getString("action")).put("enabled", state.enabled)
+                .put("updated", state.updated).put("version", state.version)
+                .put("enabledSetting", state.enabledSetting).put("user", state.user);
+        JSONObject backup = WebBackupStore.captureBefore(activity, launcherPrefs, "system", metadata);
+        event.put("backupId", backup.getString("id"));
         if (!writeEvent(activity, event, true)) throw new IOException("Unable to record reversible action");
         try {
             activity.startActivity(intent);
@@ -174,7 +204,7 @@ public final class PhoneOptimizer {
             finish(activity, event, "failed_to_open", null);
             throw new IOException("Android app info unavailable", unavailable);
         }
-        return bytes(new JSONObject().put("status", "opened").put("package", id));
+        return bytes(new JSONObject().put("status", "opened").put("package", id).put("backup", backup));
     }
 
     private static Intent trustedDetailsIntent(PackageManager pm, String packageId) throws IOException {
@@ -200,10 +230,21 @@ public final class PhoneOptimizer {
         JSONObject event = (JSONObject) value;
         try {
             String id = event.getString("package");
-            if (!OptimizerPolicy.exactCandidate(id)) { finish(context, event, "unknown", null); return; }
+            OptimizerPolicy.Action action = OptimizerPolicy.action(event.getString("action"));
+            if (action == OptimizerPolicy.Action.UNINSTALL
+                    ? !OptimizerPolicy.validPackageId(id) || event.optBoolean("beforeSystem", true)
+                    : !OptimizerPolicy.exactCandidate(id)) { finish(context, event, "unknown", null); return; }
+            if (event.has("beforeUser") && event.getLong("beforeUser") != userSerial(context)) {
+                finish(context, event, "unknown", null); return;
+            }
             PackageManager pm = context.getPackageManager();
-            State state = new State(pm, packageInfo(pm, id), new HashSet<>());
-            String result = OptimizerPolicy.observedResult(OptimizerPolicy.action(event.getString("action")),
+            State state;
+            try { state = new State(context, pm, packageInfo(pm, id), new HashSet<>()); }
+            catch (PackageManager.NameNotFoundException absent) {
+                finish(context, event, action == OptimizerPolicy.Action.UNINSTALL ? "not_installed_observed" : "unknown", null);
+                return;
+            }
+            String result = OptimizerPolicy.observedResult(action,
                     event.getBoolean("beforeEnabled"), state.enabled, event.getLong("beforeVersion"),
                     state.version, event.getBoolean("beforeUpdated"), state.updated);
             finish(context, event, result, state);
@@ -215,7 +256,8 @@ public final class PhoneOptimizer {
     private static void finish(Context context, JSONObject event, String result, State state) throws JSONException {
         event.put("result", result).put("checkedAt", System.currentTimeMillis());
         if (state != null) {
-            event.put("afterEnabled", state.enabled).put("afterVersion", state.version).put("afterUpdated", state.updated);
+            event.put("afterEnabled", state.enabled).put("afterVersion", state.version).put("afterUpdated", state.updated)
+                    .put("afterEnabledSetting", state.enabledSetting).put("afterUser", state.user);
         }
         writeEvent(context, event, false);
     }

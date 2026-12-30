@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">LiquidGlassTV Update</string>
+    <string name="downloading">Загрузка обновления</string>
+    <string name="keep_open">Не выключайте телевизор</string>
+    <string name="almost_done">Обновление почти завершено</string>
+    <string name="verifying">Проверяем целостность пакета и подпись</string>
+    <string name="installing">Ожидаем завершения установки Android</string>
+    <string name="confirm_install">Подтвердите установку в системном окне</string>
+    <string name="permission_title">Разрешение на установку</string>
+    <string name="permission_detail">Разрешите помощнику устанавливать приложения из этого источника в настройках Android. Установку нужно будет подтвердить отдельно.</string>
+    <string name="permission_open">Открыть разрешения</string>
+    <string name="cancelled">Обновление отменено</string>
+    <string name="timeout">Не получено подтверждение установки</string>
+    <string name="failed">Не удалось подтвердить обновление</string>
+    <string name="failure_detail">Вернитесь в лаунчер и проверьте состояние обновления.</string>
+    <string name="return_to_launcher">Вернуться в LiquidGlassTV</string>
+</resources>

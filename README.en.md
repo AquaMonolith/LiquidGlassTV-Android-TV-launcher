@@ -16,7 +16,16 @@ Lite mode reduces the load from visual effects. The dedicated Speed Up Android t
 
 **Install LiquidGlassTV. Let the Home button open your world every evening.**
 
-Current release: 0.13.22 (build 213).
+Current release: 0.13.23 (build 214).
+
+## New in 0.13.23
+
+- Photorealistic tree ornaments, red glowing star and wrapped gifts; brighter, softly blooming lights on both festive garlands.
+- Redesigned weather effects: translucent rain droplets, layered snowfall, cloud and mist textures, natural light and lightning within the weather card.
+- Control Center reverse animation on physical Home, including a brief system pause. Dock title appears below or above the selected icon depending on the available space.
+- Settings organized by task: Home, Dock, Appearance, Apps, Performance, General and About; matching phone categories.
+- Automatic pre-change snapshots and validated phone export/import/restore of safe launcher settings. System actions record prior state, use explicit Android confirmation and protect critical services. This is not a full Android backup; direct wireless ADB pairing requires hardware validation.
+- Optional independent LiquidGlassTV Update companion displays a branded screen during launcher replacement and returns after a verified successful update. The companion is installed once by choice; the regular installer remains available.
 
 ## New in 0.13.22
 

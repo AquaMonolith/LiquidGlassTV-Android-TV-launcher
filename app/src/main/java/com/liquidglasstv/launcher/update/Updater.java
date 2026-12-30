@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import com.liquidglasstv.updatecore.BridgeContract;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -128,7 +129,9 @@ public final class Updater {
             if (archive == null || !app.getPackageName().equals(archive.packageName)) {
                 return reject(apk, Outcome.FAILED_SIGNATURE);
             }
-            if (versionCode(archive) <= installedVersionCode()) {
+            if ((release.versionCode > 0 && versionCode(archive) != release.versionCode)
+                    || release.versionName == null || !release.versionName.equals(archive.versionName)
+                    || versionCode(archive) <= installedVersionCode()) {
                 return reject(apk, Outcome.FAILED_NOT_NEWER);
             }
         } catch (IOException e) {
@@ -170,7 +173,7 @@ public final class Updater {
                 for (int i = 0; i < assets.length(); i++) {
                     JSONObject a = assets.optJSONObject(i);
                     if (a == null) continue;
-                    if (!a.optString("name", "").toLowerCase(Locale.ROOT).endsWith(".apk")) continue;
+                    if (!a.optString("name", "").equals(BridgeContract.launcherAsset(tag))) continue;
                     apkUrl = a.optString("browser_download_url", null);
                     sizeBytes = a.optLong("size", -1L);
                     String digest = a.optString("digest", "");

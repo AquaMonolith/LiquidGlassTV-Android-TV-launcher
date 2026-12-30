@@ -90,6 +90,7 @@ import com.liquidglasstv.launcher.ui.AmbientPosition;
 import com.liquidglasstv.launcher.ui.ControlCenterMotion;
 import com.liquidglasstv.launcher.ui.ControlCenterCaption;
 import com.liquidglasstv.launcher.ui.ControlCenterReveal;
+import com.liquidglasstv.launcher.ui.ControlCenterHomeTransition;
 import com.liquidglasstv.launcher.ui.ControlCenterSsid;
 import com.liquidglasstv.launcher.ui.GlassToast;
 import com.liquidglasstv.launcher.ui.VisibleText;
@@ -100,6 +101,9 @@ import com.liquidglasstv.launcher.update.ApkInstallReceiver;
 import com.liquidglasstv.launcher.update.ApkInstaller;
 import com.liquidglasstv.launcher.update.BundledApk;
 import com.liquidglasstv.launcher.update.Updater;
+import com.liquidglasstv.launcher.update.CompanionBridge;
+import com.liquidglasstv.launcher.update.CompanionBootstrap;
+import com.liquidglasstv.launcher.update.UpdateCompletionReceiver;
 import com.liquidglasstv.launcher.update.UpdateCheckPolicy;
 import com.liquidglasstv.launcher.ui.SoftwareUpdateView;
 import com.liquidglasstv.launcher.web.RemoteSettings;
@@ -114,8 +118,6 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -133,7 +135,6 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -399,6 +400,12 @@ public class MainActivity extends Activity {
     private AlertDialog hubDialog;
     private ControlCenterReveal hubReveal;
     private boolean hubReturnFocus, hubCloseHome;
+    private final ControlCenterHomeTransition hubHome = new ControlCenterHomeTransition();
+    // Android may pause/stop the singleTask launcher before delivering its HOME intent.
+    // Keep the existing window for a bounded round trip, never an indefinite background dialog.
+    private final Runnable hubBackgroundCleanup = () -> {
+        if (hubHome.expire() && hubDialog != null) hubDialog.dismiss();
+    };
 
     private List<AppInfo> apps = new ArrayList<AppInfo>();
     private boolean appsLoading = false;
@@ -708,7 +715,8 @@ public class MainActivity extends Activity {
         rootView.getViewTreeObserver().addOnGlobalLayoutListener(this::layoutHomeContent);
 
         renderFavorites();
-        loadAppsAsync(null);
+        showPostUpdateInitialization();
+        loadAppsAsync(this::finishPostUpdateInitialization);
         applyHomeStyle();
         ensureGarland();
         applyGarland();
@@ -740,6 +748,7 @@ public class MainActivity extends Activity {
         applyNightDim();
         scheduleAmbient();
         applyUpdateBadge(confirmedUpdateAvailable());
+        if (postUpdateOverlay != null) postUpdateOverlay.bringToFront();
         handler.post(this::maybePromptDisplayType);
     }
 
@@ -760,6 +769,7 @@ public class MainActivity extends Activity {
                 .setItems(new String[]{getString(R.string.display_type_oled),
                         getString(R.string.display_type_standard),
                         getString(R.string.display_type_unknown)}, (d, which) -> {
+                    if (!captureBeforeUiChange()) return;
                     prefs.edit().putString(KEY_DISPLAY_TYPE, types[which]).apply();
                     scheduleAmbient();
                 })
@@ -782,7 +792,18 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         activityResumed = true;
+        handler.removeCallbacks(hubBackgroundCleanup);
+        ControlCenterHomeTransition.Resume resumeHub = hubHome.resume();
+        if (hubDialog != null && hubDialog.isShowing()) {
+            if (resumeHub == ControlCenterHomeTransition.Resume.REVERSE) {
+                if (hubReveal != null) hubReveal.resumeMotion();
+                closeControlCenter(true);
+            } else if (resumeHub == ControlCenterHomeTransition.Resume.DISMISS) {
+                hubDialog.dismiss();
+            }
+        }
         maybeAutoCheckUpdates();
+        if (settingsDialogOpen && CompanionBridge.available(this)) refreshSettingsSection();
         PhoneOptimizer.reconcileOnResume(this);
         if (packagesChanged && !appsLoading) loadAppsAsync(null);
         handler.removeCallbacks(clockTick);
@@ -807,8 +828,12 @@ public class MainActivity extends Activity {
     protected void onPause() {
         activityResumed = false;
         handler.removeCallbacks(updateCheckTick);
-        // The home surface cannot complete a visual transition once Android backgrounds it.
-        if (hubDialog != null && hubDialog.isShowing()) hubDialog.dismiss();
+        if (hubDialog != null && hubDialog.isShowing()) {
+            hubHome.pause();
+            if (hubReveal != null) hubReveal.suspendMotion();
+            handler.removeCallbacks(hubBackgroundCleanup);
+            handler.postDelayed(hubBackgroundCleanup, ControlCenterHomeTransition.BACKGROUND_GRACE_MS);
+        }
         if (dynamicIsland != null) dynamicIsland.pauseTicker();
         finishHomePreview(false, false);
         if (dockContextDialog != null) dockContextDialog.dismiss();
@@ -913,7 +938,7 @@ public class MainActivity extends Activity {
         if (treeView != null || !(rootView instanceof FrameLayout)) return;
         FrameLayout root = (FrameLayout) rootView;
         TreeView tv = new TreeView(this);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dpToPx(238), dpToPx(295));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dpToPx(238), dpToPx(322));
         lp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
         lp.rightMargin = dpToPx(18);
         lp.bottomMargin = dpToPx(6);
@@ -1533,7 +1558,7 @@ public class MainActivity extends Activity {
     }
 
     private void openScreensaverSettings() {
-        settingsSectionRef = 3;
+        settingsSectionRef = SettingsSection.GENERAL.ordinal();
         showLauncherSettingsPanel();
     }
 
@@ -1578,6 +1603,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         activityResumed = false;
+        handler.removeCallbacks(hubBackgroundCleanup);
+        hubHome.clear();
         handler.removeCallbacks(updateCheckTick);
         weatherFetchGeneration.incrementAndGet();
         finishHomePreview(false, false);
@@ -1917,6 +1944,8 @@ public class MainActivity extends Activity {
                 ((FrameLayout) rootView).addView(pill, plp);
                 pill.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
+                        // Never trap the viewer behind a dark overlay if snapshot storage is unavailable.
+                        captureBeforeUiChange();
                         prefs.edit().putBoolean(KEY_NIGHT_DIM, false).apply();
                         applyNightDim();
                     }
@@ -2420,6 +2449,7 @@ public class MainActivity extends Activity {
                 .setTitle(R.string.sort_apps)
                 .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
+                        if (!captureBeforeUiChange()) return;
                         prefs.edit().putString(KEY_APP_SORT, keys[which]).apply();
                         dialog.dismiss();
                         GlassToast.makeText(MainActivity.this,
@@ -2432,6 +2462,7 @@ public class MainActivity extends Activity {
     }
 
     private void toggleFavorite(AppInfo app) {
+        if (!captureBeforeUiChange()) return;
         if (favorites.contains(app.key)) {
             favorites.remove(app.key);
             GlassToast.makeText(this, R.string.removed_favorite, Toast.LENGTH_SHORT).show();
@@ -2559,6 +2590,7 @@ public class MainActivity extends Activity {
                 return;
             }
             if (dockEditIsCurrent()) {
+                if (!captureBeforeUiChange()) return;
                 favorites = new LinkedHashSet<>(dockOrderEdit.order());
                 saveFavorites();
                 refresh[0] = true;
@@ -2567,7 +2599,9 @@ public class MainActivity extends Activity {
         });
         hide.setOnClickListener(v -> {
             if (dockOrderEdit != null) return;
-            if (favorites.remove(app.key)) {
+            if (favorites.contains(app.key)) {
+                if (!captureBeforeUiChange()) return;
+                favorites.remove(app.key);
                 saveFavorites(); // Only dock membership changes; never touch hidden apps.
                 restoreKey[0] = null;
                 refresh[0] = true;
@@ -3024,7 +3058,8 @@ public class MainActivity extends Activity {
         }
         String name = focused.getTag() instanceof AppInfo
                 ? dockAppName((AppInfo) focused.getTag()) : getString(R.string.all_apps);
-        dockFocusLabel.showAbove(name, focused, favoritesScroll);
+        View iconFrame = focused.findViewById(R.id.dockIconFrame);
+        dockFocusLabel.showAdaptive(name, iconFrame != null ? iconFrame : focused, favoritesScroll);
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -3085,6 +3120,7 @@ public class MainActivity extends Activity {
                 getResources().getStringArray(R.array.wallpaper_names), selected, false,
                 R.string.lgt_100, this::refreshSettingsSection, selection -> {
                     int index = selection.get(0);
+                    if (!captureBeforeUiChange()) return;
                     prefs.edit().putString(KEY_BG_TYPE, "wallpaper").putInt(KEY_WALLPAPER, index).apply();
                     applyBackground();
                     applyWeatherStyle();
@@ -3180,6 +3216,7 @@ public class MainActivity extends Activity {
         });
         choose.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (!captureBeforeUiChange()) return;
                 prefs.edit().putString(KEY_BG_TYPE, "wallpaper").putInt(KEY_WALLPAPER, index[0]).apply();
                 applyBackground();
                 dialog.dismiss();
@@ -3326,29 +3363,11 @@ public class MainActivity extends Activity {
     }
 
     private String[] settingsSections() {
-        return new String[]{
-                getString(R.string.lgt_045),
-                getString(R.string.lgt_044),
-                getString(R.string.settings_wallpapers_effects),
-                getString(R.string.settings_general),
-                getString(R.string.performance_title),
-                getString(R.string.lgt_047)
-        };
+        SettingsSection[] sections = SettingsSection.values();
+        String[] result = new String[sections.length];
+        for (int i = 0; i < sections.length; i++) result[i] = getString(sections[i].title);
+        return result;
     }
-    private String[] settingsSubtitles() {
-        return new String[]{
-            getString(R.string.lgt_049),
-            getString(R.string.settings_apps_subtitle),
-            getString(R.string.settings_wallpapers_subtitle),
-            getString(R.string.settings_general_subtitle),
-            getString(R.string.settings_performance_subtitle),
-            getString(R.string.settings_about_subtitle)
-        };
-    }
-    private static final int[] SETTINGS_ICONS = {
-            R.drawable.ic_tab_home, R.drawable.ic_tab_apps, R.drawable.ic_tab_image,
-            R.drawable.ic_cc_settings, R.drawable.ic_cc_memory, R.drawable.ic_tab_info
-    };
 
     private void showWideLauncherSettingsPanel() {
         LinearLayout shell = new LinearLayout(this);
@@ -3426,7 +3445,7 @@ public class MainActivity extends Activity {
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setMaxLines(2);
             item.setPadding(dpToPx(12), 0, dpToPx(8), 0);
-            item.setCompoundDrawablesWithIntrinsicBounds(SETTINGS_ICONS[i], 0, 0, 0);
+            item.setCompoundDrawablesWithIntrinsicBounds(SettingsSection.at(i).icon, 0, 0, 0);
             item.setCompoundDrawablePadding(dpToPx(9));
             item.setBackgroundResource(R.drawable.settings_section_nav);
             item.setFocusable(true);
@@ -3569,7 +3588,7 @@ public class MainActivity extends Activity {
             headText.setText(labels[i]);
             headText.setTextSize(16);
             headText.setTextColor(0xFFFFFFFF);
-            headText.setCompoundDrawablesWithIntrinsicBounds(SETTINGS_ICONS[i], 0, 0, 0);
+            headText.setCompoundDrawablesWithIntrinsicBounds(SettingsSection.at(i).icon, 0, 0, 0);
             headText.setCompoundDrawablePadding(dpToPx(10));
             headText.setIncludeFontPadding(false);
             header.addView(headText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -3906,6 +3925,18 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    /** Every persisted TV-side settings edit gets a recoverable, filtered pre-change snapshot.
+     * Abort the edit on storage failure; never advertise a backup that was not written. */
+    private boolean captureBeforeUiChange() {
+        try {
+            com.liquidglasstv.launcher.web.WebBackupStore.captureBefore(this, prefs);
+            return true;
+        } catch (RuntimeException unavailable) {
+            GlassToast.makeText(this, R.string.auto_backup_failed, Toast.LENGTH_LONG).show();
+            return false;
+        }
+    }
+
     private void finishHomePreview(boolean apply, boolean returnToSettings) {
         HomePreview session = homePreview;
         if (session == null) return;
@@ -3914,7 +3945,7 @@ public class MainActivity extends Activity {
         homePreview = null;
         if (session.hint != null && session.hint.getParent() instanceof ViewGroup)
             ((ViewGroup) session.hint.getParent()).removeView(session.hint);
-        if (changed != null) session.commit.accept(changed);
+        if (changed != null && captureBeforeUiChange()) session.commit.accept(changed);
         if (!isDestroyed()) applyPreviewAppearance(session.draft.key());
 
         if (!returnToSettings || !activityResumed || isFinishing() || isDestroyed()
@@ -4005,7 +4036,7 @@ public class MainActivity extends Activity {
             } else {
                 int value = edit.commit();
                 inlineEditCancel = null;
-                commit.accept(value);
+                if (value != read.getAsInt() && captureBeforeUiChange()) commit.accept(value);
                 update.run();
             }
         });
@@ -4272,6 +4303,7 @@ public class MainActivity extends Activity {
         }
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (!captureBeforeUiChange()) return;
                 boolean now = !prefs.getBoolean(prefKey, def);
                 prefs.edit().putBoolean(prefKey, now).apply();
                 sw.setChecked(now);
@@ -4311,14 +4343,15 @@ public class MainActivity extends Activity {
     private void renderSettingsSection(int section, TextView title, TextView subtitle,
                                        final LinearLayout content, final AlertDialog dialog) {
         settingsSectionRef = section;
-        title.setText(settingsSections()[section]);
-        subtitle.setText(settingsSubtitles()[section]);
+        SettingsSection currentSection = SettingsSection.at(section);
+        title.setText(currentSection.title);
+        subtitle.setText(currentSection.subtitle);
         content.removeAllViews();
         content.setAlpha(0f);
         content.setTranslationX(dpToPx(24));
         content.animate().alpha(1f).translationX(0f).setDuration(AnimPolicy.duration(this, 220L)).start();
 
-        if (section == 0) {
+        if (currentSection == SettingsSection.HOME) {
             LinearLayout layout = settingsGroup(content, getString(R.string.home_layout_title));
             settingsStringChooser(layout, getString(R.string.home_layout_title), KEY_HOME_LAYOUT, "cinematic",
                     new String[]{"cinematic", "control_center", "islands", "classic", "compact", "focus"},
@@ -4368,6 +4401,31 @@ public class MainActivity extends Activity {
             settingsRow(gw, getString(R.string.lgt_074), weatherLocation.getText().toString(),
                     R.drawable.ic_tab_clock, true, dialog, this::showWeatherDialog);
 
+            LinearLayout gv = settingsGroup(content, getString(R.string.settings_quick_controls));
+            settingsSwitch(gv, getString(R.string.settings_wifi_shortcut), R.drawable.ic_tab_home, KEY_SHOW_WIFI, false);
+            settingsSwitch(gv, getString(R.string.lgt_068), R.drawable.ic_tab_home, KEY_SHOW_CONTROL_PANEL, true);
+
+            LinearLayout media = settingsGroup(content, getString(R.string.settings_media_island));
+            settingsRow(media, getString(R.string.di_media_access),
+                    MediaIslandListener.hasNotificationAccess(MainActivity.this)
+                            ? getString(R.string.di_permission_on) : getString(R.string.di_permission_off),
+                    R.drawable.ic_cc_settings, true, dialog, this::openNotificationListenerSettings);
+            Set<String> historyApps = MediaHistoryStore.selected(this);
+            settingsRow(media, getString(R.string.di_history_select),
+                    historyApps.isEmpty() ? getString(R.string.di_history_disabled)
+                            : getString(R.string.di_history_count, historyApps.size()),
+                    R.drawable.ic_tab_apps, true, dialog, this::showMediaHistoryApps);
+            settingsNote(media, getString(R.string.di_history_description));
+            if (MediaHistoryStore.read(this) != null) {
+                settingsRow(media, getString(R.string.di_history_clear), null, 0, false, dialog, () -> {
+                    MediaIslandListener.clearHistory(this);
+                    if (dynamicIsland != null) dynamicIsland.refresh();
+                    refreshSettingsSection();
+                    GlassToast.makeText(this, R.string.di_history_cleared, Toast.LENGTH_SHORT).show();
+                });
+            }
+
+        } else if (currentSection == SettingsSection.DOCK) {
             LinearLayout gd = settingsGroup(content, getString(R.string.lgt_041));
             settingsRow(gd, getString(R.string.lgt_059), favorites.size() + " " + getString(R.string.lgt_060).trim(),
                     R.drawable.ic_tab_apps, true, dialog, this::showFavoritesDialog);
@@ -4377,25 +4435,11 @@ public class MainActivity extends Activity {
             settingsBoolChooser(gd, getString(R.string.lgt_088), KEY_DOCK_LABELS,
                     new String[]{getString(R.string.lgt_089), getString(R.string.lgt_090)});
 
+        } else if (currentSection == SettingsSection.APPEARANCE) {
             LinearLayout glass = settingsGroup(content, getString(R.string.glass_title));
             settingsSwitch(glass, getString(R.string.glass_adaptive), R.drawable.ic_tab_image, KEY_GLASS_ADAPTIVE, true);
             settingsStepper(glass, getString(R.string.glass_opacity), "%", KEY_GLASS_OPACITY, 78, 0, 100, 5,
                     this::applyAdaptiveGlass);
-            LinearLayout gv = settingsGroup(content, getString(R.string.lgt_067));
-            settingsSwitch(gv, getString(R.string.settings_wifi_shortcut), R.drawable.ic_tab_home, KEY_SHOW_WIFI, false);
-            settingsSwitch(gv, getString(R.string.lgt_068), R.drawable.ic_tab_home, KEY_SHOW_CONTROL_PANEL, true);
-        } else if (section == 1) {
-            LinearLayout appsGroup = settingsGroup(content, getString(R.string.lgt_044));
-            settingsRow(appsGroup, getString(R.string.lgt_064), null, R.drawable.ic_tab_apps, true,
-                    dialog, this::showAppsGrid);
-            settingsRow(appsGroup, getString(R.string.lgt_061), currentSortLabel(), R.drawable.ic_tab_apps, true,
-                    dialog, this::showSortDialog);
-            settingsRow(appsGroup, getString(R.string.lgt_065), null, R.drawable.ic_tab_apps, true,
-                    dialog, () -> openSettingsIntent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS));
-            // Old settings remain recoverable without advertising a redundant hiding tool.
-            if (!hidden.isEmpty()) settingsRow(appsGroup, getString(R.string.settings_restore_hidden),
-                    hiddenCountLabel(), R.drawable.ic_tab_apps, true, dialog, this::showRestoreHiddenDialog);
-        } else if (section == 2) {
             LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_099));
             settingsRow(g1, getString(R.string.lgt_100), String.valueOf(WALLPAPER_COUNT), R.drawable.ic_tab_image, true,
                     dialog, () -> showWallpaperCollection(dialog));
@@ -4410,7 +4454,27 @@ public class MainActivity extends Activity {
             LinearLayout effects = settingsGroup(content, getString(R.string.lgt_091));
             settingsSwitch(effects, getString(R.string.lgt_092), R.drawable.ic_tab_home, KEY_GARLAND, true);
             settingsSwitch(effects, getString(R.string.lgt_093), R.drawable.ic_tab_home, KEY_TREE, true);
-        } else if (section == 3) {
+        } else if (currentSection == SettingsSection.APPS) {
+            LinearLayout appsGroup = settingsGroup(content, getString(R.string.lgt_044));
+            settingsRow(appsGroup, getString(R.string.lgt_064), null, R.drawable.ic_tab_apps, true,
+                    dialog, this::showAppsGrid);
+            settingsRow(appsGroup, getString(R.string.lgt_061), currentSortLabel(), R.drawable.ic_tab_apps, true,
+                    dialog, this::showSortDialog);
+            settingsRow(appsGroup, getString(R.string.lgt_065), null, R.drawable.ic_tab_apps, true,
+                    dialog, () -> openSettingsIntent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS));
+            // Old settings remain recoverable without advertising a redundant hiding tool.
+            if (!hidden.isEmpty()) settingsRow(appsGroup, getString(R.string.settings_restore_hidden),
+                    hiddenCountLabel(), R.drawable.ic_tab_apps, true, dialog, this::showRestoreHiddenDialog);
+        } else if (currentSection == SettingsSection.PERFORMANCE) {
+            LinearLayout performance = settingsGroup(content, getString(R.string.performance_title));
+            settingsStringChooser(performance, getString(R.string.performance_mode), KEY_PERFORMANCE_MODE,
+                    "balanced", new String[]{"lite", "balanced", "ultra"},
+                    remoteStrings(R.string.performance_lite, R.string.performance_balanced, R.string.performance_ultra),
+                    this::applyGraphicsMode);
+            settingsRow(performance, getString(R.string.phone_optimizer_title), null, R.drawable.ic_cc_memory, true, dialog,
+                    () -> showOptimizerGuide(0));
+
+        } else if (currentSection == SettingsSection.GENERAL) {
             LinearLayout screensaver = settingsGroup(content, getString(R.string.settings_screensaver));
             settingsSwitch(screensaver, getString(R.string.settings_screensaver), R.drawable.ic_tab_clock, KEY_AMBIENT, true);
             settingsStringChooser(screensaver, getString(R.string.display_type_title), KEY_DISPLAY_TYPE, "standard",
@@ -4438,44 +4502,20 @@ public class MainActivity extends Activity {
                     startActivity(info);
                 } catch (Exception ignored) {}
             });
-            LinearLayout media = settingsGroup(content, getString(R.string.di_permission_title));
-            settingsRow(media, getString(R.string.di_media_access),
-                    MediaIslandListener.hasNotificationAccess(MainActivity.this)
-                            ? getString(R.string.di_permission_on) : getString(R.string.di_permission_off),
-                    R.drawable.ic_cc_settings, true, dialog, this::openNotificationListenerSettings);
-            Set<String> historyApps = MediaHistoryStore.selected(this);
-            settingsRow(media, getString(R.string.di_history_select),
-                    historyApps.isEmpty() ? getString(R.string.di_history_disabled)
-                            : getString(R.string.di_history_count, historyApps.size()),
-                    R.drawable.ic_tab_apps, true, dialog, this::showMediaHistoryApps);
-            settingsNote(media, getString(R.string.di_history_description));
-            if (MediaHistoryStore.read(this) != null) {
-                settingsRow(media, getString(R.string.di_history_clear), null, 0, false, dialog, () -> {
-                    MediaIslandListener.clearHistory(this);
-                    if (dynamicIsland != null) dynamicIsland.refresh();
-                    refreshSettingsSection();
-                    GlassToast.makeText(this, R.string.di_history_cleared, Toast.LENGTH_SHORT).show();
-                });
-            }
-
             LinearLayout data = settingsGroup(content, getString(R.string.settings_data));
+            settingsNote(data, getString(R.string.auto_backup_note));
             settingsRow(data, getString(R.string.settings_backup), null, R.drawable.ic_tab_info, false, dialog, this::backupSettings);
             settingsRow(data, getString(R.string.settings_restore), null, R.drawable.ic_tab_info, false, dialog, this::restoreSettings);
-        } else if (section == 4) {
-            LinearLayout performance = settingsGroup(content, getString(R.string.performance_title));
-            settingsStringChooser(performance, getString(R.string.performance_mode), KEY_PERFORMANCE_MODE,
-                    "balanced", new String[]{"lite", "balanced", "ultra"},
-                    remoteStrings(R.string.performance_lite, R.string.performance_balanced, R.string.performance_ultra),
-                    this::applyGraphicsMode);
-            settingsRow(performance, getString(R.string.phone_optimizer_title), null, R.drawable.ic_cc_memory, true, dialog,
-                    () -> showOptimizerGuide(0));
-
         } else {
             LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_105));
             settingsRow(g1, getString(R.string.lgt_106), APP_VERSION, R.drawable.ic_tab_info, false, dialog,
                     () -> GlassToast.makeText(MainActivity.this, getString(R.string.app_name) + " " + APP_VERSION + " — by AquaMonolith", Toast.LENGTH_SHORT).show());
             settingsRow(g1, getString(R.string.lgt_108), getString(R.string.lgt_109), R.drawable.ic_tab_info, true, dialog, this::showQrDialog);
             settingsRow(g1, getString(R.string.check_update), null, R.drawable.ic_cc_updates, false, dialog, this::showUpdateCheck);
+            settingsRow(g1, getString(R.string.companion_title),
+                    getString(CompanionBridge.available(this) ? R.string.companion_installed
+                            : CompanionBridge.installedTrusted(this) ? R.string.companion_incompatible : R.string.companion_missing),
+                    R.drawable.ic_cc_updates, true, dialog, this::showCompanionInstall);
         }
     }
 
@@ -4494,6 +4534,7 @@ public class MainActivity extends Activity {
                 .setTitle(getString(R.string.lgt_097))
                 .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
+                        if (!captureBeforeUiChange()) return;
                         prefs.edit().putLong(KEY_AMBIENT_DELAY, AMBIENT_DELAYS[which]).apply();
                         d.dismiss();
                         scheduleAmbient();
@@ -4633,6 +4674,7 @@ public class MainActivity extends Activity {
                 String name = input.getText().toString().trim();
                 if (name.isEmpty()) name = DEFAULT_RECEIVER_NAME;
                 if (name.length() > 40) name = name.substring(0, 40);
+                if (!captureBeforeUiChange()) return;
                 dialog.dismiss();
                 applyReceiverName(name);
             }
@@ -4842,7 +4884,8 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 WebSettingsSession session = new WebSettingsSession(this, this::remoteSettingsModel,
-                        () -> activityResumed, WALLPAPERS, fullScreen, this::onWebSettingsEnded);
+                        () -> activityResumed, WALLPAPERS, prefs, this::applyRestoredWebSettings,
+                        fullScreen, this::onWebSettingsEnded);
                 handler.post(() -> {
                     webSessionStarting = false;
                     if (generation != webSessionGeneration || isFinishing() || isDestroyed() || !activityResumed || !session.isOpen()) {
@@ -4918,6 +4961,28 @@ public class MainActivity extends Activity {
         qrDialog.show();
     }
 
+    /** Apply a validated, atomically restored launcher-only snapshot; never re-run privileged operations. */
+    private void applyRestoredWebSettings() {
+        finishHomePreview(false, false);
+        favorites = loadFavorites();
+        hidden = loadHidden();
+        applyGraphicsMode();
+        applyHomeLayout();
+        applyWeatherStyle();
+        applyHomeVisibility();
+        applyAdaptiveGlass();
+        renderFavorites();
+        loadAppsAsync(null);
+        applyGarland();
+        applyTree();
+        applyNightDim();
+        scheduleSlideshow();
+        scheduleAmbient();
+        loadWeather();
+        if (activityResumed) clockTick.run();
+        refreshSettingsSection();
+    }
+
     private void remoteHomeChanged() {
         applyHomeVisibility();
         requestHomeLayout();
@@ -4970,6 +5035,7 @@ public class MainActivity extends Activity {
     /** Explicit allowlist for safe personalisation. No shell, root optimizer, package install or TV power API. */
     private RemoteSettings remoteSettingsModel() {
         RemoteSettings model = new RemoteSettings(prefs);
+        model.category(getString(SettingsSection.HOME.title));
         model.group(getString(R.string.home_layout_title))
                 .choices(KEY_HOME_LAYOUT, getString(R.string.home_layout_title), "cinematic",
                         new String[]{"cinematic", "control_center", "islands", "classic", "compact", "focus"},
@@ -5004,6 +5070,10 @@ public class MainActivity extends Activity {
                         false, this::applyWeatherStyle);
         remoteSize(model, KEY_WEATHER_SIZE, R.string.lgt_071, WEATHER_SIZE_DEFAULT, WEATHER_SIZE_MIN, WEATHER_SIZE_MAX, this::requestHomeLayout);
         remotePosition(model, KEY_WEATHER_X, KEY_WEATHER_Y_PERCENT);
+        model.group(getString(R.string.settings_quick_controls))
+                .toggle(KEY_SHOW_WIFI, getString(R.string.settings_wifi_shortcut), false, this::remoteHomeChanged)
+                .toggle(KEY_SHOW_CONTROL_PANEL, getString(R.string.lgt_068), true, this::remoteHomeChanged);
+        model.category(getString(SettingsSection.DOCK.title));
         model.group(getString(R.string.lgt_041))
                 .toggle(KEY_DOCK_LABELS, getString(R.string.lgt_088), false, this::renderFavorites);
         if (!apps.isEmpty()) {
@@ -5022,12 +5092,10 @@ public class MainActivity extends Activity {
         remoteSize(model, KEY_DOCK_SIZE, R.string.lgt_086, dockSizeDefaultDp(), Math.min(48, dockSizeMaxDp()),
                 dockSizeMaxDp(), this::renderFavorites);
         remotePosition(model, KEY_DOCK_X, KEY_DOCK_Y);
+        model.category(getString(SettingsSection.APPEARANCE.title));
         model.group(getString(R.string.glass_title))
                 .toggle(KEY_GLASS_ADAPTIVE, getString(R.string.glass_adaptive), true, this::applyAdaptiveGlass)
                 .range(KEY_GLASS_OPACITY, getString(R.string.glass_opacity), 78, 0, 100, 5, "%", this::applyAdaptiveGlass);
-        model.group(getString(R.string.lgt_067))
-                .toggle(KEY_SHOW_WIFI, getString(R.string.settings_wifi_shortcut), false, this::remoteHomeChanged)
-                .toggle(KEY_SHOW_CONTROL_PANEL, getString(R.string.lgt_068), true, this::remoteHomeChanged);
         String[] names = getResources().getStringArray(R.array.wallpaper_names);
         Integer[] indexes = new Integer[WALLPAPER_COUNT];
         for (int i = 0; i < indexes.length; i++) indexes[i] = i;
@@ -5052,6 +5120,13 @@ public class MainActivity extends Activity {
         model.group(getString(R.string.lgt_091))
                 .toggle(KEY_GARLAND, getString(R.string.lgt_092), true, this::applyGarland)
                 .toggle(KEY_TREE, getString(R.string.lgt_093), true, this::applyTree);
+        model.category(getString(SettingsSection.PERFORMANCE.title));
+        model.group(getString(R.string.performance_title))
+                .choices(KEY_PERFORMANCE_MODE, getString(R.string.performance_mode), "balanced",
+                        new String[]{"lite", "balanced", "ultra"},
+                        remoteStrings(R.string.performance_lite, R.string.performance_balanced, R.string.performance_ultra),
+                        false, this::applyGraphicsMode);
+        model.category(getString(SettingsSection.GENERAL.title));
         model.group(getString(R.string.settings_screensaver))
                 .toggle(KEY_AMBIENT, getString(R.string.settings_screensaver), true, this::scheduleAmbient)
                 .choices(KEY_DISPLAY_TYPE, getString(R.string.display_type_title), "standard",
@@ -5059,11 +5134,6 @@ public class MainActivity extends Activity {
                         remoteStrings(R.string.settings_display_standard, R.string.settings_display_oled,
                                 R.string.settings_display_unknown), false, this::scheduleAmbient)
                 .toggle(KEY_NIGHT_DIM, getString(R.string.lgt_095), false, this::applyNightDim);
-        model.group(getString(R.string.performance_title))
-                .choices(KEY_PERFORMANCE_MODE, getString(R.string.performance_mode), "balanced",
-                        new String[]{"lite", "balanced", "ultra"},
-                        remoteStrings(R.string.performance_lite, R.string.performance_balanced, R.string.performance_ultra),
-                        false, this::applyGraphicsMode);
         return model;
     }
 
@@ -5099,6 +5169,88 @@ public class MainActivity extends Activity {
                 .create();
         lastModalDialog = d;
         d.show();
+    }
+
+    private View postUpdateOverlay;
+    private void showPostUpdateInitialization() {
+        if (!(rootView instanceof ViewGroup) || !UpdateCompletionReceiver.pending(this)) return;
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setGravity(Gravity.CENTER);
+        shell.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF080B14,0xFF182A3A,0xFF090D15}));
+        shell.addView(new com.liquidglasstv.launcher.ui.BrandEmblemView(this,true),
+                new LinearLayout.LayoutParams(dpToPx(156),dpToPx(156)));
+        TextView message = new TextView(this);
+        message.setText(R.string.companion_almost_done);
+        message.setTextColor(Color.WHITE);
+        message.setTextSize(25);
+        message.setTypeface(null,Typeface.BOLD);
+        message.setGravity(Gravity.CENTER);
+        shell.addView(message);
+        shell.setClickable(true);
+        shell.setFocusable(true);
+        ((ViewGroup)rootView).addView(shell,new ViewGroup.LayoutParams(-1,-1));
+        postUpdateOverlay=shell;
+        shell.requestFocus();
+        // Fail open to the real Home if an OEM prevents the normal app-list callback.
+        handler.postDelayed(this::finishPostUpdateInitialization,12000L);
+    }
+    private void finishPostUpdateInitialization() {
+        if (postUpdateOverlay == null || isFinishing() || isDestroyed()) return;
+        View overlay=postUpdateOverlay;postUpdateOverlay=null;
+        if(overlay.getParent() instanceof ViewGroup)((ViewGroup)overlay.getParent()).removeView(overlay);
+        if (appsLoaded) UpdateCompletionReceiver.initialized(this);
+        if(favoritesContainer!=null&&favoritesContainer.getChildCount()>0)favoritesContainer.getChildAt(0).requestFocus();
+    }
+
+    private boolean companionBootstrapRunning;
+    private void showCompanionInstall() {
+        if(CompanionBridge.available(this)){
+            GlassToast.makeText(this,R.string.companion_installed,Toast.LENGTH_SHORT).show();return;
+        }
+        if(CompanionBridge.installedTrusted(this)){
+            GlassToast.makeText(this,R.string.companion_incompatible,Toast.LENGTH_LONG).show();return;
+        }
+        if(companionBootstrapRunning)return;
+        launcherDialogs.builder(this).setTitle(R.string.companion_title).setMessage(R.string.companion_description)
+                .setPositiveButton(R.string.companion_install,(d,which)->installCompanion()).show();
+    }
+    private void installCompanion() {
+        if(companionBootstrapRunning||CompanionBridge.available(this))return;
+        if(!getPackageManager().canRequestPackageInstalls()){
+            try{startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}
+            catch(RuntimeException ignored){}
+            GlassToast.makeText(this,R.string.companion_permission,Toast.LENGTH_LONG).show();
+            return;
+        }
+        companionBootstrapRunning=true;
+        com.liquidglasstv.launcher.ui.GlassProgress box=new com.liquidglasstv.launcher.ui.GlassProgress(
+                this,R.string.companion_loading,R.drawable.ic_cc_updates);
+        AlertDialog loading=launcherDialogs.builder(this).setView(box).create();
+        if(loading.getWindow()!=null)loading.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        java.util.concurrent.atomic.AtomicBoolean stop=new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.atomic.AtomicBoolean done=new java.util.concurrent.atomic.AtomicBoolean(false);
+        loading.setOnDismissListener(d->{if(!done.get())stop.set(true);});
+        loading.show();
+        new Thread(()->{
+            boolean installed;
+            try{
+                installed=CompanionBootstrap.install(this,new com.liquidglasstv.updatecore.VerifiedPayload.Listener(){
+                    public boolean cancelled(){return stop.get();}
+                    public void percent(int n){handler.post(()->{if(loading.isShowing())box.setPercent(n);});}
+                });
+            }catch(Exception error){installed=false;}
+            final boolean started=installed;
+            done.set(true);
+            handler.post(()->{
+                companionBootstrapRunning=false;
+                if(isFinishing()||isDestroyed())return;
+                loading.dismiss();
+                if(!stop.get())GlassToast.makeText(this,started?R.string.lgt_151:R.string.companion_failed,Toast.LENGTH_LONG).show();
+            });
+        },"install-update-companion").start();
     }
 
     private void showUpdateCheck() {
@@ -5146,6 +5298,15 @@ public class MainActivity extends Activity {
         final String url = prefs.getString(KEY_UPDATE_APK_URL, "");
         final String sha256 = prefs.getString(KEY_UPDATE_SHA256, "");
         final long sizeBytes = prefs.getLong(KEY_UPDATE_SIZE,-1L);
+        UpdateCompletionReceiver.expect(this,version,versionCode);
+        CompanionBridge.Result handoff=CompanionBridge.launch(this,version,versionCode,url,sha256,sizeBytes,APP_VERSION_CODE);
+        if (handoff != CompanionBridge.Result.UNAVAILABLE) {
+            UPDATE_DOWNLOAD_RUNNING.set(false);
+            if(handoff==CompanionBridge.Result.FAILED)
+                GlassToast.makeText(this,R.string.companion_handoff_failed,Toast.LENGTH_LONG).show();
+            // The trusted companion may already own an installer session; never race it with a fallback.
+            return;
+        }
         final com.liquidglasstv.launcher.ui.GlassProgress box = new com.liquidglasstv.launcher.ui.GlassProgress(
                 this, R.string.update_download_title, R.drawable.ic_cc_updates);
         final AlertDialog progress = launcherDialogs.builder(this).setView(box).setCancelable(true).create();
@@ -5197,132 +5358,45 @@ public class MainActivity extends Activity {
         },"software-update-download").start();
     }
 
-    private File settingsBackupFile() {
-        File dir = getExternalFilesDir(null);
-        return dir == null ? null : new File(dir, "settings_backup.json");
-    }
-
     private void backupSettings() {
-        File file = settingsBackupFile();
-        if (file == null) {
-            GlassToast.makeText(this, R.string.settings_no_backup, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            JSONObject root = new JSONObject();
-            for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
-                String key = entry.getKey();
-                Object value = entry.getValue();
-                if (value instanceof String) root.put(key, (String) value);
-                else if (value instanceof Boolean) root.put(key, (Boolean) value);
-                else if (value instanceof Integer) root.put(key, (Integer) value);
-                else if (value instanceof Long) root.put(key, (Long) value);
-                else if (value instanceof Float) root.put(key, (Float) value);
-                else if (value instanceof java.util.Set) root.put(key, new JSONArray((java.util.Collection<?>) value));
-            }
-            FileWriter writer = new FileWriter(file, false);
-            writer.write(root.toString());
-            writer.close();
+        if (captureBeforeUiChange())
             GlassToast.makeText(this, R.string.settings_backup_done, Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            GlassToast.makeText(this, R.string.settings_no_backup, Toast.LENGTH_SHORT).show();
-        }
     }
 
-    
-    private static boolean isRestoreDenied(String key) {
-        return KEY_UPDATE_AVAILABLE.equals(key)
-                || KEY_UPDATE_VERSION.equals(key)
-                || KEY_UPDATE_CODE.equals(key)
-                || KEY_UPDATE_CHANGELOG.equals(key)
-                || KEY_UPDATE_APK_URL.equals(key)
-                || KEY_UPDATE_SHA256.equals(key)
-                || KEY_UPDATE_SIZE.equals(key)
-                || KEY_UPDATE_LAST_CHECK.equals(key)
-                || KEY_UPDATE_LAST_ATTEMPT.equals(key)
-                || KEY_UPDATE_CHECK_RESULT.equals(key)
-                || KEY_RECEIVER_NAME.equals(key)
-                || KEY_SEEDED.equals(key)
-                || KEY_SLEEP_STATUS.equals(key)
-                || (CELL_PREFIX + "grid").equals(key)
-                || key.startsWith("migrated_");
-    }
-
+    /** Restore the latest validated automatic snapshot; all earlier snapshots and files
+     * remain accessible in the paired phone panel. Never clear unrelated preferences. */
     private void restoreSettings() {
-        File file = settingsBackupFile();
-        if (file == null || !file.exists()) {
+        final JSONObject snapshot;
+        try {
+            snapshot = com.liquidglasstv.launcher.web.WebBackupStore.latest(this);
+            if (snapshot == null) {
+                GlassToast.makeText(this, R.string.settings_no_backup, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            com.liquidglasstv.launcher.web.WebBackupStore.validate(snapshot);
+        } catch (RuntimeException invalid) {
             GlassToast.makeText(this, R.string.settings_no_backup, Toast.LENGTH_SHORT).show();
             return;
         }
-        try {
-            BufferedReader reader = new BufferedReader(new FileReader(file));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-            reader.close();
-            JSONObject root = new JSONObject(sb.toString());
-
-            
-            Map<String, Object> checked = new HashMap<String, Object>();
-            for (Iterator<String> it = root.keys(); it.hasNext();) {
-                String key = it.next();
-                if (isRestoreDenied(key)) continue;
-                Object value = root.get(key);
-                if (JSONObject.NULL.equals(value)) {
-                    checked.put(key, null);
-                } else if (value instanceof String || value instanceof Boolean
-                        || value instanceof Integer || value instanceof Long) {
-                    checked.put(key, value);
-                } else if (value instanceof Float || value instanceof Double) {
-                    checked.put(key, ((Number) value).floatValue());
-                } else if (value instanceof JSONArray) {
-                    JSONArray arr = (JSONArray) value;
-                    java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<String>();
-                    for (int i = 0; i < arr.length(); i++) {
-                        Object element = arr.get(i);
-                        if (!(element instanceof String)) {
-                            throw new IllegalArgumentException("bad value: " + key);
-                        }
-                        set.add((String) element);
+        String created = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, L.locale())
+                .format(new java.util.Date(snapshot.optLong("createdAt", 0L)));
+        launcherDialogs.builder(this)
+                .setTitle(R.string.settings_restore)
+                .setMessage(getString(R.string.auto_backup_restore_confirm, created))
+                .setPositiveButton(R.string.settings_restore, (d, w) -> {
+                    try {
+                        com.liquidglasstv.launcher.web.WebBackupStore.restoreSnapshot(
+                                this, prefs, snapshot, () -> {
+                                    GlassToast.makeText(this, R.string.settings_restore_done, Toast.LENGTH_SHORT).show();
+                                    recreate();
+                                });
+                    } catch (Exception failed) {
+                        GlassToast.makeText(this, R.string.auto_backup_failed, Toast.LENGTH_LONG).show();
                     }
-                    checked.put(key, set);
-                } else {
-                    throw new IllegalArgumentException("bad value: " + key);
-                }
-            }
-
-            SharedPreferences.Editor editor = prefs.edit();
-            editor.clear();
-            for (Map.Entry<String, Object> entry : checked.entrySet()) {
-                String key = entry.getKey();
-                Object value = entry.getValue();
-                if (value == null) editor.remove(key);
-                else if (value instanceof String) editor.putString(key, (String) value);
-                else if (value instanceof Boolean) editor.putBoolean(key, (Boolean) value);
-                else if (value instanceof Integer) editor.putInt(key, (Integer) value);
-                else if (value instanceof Long) editor.putLong(key, (Long) value);
-                else if (value instanceof Float) editor.putFloat(key, (Float) value);
-                else if (value instanceof java.util.Set) {
-                    @SuppressWarnings("unchecked")
-                    java.util.Set<String> set = (java.util.Set<String>) value;
-                    editor.putStringSet(key, set);
-                }
-            }
-            if (!editor.commit()) {
-                throw new IllegalStateException("Failed to persist restored settings");
-            }
-            migrateWallpaperSelection();
-            applyBackground();
-            applyWeatherStyle();
-            applyWeatherFx();
-            GlassToast.makeText(this, R.string.settings_restore_done, Toast.LENGTH_SHORT).show();
-            recreate();
-        } catch (Exception e) {
-            GlassToast.makeText(this, R.string.settings_no_backup, Toast.LENGTH_SHORT).show();
-        }
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
     }
-
-
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
@@ -5446,6 +5520,8 @@ public class MainActivity extends Activity {
         if (hubDialog != null && hubDialog.isShowing()) return;
         if (isFinishing() || isDestroyed()) return;
         hubOpen = true;
+        hubHome.clear();
+        handler.removeCallbacks(hubBackgroundCleanup);
         hubReturnFocus = false;
         hubCloseHome = false;
         final View previousFocus = getCurrentFocus();
@@ -5491,6 +5567,8 @@ public class MainActivity extends Activity {
             boolean returnFocus = hubReturnFocus;
             hubReveal = null;
             hubDialog = null;
+            hubHome.clear();
+            handler.removeCallbacks(hubBackgroundCleanup);
             hubOpen = false;
             hubCloseHome = false;
             hubReturnFocus = false;
@@ -5640,6 +5718,10 @@ public class MainActivity extends Activity {
         if (dialog == null || !dialog.isShowing()) return false;
         hubReturnFocus = true;
         hubCloseHome |= home;
+        if (home) hubHome.requestHome();
+        // onNewIntent may execute before onResume. Defer touching the window until
+        // Android has actually returned the launcher to its foreground lifecycle.
+        if (!activityResumed && !isFinishing() && !isDestroyed()) return true;
         if (hubReveal != null && hubReveal.isClosing()) return true;
         Runnable dismiss = () -> {
             if (hubDialog != dialog) return;
@@ -5742,6 +5824,7 @@ public class MainActivity extends Activity {
                 .setSingleChoiceItems(R.array.background_names, prefs.getInt(KEY_COLOR, 0),
                         new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) {
+                                if (!captureBeforeUiChange()) return;
                                 prefs.edit().putString(KEY_BG_TYPE, "color").putInt(KEY_COLOR, which).apply();
                                 applyBackground();
                                 dialog.dismiss();
@@ -5753,6 +5836,7 @@ public class MainActivity extends Activity {
         com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, launcherDialogs.builder(this), WALLPAPERS,
                 getResources().getStringArray(R.array.wallpaper_names), slideshowSelection(), true,
                 R.string.slideshow_pick, this::refreshSettingsSection, selected -> {
+                    if (!captureBeforeUiChange()) return;
                     prefs.edit().putString(KEY_SLIDESHOW_SET, WallpaperSelection.encodeSlideshow(selected)).apply();
                     scheduleSlideshow();
                 });
@@ -5767,6 +5851,7 @@ public class MainActivity extends Activity {
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) {
+                            if (!captureBeforeUiChange()) return;
                             prefs.edit().putString(KEY_WEATHER_MODE, "auto").apply();
                             loadWeather(true);
                         } else if (which == 1) {
@@ -5786,6 +5871,7 @@ public class MainActivity extends Activity {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         String[] coords = getResources().getStringArray(R.array.weather_city_slugs);
                         String[] cities = getResources().getStringArray(R.array.weather_cities);
+                        if (!captureBeforeUiChange()) return;
                         prefs.edit().putString(KEY_WEATHER_MODE, "city")
                                 .putString(KEY_WEATHER_VALUE, coords[which])
                                 .putString(KEY_WEATHER_LABEL, cities[which]).apply();
@@ -5802,6 +5888,7 @@ public class MainActivity extends Activity {
         launcherDialogs.builder(this).setTitle(R.string.weather_coords).setView(input)
                 .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
+                        if (!captureBeforeUiChange()) return;
                         prefs.edit().putString(KEY_WEATHER_MODE, "coords")
                                 .putString(KEY_WEATHER_VALUE, input.getText().toString().trim())
                                 .putString(KEY_WEATHER_LABEL, getString(R.string.lgt_166)).apply();
@@ -6424,6 +6511,7 @@ public class MainActivity extends Activity {
             rows[i] = row;
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    if (!captureBeforeUiChange()) return;
                     prefs.edit().putString(KEY_WEATHER_STYLE, values[idx]).apply();
                     applyWeatherStyle();
                     for (int j = 0; j < rows.length; j++) {
@@ -6613,6 +6701,9 @@ public class MainActivity extends Activity {
             check.setChecked(favorites.contains(app.key));
             check.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                 @Override public void onCheckedChanged(CompoundButton button, boolean isChecked) {
+                    boolean was = favorites.contains(app.key);
+                    if (was == isChecked) return;
+                    if (!captureBeforeUiChange()) { button.setChecked(was); return; }
                     if (isChecked) favorites.add(app.key); else favorites.remove(app.key);
                     saveFavorites();
                     renderFavorites();
@@ -6638,6 +6729,7 @@ public class MainActivity extends Activity {
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         AppInfo app = visible.get(which);
+                        if (!captureBeforeUiChange()) return;
                         hidden.add(app.key);
                         saveHidden();
                         GlassToast.makeText(MainActivity.this, R.string.app_hidden, Toast.LENGTH_SHORT).show();
@@ -6661,6 +6753,7 @@ public class MainActivity extends Activity {
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         AppInfo app = hiddenApps.get(which);
+                        if (!captureBeforeUiChange()) return;
                         hidden.remove(app.key);
                         saveHidden();
                         GlassToast.makeText(MainActivity.this, R.string.app_restored, Toast.LENGTH_SHORT).show();

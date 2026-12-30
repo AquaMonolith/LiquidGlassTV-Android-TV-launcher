@@ -22,14 +22,16 @@ public final class RemoteSettings {
     private interface Setter { void set(Object value) throws JSONException; }
     private final SharedPreferences prefs;
     private final Map<String, Field> fields = new LinkedHashMap<>();
-    private String group = "";
+    private String group = "", category = "";
+    private Runnable beforeWrite = () -> {};
     public RemoteSettings(SharedPreferences prefs) { this.prefs = prefs; }
+    public RemoteSettings category(String label) { category = label; return this; }
     public RemoteSettings group(String label) { group = label; return this; }
 
     private JSONObject field(String key, String label, String type, Object value) {
         try {
             return new JSONObject().put("id", key).put("label", label).put("group", group)
-                    .put("type", type).put("value", value);
+                    .put("category", category).put("type", type).put("value", value);
         } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
     }
 
@@ -40,7 +42,8 @@ public final class RemoteSettings {
 
     public RemoteSettings toggle(String key, String label, boolean def, Runnable action) {
         add(key, field(key, label, "boolean", prefs.getBoolean(key, def)), value -> {
-            prefs.edit().putBoolean(key, SettingValues.bool(value)).apply(); changed(action);
+            boolean next = SettingValues.bool(value); beforeWrite.run();
+            prefs.edit().putBoolean(key, next).apply(); changed(action);
         });
         return this;
     }
@@ -58,7 +61,7 @@ public final class RemoteSettings {
         catch (JSONException impossible) { throw new IllegalStateException(impossible); }
         add(key, json, value -> {
             int n = SettingValues.range(value, min, max, step);
-            prefs.edit().putInt(key, n).apply(); changed(action);
+            beforeWrite.run(); prefs.edit().putInt(key, n).apply(); changed(action);
         });
         return this;
     }
@@ -80,6 +83,7 @@ public final class RemoteSettings {
         catch (JSONException impossible) { throw new IllegalStateException(impossible); }
         add(key, json, value -> {
             Object allowed = SettingValues.choice(values, value);
+            beforeWrite.run();
             SharedPreferences.Editor edit = prefs.edit();
             if (allowed instanceof Integer) edit.putInt(key, (Integer) allowed);
             else edit.putString(key, (String) allowed);
@@ -107,7 +111,8 @@ public final class RemoteSettings {
             if (array.length() > values.length) throw new IllegalArgumentException();
             List<Object> next = new ArrayList<>();
             for (int i = 0; i < array.length(); i++) next.add(array.get(i));
-            save.accept(SettingValues.multiple(values, next));
+            List<T> allowed = SettingValues.multiple(values, next);
+            beforeWrite.run(); save.accept(allowed);
         });
         return this;
     }
@@ -118,14 +123,19 @@ public final class RemoteSettings {
         return array;
     }
 
-    public void update(String body) {
+    public void update(String body, Runnable backup) {
+        if (backup == null) throw new IllegalArgumentException("Backup required");
+        beforeWrite = backup;
         try {
             JSONObject json = new JSONObject(body);
             if (json.length() != 2 || !(json.opt("id") instanceof String) || !json.has("value")) {
                 throw new IllegalArgumentException();
             }
-            Field field = SettingValues.knownField(fields, json.getString("id"));
+            String id = json.getString("id");
+            Field field = SettingValues.knownField(fields, id);
+            if (!BackupPolicy.keys().contains(id)) throw new IllegalArgumentException("Setting not covered by backup");
             field.setter.set(json.get("value"));
         } catch (JSONException invalid) { throw new IllegalArgumentException(invalid); }
+        finally { beforeWrite = () -> {}; }
     }
 }

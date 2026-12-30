@@ -2,14 +2,10 @@ package com.liquidglasstv.launcher;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.view.Choreographer;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,7 +19,7 @@ import com.liquidglasstv.launcher.ui.AnimPolicy;
 
 import java.util.Random;
 
-/** Transparent, bounded particles drawn only underneath the weather widget's contents. */
+/** Layered optical weather particles, clipped to and drawn underneath the widget text. */
 public class WeatherFxView extends View {
     public static final int CLEAR = WeatherEffectPolicy.CLEAR;
     public static final int RAIN = WeatherEffectPolicy.RAIN;
@@ -35,13 +31,10 @@ public class WeatherFxView extends View {
     public static final int NIGHT = WeatherEffectPolicy.NIGHT;
 
     private static final int MAX = 24;
-    private static final float OPACITY = .62f;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF spriteBounds = new RectF();
     private final RectF textBounds = new RectF();
     private final RectF pendingBounds = new RectF();
-    private final Path boltPath = new Path();
     private final Random random = new Random();
     private final float density;
     private final FramePacer framePacer = new FramePacer();
@@ -52,7 +45,8 @@ public class WeatherFxView extends View {
     private boolean requested, running;
     private long lastNanos;
     private float elapsed;
-    private Bitmap sprite;
+    private final Bitmap[][] textures = new Bitmap[NIGHT + 1][2];
+    private final Bitmap[] stormCloud = new Bitmap[2], bolts = new Bitmap[2];
     private final Runnable motionRecheck = new Runnable() {
         @Override public void run() {
             if (!requested || !isAttachedToWindow()) return;
@@ -70,6 +64,7 @@ public class WeatherFxView extends View {
             if (!running) return;
             if (!shouldRun()) {
                 stopFrames();
+                invalidate(); // Remove a frozen storm pulse when reduced motion changes.
                 if (requested && mode != CLEAR && isShown()) {
                     removeCallbacks(motionRecheck);
                     postDelayed(motionRecheck, 1000L);
@@ -80,7 +75,6 @@ public class WeatherFxView extends View {
                 float dt = lastNanos == 0L ? .016f : Math.min(.05f, (nanos - lastNanos) / 1e9f);
                 lastNanos = nanos;
                 elapsed += dt;
-                step(dt / .033f);
                 postInvalidateOnAnimation();
             }
             Choreographer.getInstance().postFrameCallback(this);
@@ -94,9 +88,6 @@ public class WeatherFxView extends View {
         setClickable(false);
         setFocusable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeCap(Paint.Cap.ROUND);
-        strokePaint.setStrokeJoin(Paint.Join.ROUND);
     }
 
     public int getMode() {
@@ -113,24 +104,21 @@ public class WeatherFxView extends View {
                 DeviceProfile.get(getContext()).weatherParticles(desired)));
         if (next == mode && nextCount == count) return;
         stopFrames();
-        if (next != mode && sprite != null) {
-            // Previous cached sprite will be collected after any in-flight display list draws.
-            sprite = null;
-        }
         mode = next;
         count = nextCount;
         elapsed = 0f;
         for (int i = 0; i < count; i++) {
             // Stratify the initial positions in the visible center. Also gives the
             // static reduced-motion state an intelligible weather pattern.
-            xs[i] = .18f + .64f * (i + random.nextFloat()) / Math.max(1, count);
-            ys[i] = next == CLOUD ? .36f + .28f * random.nextFloat()
-                    : .22f + .56f * random.nextFloat();
-            if (next == CLOUD) xs[i] = WeatherEffectPolicy.cloudPosition(0f, i, count);
-            speed[i] = (near(i) ? .9f : .45f) + random.nextFloat() * .5f;
-            size[i] = .7f + random.nextFloat() * .55f;
+            xs[i] = .10f + .80f * (i + random.nextFloat()) / Math.max(1, count);
+            ys[i] = next == CLOUD ? .34f + .32f * random.nextFloat()
+                    : next == FOG ? .42f + .24f * random.nextFloat()
+                    : .13f + .74f * random.nextFloat();
+            speed[i] = (near(i) ? .94f : .51f) + random.nextFloat() * .37f;
+            size[i] = .78f + random.nextFloat() * .48f;
             phase[i] = random.nextFloat() * 6.28f;
         }
+        if (mode != CLEAR) ensureTextures();
         invalidate();
         if (requested) updateTextBounds();
         else updateRunning();
@@ -267,170 +255,139 @@ public class WeatherFxView extends View {
         return index % 3 == 0;
     }
 
-    private void step(float k) {
-        for (int i = 0; i < count; i++) {
-            float v = speed[i] * k;
-            if (mode == RAIN || mode == THUNDER) {
-                ys[i] += .045f * v;
-                xs[i] -= .0025f * v;
-                if (ys[i] > 1.14f) { ys[i] = -.14f; xs[i] = random.nextFloat(); }
-            } else if (mode == SNOW) {
-                ys[i] += .0085f * v;
-                xs[i] += (float) Math.sin(elapsed * .9f + phase[i]) * .0012f * k;
-                if (ys[i] > 1.12f) { ys[i] = -.12f; xs[i] = random.nextFloat(); }
-            } else if (mode == SUN || mode == NIGHT) {
-                ys[i] -= (mode == NIGHT ? .0007f : .003f) * v;
-                xs[i] += (float) Math.sin(elapsed * .6f + phase[i]) * .0008f * k;
-                if (ys[i] < -.12f) { ys[i] = 1.12f; xs[i] = random.nextFloat(); }
-            } else if (mode == CLOUD) {
-                xs[i] = WeatherEffectPolicy.cloudPosition(elapsed, i, count);
-            } else if (mode == FOG) {
-                xs[i] += .004f * v;
-                ys[i] += (float) Math.sin(elapsed * .3f + phase[i]) * .0003f * k;
-                if (xs[i] > 1.3f) { xs[i] = -.3f; ys[i] = .32f + .36f * random.nextFloat(); }
-            }
-            // Cloud/fog wrap outside the card. Do not send them straight back
-            // to the right edge with the precipitation/stars' wrap rule.
-            if (mode != CLOUD && mode != FOG) {
-                if (xs[i] < -.16f) xs[i] = 1.16f;
-                else if (xs[i] > 1.3f) xs[i] = -.16f;
-            }
-        }
-    }
-
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         int w = (int) textBounds.width(), h = (int) textBounds.height();
         if (!requested || mode == CLEAR || w <= 0 || h <= 0) return;
-        ensureSprite();
+        ensureTextures();
         int checkpoint = canvas.save();
         canvas.translate(textBounds.left, textBounds.top);
         canvas.clipRect(0, 0, w, h);
-        // No background, tint, full-card wash or plate: only individual fading sprites.
-        float fade = Math.max(1f, Math.min(dp(12f), Math.min(w, h) * .19f));
-        for (int i = 0; i < count; i++) {
-            boolean near = near(i);
-            float x = xs[i] * w, y = ys[i] * h;
-            float sw, sh, opacity;
-            if (mode == RAIN || mode == THUNDER) {
-                sw = dp((near ? 7f : 5f) * size[i]);
-                sh = dp((near ? 24f : 16f) * size[i]);
-                opacity = near ? .9f : .48f;
-            } else if (mode == SNOW || mode == SUN || mode == NIGHT) {
-                sw = sh = dp((near ? 9f : 5f) * size[i]);
-                opacity = near ? .9f : .5f;
-                if (mode == SUN || mode == NIGHT)
-                    opacity *= .79f + .21f * (float) Math.sin(elapsed * 1.6f + phase[i]);
-            } else if (mode == CLOUD) {
-                // A recognizable cloud silhouette at all card sizes, rather than a fading circle.
-                sw = Math.min(dp((near ? 86f : 66f) * size[i]), w * .42f);
-                sh = Math.min(sw * .50f, h * .42f);
-                sw = sh * 2f;
-                opacity = near ? .91f : .78f;
-            } else {
-                sw = dp((near ? 95f : 70f) * size[i]);
-                sh = dp((near ? 44f : 32f) * size[i]);
-                y = (.35f + .65f * ys[i]) * h;
-                opacity = .63f;
-            }
-            // Keep enough room for both side and vertical fades, even in the compact weather line.
-            sw = Math.min(sw, w * .53f);
-            sh = Math.min(sh, h * .42f);
-            float alpha = WeatherEffectPolicy.edgeOpacity(x, y, w, h, sw, sh, fade);
-            if (alpha <= 0f) continue;
-            paint.setAlpha(Math.round(255f * (mode == CLOUD ? .88f : OPACITY) * opacity * alpha));
-            spriteBounds.set(x - sw / 2f, y - sh / 2f, x + sw / 2f, y + sh / 2f);
-            canvas.drawBitmap(sprite, null, spriteBounds, paint);
+        // Keep the entire footprint within the actual text viewport, leaving its outer edge
+        // transparent. Neither fog nor storm flash may flood the card or adjacent controls.
+        float fade = Math.max(1f, Math.min(dp(9f), Math.min(w, h) * .13f));
+        if (mode == THUNDER) drawStorm(canvas, w, h, fade);
+        if (mode == SUN) {
+            float diameter = Math.min(dp(50f), Math.min(w * .29f, h * .61f));
+            float sunX = w * (.31f + .03f * (float)Math.sin(elapsed * .14f));
+            drawTexture(canvas, textures[SUN][0], sunX, h * .39f,
+                    diameter, diameter, w, h, fade, .60f);
         }
-        if (mode == THUNDER) drawLightning(canvas, w, h);
+
+        // Paint distant particles first, near particles last; all depths move independently.
+        for (int layer = 0; layer < 2; layer++) {
+            for (int i = 0; i < count; i++) {
+                boolean close = near(i);
+                if (close != (layer == 1)) continue;
+                float x = WeatherFxMotion.x(mode, elapsed, xs[i], speed[i], phase[i], i, count) * w;
+                float y = WeatherFxMotion.y(mode, elapsed, ys[i], speed[i], phase[i]) * h;
+                float sw, sh, opacity;
+                int variant = close ? 0 : 1;
+                if (mode == RAIN || mode == THUNDER) {
+                    sh = dp((close ? 27f : 17f) * size[i]);
+                    sh = Math.min(sh, h * .44f);
+                    sw = sh * (48f / 112f);
+                    opacity = close ? .94f : .65f;
+                } else if (mode == SNOW) {
+                    sw = sh = Math.min(dp((close ? 8.5f : 5f) * size[i]), h * .28f);
+                    opacity = close ? .96f : .71f;
+                } else if (mode == NIGHT) {
+                    sw = sh = Math.min(dp((close ? 7f : 4.5f) * size[i]), h * .25f);
+                    opacity = (close ? .83f : .62f) * WeatherFxMotion.twinkle(elapsed, phase[i]);
+                } else if (mode == SUN) {
+                    sw = sh = Math.min(dp((close ? 11f : 6f) * size[i]), h * .32f);
+                    opacity = (close ? .75f : .50f) * WeatherFxMotion.twinkle(elapsed, phase[i]);
+                } else if (mode == CLOUD) {
+                    sw = Math.min(dp((close ? 90f : 72f) * size[i]), w * .42f);
+                    sh = Math.min(sw * .50f, h * .44f);
+                    sw = sh * 2f;
+                    opacity = close ? .89f : .67f;
+                    variant = i & 1;
+                } else { // FOG
+                    sw = Math.min(dp((close ? 120f : 85f) * size[i]), w * .46f);
+                    sh = Math.min(sw * .34f, h * .34f);
+                    opacity = close ? .75f : .57f;
+                    variant = i & 1;
+                }
+                sw = Math.min(sw, w * .53f);
+                sh = Math.min(sh, h * .44f);
+                drawTexture(canvas, textures[mode][variant], x, y, sw, sh, w, h, fade, opacity);
+            }
+        }
         canvas.restoreToCount(checkpoint);
     }
 
-    private void ensureSprite() {
-        if (sprite != null) return;
-        if (mode == RAIN || mode == THUNDER) {
-            int w = Math.max(6, Math.round(dp(7))), h = Math.max(14, Math.round(dp(26)));
-            sprite = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new LinearGradient(0, 0, 0, h, 0x00FFFFFF, 0xE0DAEFFF, Shader.TileMode.CLAMP));
-            p.setStrokeWidth(Math.max(1f, dp(1.3f)));
-            p.setStrokeCap(Paint.Cap.ROUND);
-            new Canvas(sprite).drawLine(w * .7f, dp(1), w * .3f, h - dp(1), p);
-        } else if (mode == CLOUD) {
-            sprite = Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(sprite);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            Path cloud = new Path();
-            cloud.moveTo(22f, 53f);
-            cloud.cubicTo(5f, 53f, 2f, 29f, 25f, 26f);
-            cloud.cubicTo(28f, 11f, 43f, 7f, 54f, 18f);
-            cloud.cubicTo(65f, -1f, 93f, 5f, 96f, 27f);
-            cloud.cubicTo(124f, 22f, 130f, 52f, 106f, 53f);
-            cloud.close();
-            // Tint and thin shaded edge give definition against both bright and dark wallpaper.
-            p.setStyle(Paint.Style.FILL);
-            p.setShader(new LinearGradient(0f, 5f, 0f, 54f,
-                    new int[]{0xFFE5EEF7, 0xFFD4DDE8, 0xFF899BAE},
-                    new float[]{0f, .52f, 1f}, Shader.TileMode.CLAMP));
-            c.drawPath(cloud, p);
-            p.setShader(null);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(1.7f);
-            p.setColor(0xB050647A);
-            c.drawPath(cloud, p);
-        } else if (mode == NIGHT) {
-            int px = Math.max(16, Math.round(dp(16)));
-            sprite = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(sprite);
-            float r = px / 2f;
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new RadialGradient(r, r, r, 0xD4CDE5FF, 0x00CDE5FF, Shader.TileMode.CLAMP));
-            c.drawCircle(r, r, r, p);
-            p.setShader(null);
-            p.setColor(0xE8F4F8FF);
-            Path star = new Path();
-            star.moveTo(r, r * .19f);
-            star.lineTo(r * 1.16f, r * .84f);
-            star.lineTo(r * 1.70f, r);
-            star.lineTo(r * 1.16f, r * 1.16f);
-            star.lineTo(r, r * 1.81f);
-            star.lineTo(r * .84f, r * 1.16f);
-            star.lineTo(r * .30f, r);
-            star.lineTo(r * .84f, r * .84f);
-            star.close();
-            c.drawPath(star, p);
-        } else {
-            int px = Math.max(12, Math.round(dp(mode == CLOUD || mode == FOG ? 40 : 14)));
-            int color = mode == SUN ? 0xE6FFDC88 : mode == FOG ? 0x90D7E3EE
-                    : 0xE6FFFFFF;
-            sprite = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            float r = px / 2f;
-            p.setShader(new RadialGradient(r, r, r, color, color & 0x00FFFFFF, Shader.TileMode.CLAMP));
-            new Canvas(sprite).drawCircle(r, r, r, p);
+    /** The localized cloud illumination and thin forked bolt sit behind the rain layer. */
+    private void drawStorm(Canvas canvas, int w, int h, float fade) {
+        float cloudW = Math.min(dp(82f), Math.min(w * .41f, h * .85f));
+        float cloudH = Math.min(cloudW * .50f, h * .35f);
+        float x1 = WeatherEffectPolicy.cloudPosition(elapsed * .55f, 0, 3) * w;
+        float x2 = WeatherEffectPolicy.cloudPosition(elapsed * .55f, 1, 3) * w;
+        float x3 = WeatherEffectPolicy.cloudPosition(elapsed * .55f, 2, 3) * w;
+        drawTexture(canvas, stormCloud[0], x1, h * .31f, cloudW, cloudH, w, h, fade, .81f);
+        drawTexture(canvas, stormCloud[1], x2, h * .27f, cloudW, cloudH, w, h, fade, .78f);
+        drawTexture(canvas, stormCloud[0], x3, h * .32f, cloudW, cloudH, w, h, fade, .74f);
+
+        float flash = running ? WeatherFxMotion.flash(elapsed) : 0f;
+        if (flash <= .005f) return;
+        float x = WeatherFxMotion.flashX(elapsed) * w;
+        int variant = WeatherFxMotion.flashVariant(elapsed);
+        // Brighten only a small, textured cloud at the strike origin. Never tint the screen.
+        drawTexture(canvas, textures[CLOUD][variant], x, h * .29f,
+                cloudW, cloudH, w, h, fade, .58f * flash);
+        float boltH = h * .73f;
+        float boltW = Math.min(w * .40f, boltH * .84f);
+        drawTexture(canvas, bolts[variant], x, h * .50f,
+                boltW, boltH, w, h, Math.max(1f, fade * .65f), .82f * flash);
+    }
+
+    private void drawTexture(Canvas canvas, Bitmap bitmap, float x, float y, float sw, float sh,
+                             int w, int h, float fade, float opacity) {
+        if (bitmap == null || sw <= 0f || sh <= 0f) return;
+        float alpha = WeatherEffectPolicy.edgeOpacity(x, y, w, h, sw, sh, fade) * opacity;
+        if (alpha <= .005f) return;
+        paint.setAlpha(Math.min(255, Math.round(255f * alpha)));
+        spriteBounds.set(x - sw / 2f, y - sh / 2f, x + sw / 2f, y + sh / 2f);
+        canvas.drawBitmap(bitmap, null, spriteBounds, paint);
+    }
+
+    private void ensureTextures() {
+        if (mode == CLEAR) return;
+        for (int i = 0; i < 2; i++) {
+            if (textures[mode][i] == null) {
+                if (mode == THUNDER) {
+                    if (textures[RAIN][i] == null) textures[RAIN][i] = bitmap(WeatherFxArt.make(RAIN, i));
+                    textures[mode][i] = textures[RAIN][i];
+                } else {
+                    textures[mode][i] = mode == CLOUD ? cloudBitmap(i, false) : mode == FOG ? fogBitmap(i)
+                            : bitmap(WeatherFxArt.make(mode, i));
+                }
+            }
+            if (mode == THUNDER) {
+                if (stormCloud[i] == null) stormCloud[i] = cloudBitmap(i, true);
+                if (textures[CLOUD][i] == null) textures[CLOUD][i] = cloudBitmap(i, false);
+                if (bolts[i] == null) bolts[i] = bitmap(WeatherFxArt.lightning(i));
+            }
         }
     }
 
-    private void drawLightning(Canvas canvas, int w, int h) {
-        float phase = elapsed % 6.4f;
-        float flash = phase < .18f ? (float) Math.sin(phase / .18f * Math.PI)
-                : phase > .30f && phase < .42f ? .65f * (float) Math.sin((phase - .30f) / .12f * Math.PI) : 0f;
-        if (flash <= .01f) return;
-        int cycle = (int) (elapsed / 6.4f);
-        float x = w * (.30f + .4f * ((cycle * 37 + 13) % 100) / 100f);
-        float top = h * .18f, bottom = h * .7f;
-        boltPath.reset();
-        boltPath.moveTo(x, top);
-        for (int i = 1; i <= 5; i++) {
-            float dx = (float) Math.sin(cycle * 1.7f + i * 2.3f) * w * .035f;
-            boltPath.lineTo(x + dx, top + (bottom - top) * i / 5f);
-        }
-        strokePaint.setColor(Color.argb((int) (120 * flash), 180, 215, 255));
-        strokePaint.setStrokeWidth(dp(2.4f));
-        canvas.drawPath(boltPath, strokePaint);
-        strokePaint.setColor(Color.argb((int) (165 * flash), 248, 252, 255));
-        strokePaint.setStrokeWidth(dp(1.1f));
-        canvas.drawPath(boltPath, strokePaint);
+    // Original photoreal alpha textures; retain the compact procedural version only
+    // as a decoder fallback. nodpi resources avoid device-density-dependent upscaling.
+    private Bitmap cloudBitmap(int variant, boolean storm) {
+        int res = storm ? (variant == 0 ? R.drawable.weather_storm_0 : R.drawable.weather_storm_1)
+                : (variant == 0 ? R.drawable.weather_cloud_0 : R.drawable.weather_cloud_1);
+        Bitmap art = BitmapFactory.decodeResource(getResources(), res);
+        return art != null ? art : bitmap(WeatherFxArt.cloud(variant, storm));
+    }
+
+    private Bitmap fogBitmap(int variant) {
+        int res = variant == 0 ? R.drawable.weather_fog_0 : R.drawable.weather_fog_1;
+        Bitmap art = BitmapFactory.decodeResource(getResources(), res);
+        return art != null ? art : bitmap(WeatherFxArt.make(FOG, variant));
+    }
+
+    private static Bitmap bitmap(WeatherFxArt.Texture art) {
+        return Bitmap.createBitmap(art.pixels, art.width, art.height, Bitmap.Config.ARGB_8888);
     }
 
     private float dp(float value) {

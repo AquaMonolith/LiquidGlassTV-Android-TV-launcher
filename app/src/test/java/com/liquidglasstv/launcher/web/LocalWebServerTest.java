@@ -16,7 +16,7 @@ import static org.junit.Assert.*;
 public class LocalWebServerTest {
     private static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }
     private static class Host implements LocalWebServer.Host {
-        final AtomicInteger updates = new AtomicInteger(), frames = new AtomicInteger(), cards = new AtomicInteger();
+        final AtomicInteger updates = new AtomicInteger(), frames = new AtomicInteger(), cards = new AtomicInteger(), backups = new AtomicInteger();
         final CountDownLatch ended = new CountDownLatch(1);
         public byte[] settings() { return bytes("{}"); }
         public byte[] update(String body) {
@@ -25,6 +25,11 @@ public class LocalWebServerTest {
         }
         public byte[] frame() { frames.incrementAndGet(); return bytes("test-frame"); }
         public byte[] wallpaper(int i) { return i == 0 ? bytes("thumb") : null; }
+        public byte[] backups() { return bytes("{}"); }
+        public byte[] applyBackup(String body) {
+            if (!"confirmed-backup".equals(body) && body.length()!=5000) throw new IllegalArgumentException();
+            backups.incrementAndGet(); return bytes("{}");
+        }
         public byte[] optimization() { return bytes("{}"); }
         public byte[] openOptimizationCard(String body) {
             if (!"confirmed-card".equals(body)) throw new IllegalArgumentException();
@@ -108,6 +113,25 @@ public class LocalWebServerTest {
             status(404, request(server, "POST", "/api/optimization/shell", token, origin, null, "confirmed-card"));
             status(200, request(server, "POST", "/api/optimization", token, origin, null, "confirmed-card"));
             assertEquals(1, host.cards.get());
+        }
+    }
+
+    @Test public void backupsShareAuthenticationAndOnlyBackupEndpointHasLargerBound() throws Exception {
+        Host host = new Host();
+        try (LocalWebServer server = server(host, 60_000)) {
+            String origin = server.addressUrl(), token = URI.create(server.pairingUrl()).getFragment();
+            status(401, request(server,"GET","/api/backup",null,null,null,null));
+            status(401, request(server,"POST","/api/backup",null,origin,null,"confirmed-backup"));
+            status(403, request(server,"POST","/api/backup",token,null,null,"confirmed-backup"));
+            status(403, request(server,"POST","/api/backup",token,"http://evil.example",null,"confirmed-backup"));
+            status(200, request(server,"GET","/api/backup",token,null,null,null));
+            status(400, request(server,"POST","/api/backup",token,origin,null,"arbitrary"));
+            char[] chars = new char[5000]; java.util.Arrays.fill(chars,'x');
+            String body = new String(chars);
+            status(400, request(server,"POST","/api/settings",token,origin,null,body));
+            status(200, request(server,"POST","/api/backup",token,origin,null,body));
+            status(200, request(server,"POST","/api/backup",token,origin,null,"confirmed-backup"));
+            assertEquals(2,host.backups.get());
         }
     }
 
