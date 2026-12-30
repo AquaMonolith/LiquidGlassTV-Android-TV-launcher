@@ -84,6 +84,7 @@ import com.liquidglasstv.launcher.ui.AmbientPosition;
 import com.liquidglasstv.launcher.ui.ControlCenterMotion;
 import com.liquidglasstv.launcher.ui.HomeQuickPanelController;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
+import com.liquidglasstv.launcher.ui.LauncherDialogs;
 import com.liquidglasstv.launcher.update.ApkInstallReceiver;
 import com.liquidglasstv.launcher.update.ApkInstaller;
 import com.liquidglasstv.launcher.update.BundledApk;
@@ -321,6 +322,15 @@ public class MainActivity extends Activity {
     private boolean updateInProgress = false;
     private boolean receiverInstallInProgress = false;
     private AlertDialog lastModalDialog;
+    private final LauncherDialogs launcherDialogs = new LauncherDialogs(this::dismissActiveDialogs);
+    private long homeGeneration;
+    private boolean homeReceiverRegistered;
+    private final BroadcastReceiver homeReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(intent.getAction())
+                    && "homekey".equals(intent.getStringExtra("reason"))) dismissActiveDialogs();
+        }
+    };
     private TextView settingsBadge;
     private TextView ccUpdatesBadge;
     private TextView settingsTitleRef;
@@ -525,6 +535,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        IntentFilter homeFilter = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(homeReceiver, homeFilter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(homeReceiver, homeFilter);
+        homeReceiverRegistered = true;
         setContentView(R.layout.activity_main);
         // Keep the display active while the launcher (including its own screensaver) is visible.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -703,7 +717,7 @@ public class MainActivity extends Activity {
             return;
         }
         String[] types = {"oled", "standard", "unknown"};
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = launcherDialogs.builder(this)
                 .setTitle(R.string.display_type_title)
                 .setItems(new String[]{getString(R.string.display_type_oled),
                         getString(R.string.display_type_standard),
@@ -722,7 +736,8 @@ public class MainActivity extends Activity {
 
     private void continueInitialPrompts() {
         ensureReceiverInstalled();
-        handler.postDelayed(this::maybeAskDynamicIslandPermission, 1200L);
+        final long request = homeGeneration;
+        handler.postDelayed(() -> { if (request == homeGeneration) maybeAskDynamicIslandPermission(); }, 1200L);
     }
 
     @Override
@@ -1005,10 +1020,11 @@ public class MainActivity extends Activity {
 
     /** Позволяет установить приёмник по нажатию на его плитку, даже если первый запрос пропущен. */
     private void showReceiverInstallDialog(final boolean fromTile) {
+        final long request = homeGeneration;
         handler.post(new Runnable() {
             @Override public void run() {
-                if (isFinishing() || isReceiverInstalled() || receiverInstallInProgress) return;
-                AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this)
+                if (request != homeGeneration || isFinishing() || isReceiverInstalled() || receiverInstallInProgress) return;
+                AlertDialog.Builder builder = launcherDialogs.builder(MainActivity.this)
                         .setTitle(getString(R.string.lgt_016))
                         .setMessage(getString(R.string.lgt_017))
                         .setPositiveButton(getString(R.string.lgt_018), new DialogInterface.OnClickListener() {
@@ -1089,7 +1105,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(10));
         bp.topMargin = dpToPx(14);
         box.addView(bar, bp);
-        final AlertDialog progress = new AlertDialog.Builder(this).setView(box).setCancelable(true).create();
+        final AlertDialog progress = launcherDialogs.builder(this).setView(box).setCancelable(true).create();
         if (progress.getWindow() != null) {
             progress.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
@@ -1310,10 +1326,14 @@ public class MainActivity extends Activity {
             unregisterReceiver(packageChanges);
             packagesReceiverRegistered = false;
         }
+        if (homeReceiverRegistered) {
+            unregisterReceiver(homeReceiver);
+            homeReceiverRegistered = false;
+        }
+        launcherDialogs.dismissAll();
         appsExecutor.shutdownNow();
         appsCallbacks.clear();
         if (appArtwork != null) appArtwork.close();
-        if (appsDialog != null) appsDialog.dismiss();
         if (wallpaperLoader != null) wallpaperLoader.close();
         if (wallpaperPreviewLoader != null) wallpaperPreviewLoader.close();
         stopAmbientMotion();
@@ -1338,6 +1358,10 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int powerKey = event.getKeyCode();
+        if (powerKey == KeyEvent.KEYCODE_HOME) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) dismissActiveDialogs();
+            return true;
+        }
         if (powerKey == KeyEvent.KEYCODE_POWER || powerKey == KeyEvent.KEYCODE_TV_POWER
                 || powerKey == KeyEvent.KEYCODE_SLEEP || powerKey == KeyEvent.KEYCODE_WAKEUP) {
             return super.dispatchKeyEvent(event);
@@ -1414,10 +1438,11 @@ public class MainActivity extends Activity {
     }
 
     private void dismissActiveDialogs() {
-        if (lastModalDialog != null && lastModalDialog.isShowing()) lastModalDialog.dismiss();
-        if (settingsPanelDialog != null && settingsPanelDialog.isShowing()) settingsPanelDialog.dismiss();
-        if (hubDialog != null && hubDialog.isShowing()) hubDialog.dismiss();
+        homeGeneration++;
+        appsCallbacks.clear();
+        launcherDialogs.dismissAll();
         if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) hideAmbient();
+        if (isSleeping()) wakeFromSleep();
     }
 
     
@@ -1790,7 +1815,7 @@ public class MainActivity extends Activity {
         buttons.addView(done);
         box.addView(buttons);
 
-        final AlertDialog dialog = new AlertDialog.Builder(this)
+        final AlertDialog dialog = launcherDialogs.builder(this)
                 .setTitle(R.string.constructor).setView(box).create();
         dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
             @Override public boolean onKey(DialogInterface d, int keyCode, KeyEvent event) {
@@ -2282,7 +2307,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < keys.length; i++) {
             if (keys[i].equals(cur)) checked = i;
         }
-        new AlertDialog.Builder(this)
+        launcherDialogs.builder(this)
                 .setTitle(R.string.sort_apps)
                 .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
@@ -2728,30 +2753,18 @@ public class MainActivity extends Activity {
     }
 
     private List<Integer> slideshowSelection() {
-        List<Integer> result = new ArrayList<Integer>();
-        String raw = prefs.getString(KEY_SLIDESHOW_SET, "");
-        if (raw.length() == 0) {
-            for (int i = 0; i < WALLPAPER_COUNT; i++) result.add(i);
-            return result;
-        }
-        for (String part : raw.split(",")) {
-            try {
-                int idx = Integer.parseInt(part.trim());
-                if (idx >= 0 && idx < WALLPAPER_COUNT && !result.contains(idx)) result.add(idx);
-            } catch (Exception ignored) {}
-        }
-        return result;
+        return WallpaperSelection.decodeSlideshow(prefs.getString(KEY_SLIDESHOW_SET, ""));
     }
 
     private String slideshowCountLabel() {
         int n = slideshowSelection().size();
-        return n + getString(R.string.lgt_042);
+        return getString(R.string.wallpaper_selected_count, n, WALLPAPER_COUNT);
     }
 
     private void scheduleSlideshow() {
         handler.removeCallbacks(slideshowTick);
         if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) return;
-        if (!prefs.getBoolean(KEY_SLIDESHOW, false)) return;
+        if (!prefs.getBoolean(KEY_SLIDESHOW, false) || slideshowSelection().isEmpty()) return;
         int intervalIndex = prefs.getInt(KEY_SLIDESHOW_INTERVAL, 1);
         if (intervalIndex < 0 || intervalIndex >= SLIDESHOW_MS.length) intervalIndex = 1;
         handler.postDelayed(slideshowTick, SLIDESHOW_MS[intervalIndex]);
@@ -2762,9 +2775,9 @@ public class MainActivity extends Activity {
         int current = "wallpaper".equals(prefs.getString(KEY_BG_TYPE, "wallpaper"))
                 ? prefs.getInt(KEY_WALLPAPER, -1) : -1;
         if (current >= 0 && current < WALLPAPER_COUNT) selected.add(current);
-        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, WALLPAPERS,
+        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, launcherDialogs.builder(this), WALLPAPERS,
                 getResources().getStringArray(R.array.wallpaper_names), selected, false,
-                R.string.lgt_100, selection -> {
+                R.string.lgt_100, null, selection -> {
                     int index = selection.get(0);
                     prefs.edit().putString(KEY_BG_TYPE, "wallpaper").putInt(KEY_WALLPAPER, index).apply();
                     applyBackground();
@@ -2820,7 +2833,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         lastModalDialog = dialog;
         if (wallpaperPreviewLoader != null) wallpaperPreviewLoader.close();
         final WallpaperLoader previewLoader = new WallpaperLoader(this, true);
@@ -3038,7 +3051,7 @@ public class MainActivity extends Activity {
         scroll.addView(body);
         right.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(shell).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(shell).create();
         settingsDialogOpen = true;
         settingsPanelDialog = dialog;
         lastModalDialog = dialog;
@@ -3099,7 +3112,7 @@ public class MainActivity extends Activity {
         });
         dialog.setOnKeyListener((d, code, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (code == KeyEvent.KEYCODE_HOME) { d.dismiss(); return true; }
+            if (code == KeyEvent.KEYCODE_HOME) { dismissActiveDialogs(); return true; }
             if (code == KeyEvent.KEYCODE_BACK && body.hasFocus()) {
                 rows[selected[0]].requestFocus();
                 return true;
@@ -3130,7 +3143,7 @@ public class MainActivity extends Activity {
         final ScrollView scroll = (ScrollView) view.findViewById(R.id.settingsScroll);
         final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         final Runnable[] resize = new Runnable[1];
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         settingsDialogOpen = true;
         settingsPanelDialog = dialog;
         lastModalDialog = dialog;
@@ -3145,7 +3158,7 @@ public class MainActivity extends Activity {
         dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
             @Override public boolean onKey(DialogInterface d, int code, KeyEvent event) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_HOME) {
-                    d.dismiss();
+                    dismissActiveDialogs();
                     return true;
                 }
                 return false;
@@ -3893,7 +3906,7 @@ public class MainActivity extends Activity {
                 getString(R.string.lgt_023), getString(R.string.lgt_024), getString(R.string.lgt_025),
                 getString(R.string.lgt_026), getString(R.string.lgt_027), getString(R.string.lgt_028)
         };
-        new AlertDialog.Builder(this)
+        launcherDialogs.builder(this)
                 .setTitle(getString(R.string.lgt_097))
                 .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
@@ -3946,7 +3959,7 @@ public class MainActivity extends Activity {
         String msg = getString(R.string.lgt_123)
                 + getString(R.string.lgt_124)
                 + getString(R.string.lgt_125);
-        final AlertDialog d = new AlertDialog.Builder(this)
+        final AlertDialog d = launcherDialogs.builder(this)
                 .setTitle(getString(R.string.lgt_112))
                 .setMessage(msg)
                 .setPositiveButton(getString(R.string.lgt_126), new DialogInterface.OnClickListener() {
@@ -3994,7 +4007,7 @@ public class MainActivity extends Activity {
                 sb.append("… ").append(getString(R.string.lgt_134)).append(plan.size() - limit);
             }
         }
-        AlertDialog d = new AlertDialog.Builder(this)
+        AlertDialog d = launcherDialogs.builder(this)
                 .setTitle(getString(R.string.lgt_112))
                 .setMessage(sb.toString())
                 .setPositiveButton(plan.isEmpty() ? null : getString(R.string.lgt_135), new DialogInterface.OnClickListener() {
@@ -4076,7 +4089,7 @@ public class MainActivity extends Activity {
         box.addView(input, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        final AlertDialog dialog = new AlertDialog.Builder(this)
+        final AlertDialog dialog = launcherDialogs.builder(this)
                 .setTitle(R.string.receiver_name_title)
                 .setView(box)
                 .setPositiveButton(getString(R.string.lgt_142), null)
@@ -4093,7 +4106,7 @@ public class MainActivity extends Activity {
         dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
             @Override public boolean onKey(DialogInterface d, int code, KeyEvent event) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_HOME) {
-                    d.dismiss();
+                    dismissActiveDialogs();
                     return true;
                 }
                 return false;
@@ -4207,6 +4220,7 @@ public class MainActivity extends Activity {
     }
 
     private void checkForUpdates(final boolean manual, final Runnable onDone) {
+        final long request = homeGeneration;
         if (manual) Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override public void run() {
@@ -4268,14 +4282,14 @@ public class MainActivity extends Activity {
                     @Override public void run() {
                         applyUpdateBadge(found);
                         if (onDone != null) onDone.run();
-                        if (manual) {
+                        if (manual && request == homeGeneration && activityResumed) {
                             String msg = found
                                     ? getString(R.string.update_available, prefs.getString(KEY_UPDATE_VERSION, ""))
                                       + (prefs.getString(KEY_UPDATE_CHANGELOG, "").trim().isEmpty()
                                          ? "" : "\n\n" + prefs.getString(KEY_UPDATE_CHANGELOG, "").trim())
                                     : (err != null && !err.isEmpty()
                                         ? err : getString(R.string.update_up_to_date, APP_VERSION));
-                            new AlertDialog.Builder(MainActivity.this)
+                            launcherDialogs.builder(MainActivity.this)
                                     .setTitle(R.string.check_update)
                                     .setMessage(msg)
                                     .setPositiveButton(found ? R.string.update_install : android.R.string.ok,
@@ -4319,7 +4333,7 @@ public class MainActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         box.addView(hint);
 
-        final AlertDialog d = new AlertDialog.Builder(this)
+        final AlertDialog d = launcherDialogs.builder(this)
                 .setTitle(getString(R.string.lgt_147))
                 .setView(box)
                 .setPositiveButton(android.R.string.ok, null)
@@ -4335,7 +4349,7 @@ public class MainActivity extends Activity {
         if (found) {
             msg = getString(R.string.update_available, prefs.getString(KEY_UPDATE_VERSION, "")) + "\n" + msg;
         }
-        final AlertDialog d = new AlertDialog.Builder(this)
+        final AlertDialog d = launcherDialogs.builder(this)
                 .setTitle(R.string.check_update)
                 .setMessage(msg)
                 .setPositiveButton(found ? getString(R.string.update_install) : getString(R.string.lgt_148),
@@ -4372,7 +4386,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(10));
         bp.topMargin = dpToPx(14);
         box.addView(bar, bp);
-        final AlertDialog progress = new AlertDialog.Builder(this).setView(box).setCancelable(true).create();
+        final AlertDialog progress = launcherDialogs.builder(this).setView(box).setCancelable(true).create();
         if (progress.getWindow() != null) {
             progress.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
@@ -4571,7 +4585,7 @@ public class MainActivity extends Activity {
         if (prefs.getBoolean(KEY_DI_PROMPTED, false)) return;
         if (isFinishing() || isDestroyed()) return;
         prefs.edit().putBoolean(KEY_DI_PROMPTED, true).commit();
-        final AlertDialog d = new AlertDialog.Builder(this)
+        final AlertDialog d = launcherDialogs.builder(this)
                 .setTitle(R.string.di_permission_title)
                 .setMessage(R.string.di_permission_msg)
                 .setPositiveButton(R.string.di_permission_open, new DialogInterface.OnClickListener() {
@@ -4634,7 +4648,7 @@ public class MainActivity extends Activity {
     }
 
     private void showLauncherServiceMenu(final AlertDialog settingsDialog) {
-        final AlertDialog serviceDialog = new AlertDialog.Builder(this)
+        final AlertDialog serviceDialog = launcherDialogs.builder(this)
                 .setTitle(R.string.launcher_service)
                 .setItems(new String[]{getString(R.string.restart_launcher)}, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface menu, int which) {
@@ -4671,7 +4685,7 @@ public class MainActivity extends Activity {
             memoryStatus.setText(getString(R.string.lgt_160) + formatBytes(mi.availMem) + " · "+ (int)(100L * mi.availMem / Math.max(1L, mi.totalMem)) + getString(R.string.lgt_161));
         }
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         hubDialog = dialog;
         lastModalDialog = dialog;
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -4681,7 +4695,8 @@ public class MainActivity extends Activity {
             @Override public boolean onKey(DialogInterface d, int code, KeyEvent event) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN
                         && (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME)) {
-                    d.dismiss();
+                    if (code == KeyEvent.KEYCODE_HOME) dismissActiveDialogs();
+                    else d.dismiss();
                     return true;
                 }
                 return false;
@@ -4804,7 +4819,7 @@ public class MainActivity extends Activity {
                 getString(R.string.sleep_off), getString(R.string.sleep_5),
                 getString(R.string.sleep_10), getString(R.string.sleep_30)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.sleep_timer)
+        launcherDialogs.builder(this).setTitle(R.string.sleep_timer)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) cancelSleep(status);
@@ -4933,7 +4948,7 @@ public class MainActivity extends Activity {
     }
 
     private void showColorDialog() {
-        new AlertDialog.Builder(this).setTitle(R.string.solid_background)
+        launcherDialogs.builder(this).setTitle(R.string.solid_background)
                 .setSingleChoiceItems(R.array.background_names, prefs.getInt(KEY_COLOR, 0),
                         new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) {
@@ -4949,7 +4964,7 @@ public class MainActivity extends Activity {
                 prefs.getBoolean(KEY_SLIDESHOW, false) ? getString(R.string.slideshow_off) : getString(R.string.slideshow_on),
                 getString(R.string.slideshow_pick), getString(R.string.slideshow_interval)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.slideshow)
+        launcherDialogs.builder(this).setTitle(R.string.slideshow)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) {
@@ -4959,7 +4974,7 @@ public class MainActivity extends Activity {
                         } else if (which == 1) {
                             showSlideshowPicker();
                         } else {
-                            new AlertDialog.Builder(MainActivity.this).setTitle(R.string.slideshow_interval)
+                            launcherDialogs.builder(MainActivity.this).setTitle(R.string.slideshow_interval)
                                     .setSingleChoiceItems(R.array.slideshow_intervals, prefs.getInt(KEY_SLIDESHOW_INTERVAL, 1),
                                             new DialogInterface.OnClickListener() {
                                                 @Override public void onClick(DialogInterface d, int w) {
@@ -4975,17 +4990,11 @@ public class MainActivity extends Activity {
     }
 
     private void showSlideshowPicker() {
-        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, WALLPAPERS,
+        com.liquidglasstv.launcher.ui.WallpaperGallery.show(this, launcherDialogs.builder(this), WALLPAPERS,
                 getResources().getStringArray(R.array.wallpaper_names), slideshowSelection(), true,
-                R.string.slideshow_pick, selected -> {
-                    StringBuilder sb = new StringBuilder();
-                    for (Integer i : selected) {
-                        if (sb.length() > 0) sb.append(",");
-                        sb.append(i);
-                    }
-                    prefs.edit().putString(KEY_SLIDESHOW_SET, sb.toString()).apply();
+                R.string.slideshow_pick, this::refreshSettingsSection, selected -> {
+                    prefs.edit().putString(KEY_SLIDESHOW_SET, WallpaperSelection.encodeSlideshow(selected)).apply();
                     scheduleSlideshow();
-                    refreshSettingsSection();
                 });
     }
 
@@ -4994,7 +5003,7 @@ public class MainActivity extends Activity {
                 getString(R.string.weather_auto), getString(R.string.weather_city),
                 getString(R.string.weather_coords), getString(R.string.weather_refresh)
         };
-        new AlertDialog.Builder(this).setTitle(R.string.weather_settings)
+        launcherDialogs.builder(this).setTitle(R.string.weather_settings)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) {
@@ -5012,7 +5021,7 @@ public class MainActivity extends Activity {
     }
 
     private void showCityPicker() {
-        new AlertDialog.Builder(this).setTitle(R.string.weather_city)
+        launcherDialogs.builder(this).setTitle(R.string.weather_city)
                 .setItems(R.array.weather_cities, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         String[] coords = getResources().getStringArray(R.array.weather_city_slugs);
@@ -5030,7 +5039,7 @@ public class MainActivity extends Activity {
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         input.setHint("55.75, 37.61");
         input.setText(prefs.getString(KEY_WEATHER_VALUE, ""));
-        new AlertDialog.Builder(this).setTitle(R.string.weather_coords).setView(input)
+        launcherDialogs.builder(this).setTitle(R.string.weather_coords).setView(input)
                 .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         prefs.edit().putString(KEY_WEATHER_MODE, "coords")
@@ -5718,7 +5727,7 @@ public class MainActivity extends Activity {
         blp.topMargin = dpToPx(8);
         root.addView(done, blp);
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(root).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(root).create();
         holder[0] = dialog;
         lastModalDialog = dialog;
         done.setOnClickListener(new View.OnClickListener() {
@@ -5886,7 +5895,7 @@ public class MainActivity extends Activity {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_favorites, null);
         final LinearLayout list = (LinearLayout) view.findViewById(R.id.favManagerList);
 
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         for (int i = 0; i < apps.size(); i++) {
             final AppInfo app = apps.get(i);
             View row = LayoutInflater.from(this).inflate(R.layout.fav_manager_item, null);
@@ -5917,7 +5926,7 @@ public class MainActivity extends Activity {
         if (visible.isEmpty()) return;
         final CharSequence[] names = new CharSequence[visible.size()];
         for (int i = 0; i < visible.size(); i++) names[i] = visible.get(i).label;
-        new AlertDialog.Builder(this).setTitle(R.string.hide_app)
+        launcherDialogs.builder(this).setTitle(R.string.hide_app)
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         AppInfo app = visible.get(which);
@@ -5941,7 +5950,7 @@ public class MainActivity extends Activity {
         }
         final CharSequence[] names = new CharSequence[hiddenApps.size()];
         for (int i = 0; i < hiddenApps.size(); i++) names[i] = hiddenApps.get(i).label;
-        new AlertDialog.Builder(this).setTitle(R.string.restore_hidden)
+        launcherDialogs.builder(this).setTitle(R.string.restore_hidden)
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         AppInfo app = hiddenApps.get(which);
@@ -6063,7 +6072,7 @@ public class MainActivity extends Activity {
             return true;
         });
 
-        AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
         appsDialog = dialog;
         dialog.setOnDismissListener(d -> {
             appArtwork.cancelPending();
