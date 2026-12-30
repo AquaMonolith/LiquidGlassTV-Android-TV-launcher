@@ -183,6 +183,8 @@
     <string name="greeting_morning">Доброе утро</string>
     <string name="greeting_day">Добрый день</string>
     <string name="greeting_evening">Добрый вечер</string>
+    <string name="cc_wifi_title">Wi-Fi</string>
+    <string name="cc_wifi_settings">Настройки сети</string>
     <string name="cc_wifi_signal">Подключен · %1$s · Сигнал %2$d/5</string>
     <string name="cc_wifi_no_signal">Подключен · %1$s</string>
     <string name="cc_bluetooth_hint">Настройки Bluetooth</string>

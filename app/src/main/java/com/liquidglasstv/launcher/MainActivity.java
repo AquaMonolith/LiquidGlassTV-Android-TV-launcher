@@ -85,6 +85,7 @@ import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
 import com.liquidglasstv.launcher.ui.GlassDesign;
 import com.liquidglasstv.launcher.ui.HomeComposition;
+import com.liquidglasstv.launcher.ui.ControlCenterMotion;
 import com.liquidglasstv.launcher.ui.HomeQuickPanelController;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
 import com.liquidglasstv.launcher.update.ApkInstallReceiver;
@@ -2457,117 +2458,16 @@ public class MainActivity extends Activity {
         }
     }
 
-    private boolean animOnForFocus(View view) {
-        return AnimPolicy.enabled(view.getContext()) && DeviceProfile.get(this).tier() != DeviceProfile.Tier.LOW;
-    }
-
-    private enum ControlGlyphMotion {
-        BLUETOOTH, SOUND, MEMORY, CHANNELS, LAUNCHER, UPDATE, GEAR, SLEEP, AIRPLAY
-    }
-
-    private void bindControlCenterFocus(final View tile, final ImageView iconView,
-                                        final ControlGlyphMotion motion) {
-        if (tile == null) return;
-        FocusScale.bind(tile, tile, new FocusScale.ScaleSource() {
-            @Override public float focusedScale() { return 1f; }
-        }, -1f, 4f, 180L, 140L,
-                new android.view.animation.DecelerateInterpolator(),
-                new android.view.animation.DecelerateInterpolator(),
-                false,
-                new FocusScale.ExtraListener() {
-                    @Override public void onFocus(View v, boolean hasFocus) {
-                        if (iconView == null) return;
-                        long duration = AnimPolicy.duration(v.getContext(), hasFocus ? 180L : 120L);
-                        tile.animate().cancel();
-                        tile.animate().translationZ(hasFocus ? dpToPx(3) : 0f)
-                                .setDuration(duration).start();
-                        animateControlGlyph(iconView, motion, hasFocus);
-                    }
-                });
-    }
-
-    private void animateControlGlyph(ImageView glyph, ControlGlyphMotion motion, boolean hasFocus) {
-        Object current = glyph.getTag();
-        if (current instanceof android.animation.Animator) {
-            ((android.animation.Animator) current).cancel();
-        }
-        glyph.setTag(null);
-        glyph.animate().cancel();
-        glyph.setRotation(0f);
-        glyph.setTranslationY(0f);
-        glyph.setAlpha(1f);
-
-        android.graphics.drawable.Drawable drawable = glyph.getDrawable();
-        if (drawable instanceof android.graphics.drawable.Animatable) {
-            ((android.graphics.drawable.Animatable) drawable).stop();
-        }
-        if (!hasFocus || !animOnForFocus(glyph)) {
-            if (motion == ControlGlyphMotion.SOUND) glyph.setImageResource(R.drawable.ic_cc_sound);
-            return;
-        }
-        if (motion == ControlGlyphMotion.SOUND) {
-            glyph.setImageResource(R.drawable.avd_cc_sound);
-            android.graphics.drawable.Drawable sound = glyph.getDrawable();
-            if (sound instanceof android.graphics.drawable.Animatable) {
-                ((android.graphics.drawable.Animatable) sound).start();
-            }
-            return;
-        }
-
-        String property = "rotation";
-        float[] values;
-        long duration = 760L;
-        switch (motion) {
-            case BLUETOOTH:
-                values = new float[]{-8f, 8f, 0f};
-                break;
-            case MEMORY:
-                property = "alpha";
-                values = new float[]{0.58f, 1f, 0.58f};
-                duration = 920L;
-                break;
-            case CHANNELS:
-                property = "translationY";
-                values = new float[]{0f, -3f, 0f};
-                duration = 900L;
-                break;
-            case LAUNCHER:
-                values = new float[]{-5f, 5f, 0f};
-                duration = 880L;
-                break;
-            case UPDATE:
-                property = "translationY";
-                values = new float[]{0f, 3f, 0f};
-                duration = 680L;
-                break;
-            case GEAR:
-                values = new float[]{0f, 360f};
-                duration = 1500L;
-                break;
-            case SLEEP:
-                values = new float[]{-7f, 7f, 0f};
-                duration = 1200L;
-                break;
-            case AIRPLAY:
-            default:
-                property = "translationY";
-                values = new float[]{0f, -2f, 0f};
-                duration = 820L;
-                break;
-        }
-        android.animation.ObjectAnimator animator =
-                android.animation.ObjectAnimator.ofFloat(glyph, property, values);
-        animator.setDuration(AnimPolicy.duration(glyph.getContext(), duration));
-        animator.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-        animator.setRepeatMode(motion == ControlGlyphMotion.GEAR
-                ? android.animation.ValueAnimator.RESTART : android.animation.ValueAnimator.REVERSE);
-        if (motion == ControlGlyphMotion.GEAR) {
-            animator.setInterpolator(new android.view.animation.LinearInterpolator());
-        } else {
-            animator.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
-        }
-        glyph.setTag(animator);
-        animator.start();
+    private void bindControlCenterTile(View root, int tileId, int glyphId,
+                                       ControlCenterMotion.Motion motion, CharSequence detail) {
+        View tile = root.findViewById(tileId);
+        ImageView glyph = root.findViewById(glyphId);
+        TextView contextLabel = root.findViewById(R.id.ccContextLabel);
+        ControlCenterMotion.bind(tile, glyph, motion, () -> {
+            CharSequence label = tile.getContentDescription();
+            contextLabel.setText(detail == null || detail.length() == 0 ? label
+                    : label + " · " + detail);
+        });
     }
 
     private void bindFocusTextColors(View card, boolean needScale) {
@@ -5146,10 +5046,14 @@ public class MainActivity extends Activity {
 
     private void showControlCenter() {
         hubOpen = true;
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 1001);
-        }
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_control_center, null);
+        TextView ccClock = view.findViewById(R.id.ccClock);
+        ccClock.setText(clockView != null ? clockView.getText() : timeFormat.format(new Date()));
+        updateWifiChip();
+        TextView ccWifiStatus = view.findViewById(R.id.ccWifiStatus);
+        if (wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText()) && !"Wi-Fi".contentEquals(wifiText.getText())) {
+            ccWifiStatus.setText(wifiText.getText());
+        }
         if (!DeviceQuirks.hasWifiDirect(this)) {
             View castTile = view.findViewById(R.id.ccAirPlay);
             if (castTile != null) castTile.setVisibility(View.GONE);
@@ -5182,16 +5086,18 @@ public class MainActivity extends Activity {
             }
         });
 
-        bindControlCenterFocus(view.findViewById(R.id.ccBluetooth), view.findViewById(R.id.ccGlyphBluetooth), ControlGlyphMotion.BLUETOOTH);
-        bindControlCenterFocus(view.findViewById(R.id.ccSound), view.findViewById(R.id.ccGlyphSound), ControlGlyphMotion.SOUND);
-        bindControlCenterFocus(view.findViewById(R.id.ccMemory), view.findViewById(R.id.ccGlyphMemory), ControlGlyphMotion.MEMORY);
-        bindControlCenterFocus(view.findViewById(R.id.ccChannels), view.findViewById(R.id.ccGlyphChannels), ControlGlyphMotion.CHANNELS);
-        bindControlCenterFocus(view.findViewById(R.id.ccLauncher), view.findViewById(R.id.ccGlyphLauncher), ControlGlyphMotion.LAUNCHER);
-        bindControlCenterFocus(view.findViewById(R.id.ccUpdates), view.findViewById(R.id.ccGlyphUpdates), ControlGlyphMotion.UPDATE);
-        bindControlCenterFocus(view.findViewById(R.id.ccSystem), view.findViewById(R.id.ccGlyphSystem), ControlGlyphMotion.GEAR);
-        bindControlCenterFocus(view.findViewById(R.id.ccSleep), view.findViewById(R.id.ccGlyphSleep), ControlGlyphMotion.SLEEP);
-        bindControlCenterFocus(view.findViewById(R.id.ccAirPlay), view.findViewById(R.id.ccGlyphAirPlay), ControlGlyphMotion.AIRPLAY);
+        bindControlCenterTile(view, R.id.ccWifi, R.id.ccGlyphWifi, ControlCenterMotion.Motion.WIFI, ccWifiStatus.getText());
+        bindControlCenterTile(view, R.id.ccBluetooth, R.id.ccGlyphBluetooth, ControlCenterMotion.Motion.BLUETOOTH, null);
+        bindControlCenterTile(view, R.id.ccSound, R.id.ccGlyphSound, ControlCenterMotion.Motion.SOUND, null);
+        bindControlCenterTile(view, R.id.ccMemory, R.id.ccGlyphMemory, ControlCenterMotion.Motion.MEMORY, memoryStatus.getText());
+        bindControlCenterTile(view, R.id.ccChannels, R.id.ccGlyphChannels, ControlCenterMotion.Motion.CHANNELS, getString(R.string.cc_inputs_sub));
+        bindControlCenterTile(view, R.id.ccLauncher, R.id.ccGlyphLauncher, ControlCenterMotion.Motion.LAUNCHER, getString(R.string.cc_launcher_sub));
+        bindControlCenterTile(view, R.id.ccUpdates, R.id.ccGlyphUpdates, ControlCenterMotion.Motion.UPDATE, getString(R.string.cc_updates_sub));
+        bindControlCenterTile(view, R.id.ccSystem, R.id.ccGlyphSystem, ControlCenterMotion.Motion.GEAR, getString(R.string.cc_system_sub));
+        bindControlCenterTile(view, R.id.ccSleep, R.id.ccGlyphSleep, ControlCenterMotion.Motion.SLEEP, null);
+        bindControlCenterTile(view, R.id.ccAirPlay, R.id.ccGlyphAirPlay, ControlCenterMotion.Motion.AIRPLAY, getString(R.string.cc_airplay_sub));
 
+        setControlAction(view, R.id.ccWifi, dialog, Settings.ACTION_WIFI_SETTINGS);
         setControlAction(view, R.id.ccBluetooth, dialog, Settings.ACTION_BLUETOOTH_SETTINGS);
         setControlAction(view, R.id.ccSound, dialog, Settings.ACTION_SOUND_SETTINGS);
         setControlAction(view, R.id.ccSystem, dialog, Settings.ACTION_SETTINGS);
@@ -5221,18 +5127,29 @@ public class MainActivity extends Activity {
         airPlayCard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); openAirPlay(); }
         });
+        int panelWidth = Math.max(1, Math.min(dpToPx(340),
+                getResources().getDisplayMetrics().widthPixels - dpToPx(32)));
+        int panelHeight = Math.max(1, Math.min(dpToPx(360),
+                getResources().getDisplayMetrics().heightPixels - dpToPx(32)));
+        // Scale the round controls to fit even compact / low-density TV displays.
+        int circleSize = Math.max(1, Math.min(dpToPx(52), (panelWidth - dpToPx(52)) / 5));
+        for (int id : new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay}) {
+            View button = view.findViewById(id);
+            ViewGroup.LayoutParams lp = button.getLayoutParams();
+            lp.width = circleSize;
+            lp.height = circleSize;
+            button.setLayoutParams(lp);
+        }
         android.view.Window w = dialog.getWindow();
         if (w != null) {
+            // Glass belongs to each tile, not a single opaque panel behind them.
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                w.setBackgroundBlurRadius(dpToPx(30));
-            }
             WindowManager.LayoutParams wlp = w.getAttributes();
             wlp.gravity = Gravity.TOP | Gravity.END;
-            wlp.x = dpToPx(20);
-            wlp.y = dpToPx(20);
-            wlp.width = Math.min(dpToPx(440), getResources().getDisplayMetrics().widthPixels - dpToPx(40));
-            wlp.height = Math.min(dpToPx(460), getResources().getDisplayMetrics().heightPixels - dpToPx(40));
+            wlp.x = dpToPx(16);
+            wlp.y = dpToPx(16);
+            wlp.width = panelWidth;
+            wlp.height = panelHeight;
             wlp.dimAmount = 0f;
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             ((ViewGroup) view).setClipChildren(false);
@@ -5240,10 +5157,7 @@ public class MainActivity extends Activity {
             w.setAttributes(wlp);
         }
         dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setLayout(Math.min(dpToPx(440), getResources().getDisplayMetrics().widthPixels - dpToPx(40)),
-                    Math.min(dpToPx(460), getResources().getDisplayMetrics().heightPixels - dpToPx(40)));
-        }
+        if (dialog.getWindow() != null) dialog.getWindow().setLayout(panelWidth, panelHeight);
         if (AnimPolicy.enabled(this)) {
             view.setTranslationX(dpToPx(24));
             view.setAlpha(0f);
@@ -5254,7 +5168,7 @@ public class MainActivity extends Activity {
             disableClippingRecursively((ViewGroup) shownWindow.getDecorView());
         }
         pauseEffectsForDialog();
-        View first = view.findViewById(R.id.ccBluetooth);
+        View first = view.findViewById(R.id.ccLauncher);
         if (first != null) {
             first.requestFocus();
             first.post(new Runnable() {
