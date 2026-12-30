@@ -483,4 +483,26 @@
     <string name="performance_title">Графика и производительность</string>
     <string name="performance_mode">Режим графики</string>
     <string name="performance_auto">Авто</string>
+    <string name="apps_filter_all">Все</string>
+    <string name="apps_filter_favorites">Избранное</string>
+    <string name="apps_filter_recent">Недавние</string>
+    <string name="apps_empty_all">Нет приложений</string>
+    <string name="apps_empty_favorites">Добавьте приложения в избранное, удерживая OK на карточке</string>
+    <string name="apps_empty_recent">Здесь появятся недавно открытые приложения</string>
+    <string name="apps_favorite_hint">Удерживайте OK, чтобы добавить или убрать из избранного</string>
+    <string name="apps_open_favorite">Открыть %1$s, в избранном</string>
+    <plurals name="apps_grid_count">
+        <item quantity="one">%d приложение</item>
+        <item quantity="few">%d приложения</item>
+        <item quantity="many">%d приложений</item>
+        <item quantity="other">%d приложения</item>
+    </plurals>
+    <string name="clock_style_title">Стиль часов</string>
+    <string name="clock_classic">Классический</string>
+    <string name="clock_minimal">Минимализм</string>
+    <string name="clock_cinematic">Кино</string>
+    <string name="clock_compact">Компактный</string>
+    <string name="glass_title">Стекло</string>
+    <string name="glass_adaptive">Цвет из обоев</string>
+    <string name="glass_opacity">Плотность стекла</string>
 </resources>

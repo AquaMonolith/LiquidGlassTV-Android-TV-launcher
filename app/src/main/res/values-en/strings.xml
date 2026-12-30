@@ -482,4 +482,24 @@
     <string name="performance_title">Graphics and performance</string>
     <string name="performance_mode">Graphics mode</string>
     <string name="performance_auto">Auto</string>
+    <string name="apps_filter_all">All</string>
+    <string name="apps_filter_favorites">Favorites</string>
+    <string name="apps_filter_recent">Recent</string>
+    <string name="apps_empty_all">No apps available</string>
+    <string name="apps_empty_favorites">Hold OK on an app to add it to favorites</string>
+    <string name="apps_empty_recent">Recently opened apps will appear here</string>
+    <string name="apps_favorite_hint">Hold OK to add or remove a favorite</string>
+    <string name="apps_open_favorite">Open %1$s, favorite</string>
+    <plurals name="apps_grid_count">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
+    <string name="clock_style_title">Clock style</string>
+    <string name="clock_classic">Classic</string>
+    <string name="clock_minimal">Minimal</string>
+    <string name="clock_cinematic">Cinematic</string>
+    <string name="clock_compact">Compact</string>
+    <string name="glass_title">Glass</string>
+    <string name="glass_adaptive">Wallpaper tint</string>
+    <string name="glass_opacity">Glass opacity</string>
 </resources>

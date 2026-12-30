@@ -1,29 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="116dp"
     android:orientation="vertical"
     android:gravity="center"
     android:background="@drawable/app_grid_card"
-    android:padding="8dp"
-    android:descendantFocusability="blocksDescendants"
-    android:contentDescription="@string/lgt_232">
+    android:padding="7dp"
+    android:descendantFocusability="blocksDescendants">
 
-    <ImageView
-        android:id="@+id/appTileIcon"
-        android:layout_width="42dp"
-        android:layout_height="42dp"
-        android:scaleType="fitCenter"
-        android:contentDescription="@null" />
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="62dp"
+        android:background="@drawable/app_artwork_panel"
+        android:clipToOutline="true">
+
+        <ImageView
+            android:id="@+id/appTileIcon"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="center"
+            android:scaleType="fitCenter"
+            android:contentDescription="@null" />
+
+        <ImageView
+            android:id="@+id/appTileBanner"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#FF202630"
+            android:scaleType="fitCenter"
+            android:visibility="invisible"
+            android:contentDescription="@null" />
+
+        <TextView
+            android:id="@+id/appTileFavorite"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="3dp"
+            android:gravity="center"
+            android:background="@drawable/app_favorite_badge"
+            android:text="★"
+            android:textSize="14sp"
+            android:textColor="#FFFFD78B"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/appTileLabel"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="4dp"
         android:gravity="center"
         android:maxLines="2"
-        android:minHeight="34dp"
         android:ellipsize="end"
         android:textColor="#FFFFFFFF"
         android:textSize="14sp" />

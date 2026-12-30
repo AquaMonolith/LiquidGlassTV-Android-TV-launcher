@@ -42,7 +42,7 @@
         <LinearLayout
             android:id="@+id/wifiButton"
             android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_height="50dp"
             android:layout_marginStart="10dp"
             android:paddingStart="15dp"
             android:paddingEnd="18dp"
@@ -81,7 +81,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/top_wifi"
                     android:textColor="@drawable/pill_text"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textStyle="bold"
                     android:singleLine="true" />
 
@@ -93,7 +93,7 @@
                     android:maxWidth="150dp"
                     android:text="@string/top_wifi"
                     android:textColor="@drawable/top_pill_sub"
-                    android:textSize="10sp"
+                    android:textSize="12sp"
                     android:singleLine="true"
                     android:ellipsize="end" 
                     android:contentDescription="@string/lgt_190"/>
@@ -102,13 +102,13 @@
 
         <FrameLayout
             android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_height="50dp"
             android:layout_marginStart="10dp">
 
             <LinearLayout
                 android:id="@+id/settingsButton"
                 android:layout_width="wrap_content"
-                android:layout_height="46dp"
+                android:layout_height="50dp"
                 android:paddingStart="15dp"
                 android:paddingEnd="18dp"
                 android:orientation="horizontal"
@@ -144,7 +144,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/top_cp_line1"
                         android:textColor="@drawable/pill_text"
-                        android:textSize="13sp"
+                        android:textSize="15sp"
                         android:textStyle="bold"
                         android:singleLine="true" />
 
@@ -154,7 +154,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/top_cp_line2"
                         android:textColor="@drawable/top_pill_sub"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:singleLine="true" />
                 </LinearLayout>
             </LinearLayout>
@@ -171,7 +171,7 @@
                 android:background="@drawable/badge_update"
                 android:text="1"
                 android:textColor="#FFFFFFFF"
-                android:textSize="11sp"
+                android:textSize="12sp"
                 android:textStyle="bold"
                 android:visibility="gone" 
                 android:contentDescription="@string/lgt_191"/>
@@ -200,8 +200,8 @@
             android:shadowRadius="4"
             android:text="@string/greeting_night"
             android:textColor="#FFFFFFFF"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:textSize="18sp"
+            android:fontFamily="sans-serif-medium" />
 
         <TextView
             android:id="@+id/clock"
@@ -213,6 +213,7 @@
             android:shadowRadius="10"
             android:text="01:41"
             android:textColor="#FFFFFFFF"
+            android:includeFontPadding="false"
             android:textSize="96sp"
             android:textStyle="bold" 
             android:contentDescription="@string/lgt_192"/>
@@ -227,8 +228,8 @@
             android:shadowRadius="4"
             android:text="@string/date_placeholder"
             android:textColor="#FFFFFFFF"
-            android:textSize="20sp"
-            android:textStyle="bold" 
+            android:textSize="18sp"
+            android:fontFamily="sans-serif-medium"
             android:contentDescription="@string/lgt_193"/>
     </LinearLayout>
 

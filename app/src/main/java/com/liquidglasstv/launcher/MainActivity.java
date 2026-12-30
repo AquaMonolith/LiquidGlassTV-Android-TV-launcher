@@ -78,9 +78,12 @@ import com.liquidglasstv.launcher.compat.RootShell;
 import com.liquidglasstv.launcher.perf.DeviceProfile;
 import com.liquidglasstv.launcher.system.MediaIslandListener;
 import com.liquidglasstv.launcher.ui.AnimPolicy;
+import com.liquidglasstv.launcher.ui.AppArtworkLoader;
+import com.liquidglasstv.launcher.ui.AppGridModel;
 import com.liquidglasstv.launcher.ui.DynamicIslandView;
 import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
+import com.liquidglasstv.launcher.ui.GlassDesign;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
 import com.liquidglasstv.launcher.update.ApkInstallReceiver;
 import com.liquidglasstv.launcher.update.ApkInstaller;
@@ -110,7 +113,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
-import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -123,8 +126,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.11";
-    private static final int APP_VERSION_CODE = 189;
+    private static final String APP_VERSION = "0.12";
+    private static final int APP_VERSION_CODE = 190;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -143,6 +146,7 @@ public class MainActivity extends Activity {
     private static final String KEY_VOLUME = "media_volume";
     private static final String KEY_APP_SORT = "app_sort";
     private static final String KEY_LAUNCH_PREFIX = "app_launches_";
+    private static final String KEY_LAST_LAUNCH_PREFIX = "app_last_launch_";
     private static final String KEY_HIDDEN_APPS = "hidden_apps";
     private static final String KEY_SLEEP_STATUS = "sleep_status";
     private static final String KEY_UPDATE_AVAILABLE = "update_available";
@@ -169,6 +173,9 @@ public class MainActivity extends Activity {
     private static final String KEY_AMBIENT_DELAY = "ambient_delay";
     private static final String KEY_CLOCK_24 = "clock_24";
     private static final String KEY_CLOCK_SIZE = "clock_size_sp";
+    private static final String KEY_CLOCK_STYLE = "clock_style";
+    private static final String KEY_GLASS_OPACITY = "glass_opacity";
+    private static final String KEY_GLASS_ADAPTIVE = "glass_adaptive";
     private static final String KEY_CLOCK_WEIGHT = "clock_weight";
     private static final String KEY_SHOW_DATE = "show_date";
     private static final String KEY_SLIDESHOW = "slideshow";
@@ -229,13 +236,21 @@ public class MainActivity extends Activity {
             R.string.panel_weather, R.string.panel_favorites
     };
 
-    private static class AppInfo {
+    private static class AppInfo implements AppGridModel.Entry {
         String label;
         String key;
         Drawable icon;
         Intent launchIntent;
         int launchCount;
         long firstInstallTime;
+        long lastLaunchTime;
+        boolean tvApp;
+
+        @Override public String key() { return key; }
+        @Override public String label() { return label; }
+        @Override public int launchCount() { return launchCount; }
+        @Override public long firstInstallTime() { return firstInstallTime; }
+        @Override public long lastLaunchTime() { return lastLaunchTime; }
     }
 
     private static class WeatherData {
@@ -325,6 +340,7 @@ public class MainActivity extends Activity {
     private TextView lineText;
     private TextView lineLocation;
     private boolean weatherDarkText = false;
+    private int wallpaperTint = 0xFF1D2533;
     private int weatherColorIcon = 0xFFB5D4F4;
     private int weatherColorTemp = 0xFFFFFFFF;
     private int weatherColorCondition = 0xF2FFFFFF;
@@ -345,12 +361,19 @@ public class MainActivity extends Activity {
     private boolean appsLoaded;
     private boolean packagesChanged = true;
     private boolean packagesReceiverRegistered;
+    private AppArtworkLoader appArtwork;
+    private AlertDialog appsDialog;
+    private Runnable refreshAppsDialog;
+    private AppGridModel.Filter appsFilter = AppGridModel.Filter.ALL;
+    private final Map<AppGridModel.Filter, String> appGridSelections =
+            new EnumMap<>(AppGridModel.Filter.class);
     private final List<Runnable> appsCallbacks = new ArrayList<>();
     private final ExecutorService appsExecutor = Executors.newSingleThreadExecutor();
     private final BroadcastReceiver packageChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             packagesChanged = true;
             iconCache.evictAll();
+            if (appArtwork != null) appArtwork.invalidate();
             if (activityResumed) loadAppsAsync(null);
         }
     };
@@ -399,7 +422,11 @@ public class MainActivity extends Activity {
             if (dateView != null && !dateText.contentEquals(dateView.getText())) {
                 dateView.setText(dateText);
             }
-            boolean showDate = prefs.getBoolean(KEY_SHOW_DATE, true);
+            if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) {
+                if (ambientDate != null) ambientDate.setText(dateText);
+                shiftAmbient(now.getTime());
+            }
+            boolean showDate = prefs.getBoolean(KEY_SHOW_DATE, true) && !"minimal".equals(clockStyle());
             if (dateView != null && (dateView.getVisibility() == View.VISIBLE) != showDate) {
                 dateView.setVisibility(showDate ? View.VISIBLE : View.GONE);
             }
@@ -584,6 +611,8 @@ public class MainActivity extends Activity {
             animatedWallpaper.setScaleY(1.03f);
         }
         iconCache.resize(DeviceProfile.get(this).iconCacheKb());
+        appArtwork = new AppArtworkLoader(this,
+                Math.max(1024, Math.min(4096, DeviceProfile.get(this).iconCacheKb() / 2)));
         // Overscan safe area: 5% по краям только для UI, обои и эффекты занимают весь экран (U-1).
         uiSafeContainer = findViewById(R.id.uiSafeContainer);
         int overscanX = Math.round(getResources().getDisplayMetrics().widthPixels * 0.05f);
@@ -664,6 +693,12 @@ public class MainActivity extends Activity {
                 try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } catch (Exception ignored) {}
             }
         });
+        FocusScale.ScaleSource topScale = () -> GlassDesign.focusScale(DeviceProfile.get(this).tier() == DeviceProfile.Tier.LOW);
+        for (View chip : new View[]{wifiButton, settingsButton}) {
+            FocusScale.bind(chip, chip, topScale, 0f, 4f, 160L, 120L,
+                    new android.view.animation.DecelerateInterpolator(), null, false);
+            FocusScale.bindPressFeedback(chip, chip, topScale);
+        }
         updateWifiChip();
 
         handler.post(clockTick);
@@ -1159,7 +1194,13 @@ public class MainActivity extends Activity {
         if (weatherPanel == null || centerBlock == null) return;
         centerBlock.post(new Runnable() {
             @Override public void run() {
-                weatherBaseTop = centerBlock.getTop() + centerBlock.getMeasuredHeight() + dpToPx(32);
+                if (prefs.contains(CELL_PREFIX + "weatherPanel")) {
+                    applySinglePosition(2);
+                    applyWeatherLayout();
+                    weatherBaseTop = ((FrameLayout.LayoutParams) weatherPanel.getLayoutParams()).topMargin;
+                } else {
+                    weatherBaseTop = centerBlock.getTop() + centerBlock.getMeasuredHeight() + dpToPx(18);
+                }
                 applyWeatherYOffset();
             }
         });
@@ -1169,7 +1210,8 @@ public class MainActivity extends Activity {
         if (weatherPanel == null) return;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) weatherPanel.getLayoutParams();
         int base = weatherBaseTop >= 0 ? weatherBaseTop : lp.topMargin;
-        int top = Math.max(0, base + dpToPx(weatherYDp()));
+        int limit = Math.max(0, safeContentHeight() - Math.round(weatherPanel.getMeasuredHeight() * weatherPanel.getScaleY()));
+        int top = Math.max(0, Math.min(limit, base + dpToPx(weatherYDp())));
         if (lp.topMargin != top) {
             lp.topMargin = top;
             weatherPanel.setLayoutParams(lp);
@@ -1190,26 +1232,39 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) lp;
             String style = prefs.getString(KEY_WEATHER_STYLE, "card");
             int baseW = dpToPx("line".equals(style) ? 340 : 280);
-            int wantW = Math.round(baseW * f);
+            int wantW = baseW;
             int off = prefs.getInt(KEY_WEATHER_OFFSET, 34);
             off = Math.max(-66, Math.min(434, off));
+            int left = dpToPx(off);
+            if (prefs.contains(CELL_PREFIX + "weatherPanel") && safeContentWidth() > 0) {
+                int[] cell = getCell(2);
+                left = Math.round((cell[0] + 0.5f) * safeContentWidth() / GRID_COLS - wantW * f / 2f)
+                        + dpToPx(off - 34);
+                left = Math.max(0, Math.min(safeContentWidth() - Math.round(wantW * f), left));
+            }
             boolean changed = false;
             if (flp.width != wantW) { flp.width = wantW; changed = true; }
-            if (flp.leftMargin != dpToPx(off)) {
-                flp.leftMargin = dpToPx(off);
-                flp.setMarginStart(dpToPx(off));
+            if (flp.leftMargin != left) {
+                flp.leftMargin = left;
+                flp.setMarginStart(left);
                 changed = true;
             }
             if (changed) weatherPanel.setLayoutParams(flp);
         }
     }
 
+    private String clockStyle() {
+        return prefs.getString(KEY_CLOCK_STYLE, "classic");
+    }
+
     private void applyHomeVisibility() {
         applyWeatherLayout();
         boolean showWeather = prefs.getBoolean(KEY_SHOW_WEATHER, true);
-        boolean showGreeting = prefs.getBoolean(KEY_SHOW_GREETING, true);
+        String style = clockStyle();
+        boolean showGreeting = prefs.getBoolean(KEY_SHOW_GREETING, true)
+                && !"minimal".equals(style) && !"compact".equals(style);
         boolean showClock = prefs.getBoolean(KEY_SHOW_CLOCK, true);
-        boolean showDate = prefs.getBoolean(KEY_SHOW_DATE, true);
+        boolean showDate = prefs.getBoolean(KEY_SHOW_DATE, true) && !"minimal".equals(style);
         boolean showWifi = prefs.getBoolean(KEY_SHOW_WIFI, true);
         boolean showCp = prefs.getBoolean(KEY_SHOW_CONTROL_PANEL, true);
 
@@ -1219,8 +1274,11 @@ public class MainActivity extends Activity {
             clockView.setVisibility(showClock ? View.VISIBLE : View.GONE);
             int weight = prefs.getInt(KEY_CLOCK_WEIGHT, Typeface.BOLD);
             if (weight != Typeface.NORMAL && weight != Typeface.BOLD) weight = Typeface.BOLD;
-            clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, prefs.getInt(KEY_CLOCK_SIZE, 96));
-            clockView.setTypeface(Typeface.create(Typeface.SANS_SERIF, weight));
+            float size = GlassDesign.clockSize(style, prefs.getInt(KEY_CLOCK_SIZE, 96), screenHeightDp());
+            clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size);
+            clockView.setTypeface(Typeface.create("cinematic".equals(style) || "minimal".equals(style)
+                    ? "sans-serif-light" : "sans-serif", "classic".equals(style) ? weight : Typeface.NORMAL));
+            clockView.setLetterSpacing("cinematic".equals(style) ? -0.035f : -0.02f);
         }
         if (dateView != null) dateView.setVisibility(showDate ? View.VISIBLE : View.GONE);
         if (wifiButton != null) wifiButton.setVisibility(showWifi ? View.VISIBLE : View.GONE);
@@ -1244,6 +1302,8 @@ public class MainActivity extends Activity {
         }
         appsExecutor.shutdownNow();
         appsCallbacks.clear();
+        if (appArtwork != null) appArtwork.close();
+        if (appsDialog != null) appsDialog.dismiss();
         if (wallpaperLoader != null) wallpaperLoader.close();
         if (wallpaperPreviewLoader != null) wallpaperPreviewLoader.close();
         super.onDestroy();
@@ -1379,6 +1439,14 @@ public class MainActivity extends Activity {
         if (prefs.getBoolean(KEY_AMBIENT, true)) handler.postDelayed(ambientIdle, ambientDelay());
     }
 
+    private void shiftAmbient(long timeMs) {
+        if (ambientClock == null || !(ambientClock.getParent() instanceof View)) return;
+        View block = (View) ambientClock.getParent();
+        int slot = (int) ((timeMs / 60000L) % 8);
+        block.setTranslationX(dpToPx(new int[]{-12, 0, 12, 12, 12, 0, -12, -12}[slot]));
+        block.setTranslationY(dpToPx(new int[]{-10, -10, -10, 0, 10, 10, 10, 0}[slot]));
+    }
+
     private void showAmbient() {
         if (ambientView == null) {
             FrameLayout f = new FrameLayout(this);
@@ -1397,7 +1465,7 @@ public class MainActivity extends Activity {
             ambientDate.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);
             ambientDate.setTextColor(0xCCFFFFFF);
             ambientClock = new TextView(this);
-            ambientClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 132);
+            ambientClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Math.min(132, screenHeightDp() * 0.24f));
             ambientClock.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
             ambientClock.setTextColor(0xFFFFFFFF);
             ambientClock.setIncludeFontPadding(false);
@@ -1422,6 +1490,7 @@ public class MainActivity extends Activity {
         ambientClock.setText(clockView.getText());
         updateAmbientWeather();
         ambientView.setVisibility(View.VISIBLE);
+        shiftAmbient(System.currentTimeMillis());
         handler.removeCallbacks(slideshowTick);
         pauseHomeEffects();
         ambientView.setAlpha(0f);
@@ -2038,6 +2107,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean isLightWeatherBackground() {
+        wallpaperTint = 0xFF1D2533;
         if (!"wallpaper".equals(prefs.getString(KEY_BG_TYPE, "wallpaper"))) return false;
         Drawable bg = wallpaperView().getBackground();
         if (bg instanceof android.graphics.drawable.TransitionDrawable) {
@@ -2050,7 +2120,7 @@ public class MainActivity extends Activity {
         Bitmap bitmap = ((BitmapDrawable) bg).getBitmap();
         if (bitmap == null) return false;
         Bitmap small = Bitmap.createScaledBitmap(bitmap, 24, 24, false);
-        long sum = 0;
+        long sum = 0, red = 0, green = 0, blue = 0;
         int count = 0;
         for (int y = 0; y < small.getHeight(); y++) {
             for (int x = 0; x < small.getWidth(); x++) {
@@ -2062,29 +2132,22 @@ public class MainActivity extends Activity {
                 int b = Color.blue(pixel);
                 int luminance = (299 * r + 587 * g + 114 * b) / 1000;
                 sum += luminance;
+                red += r; green += g; blue += b;
                 count++;
             }
         }
         if (small != bitmap) small.recycle();
+        if (count > 0) wallpaperTint = GlassDesign.wallpaperTint((int)(red / count), (int)(green / count), (int)(blue / count));
         return count > 0 && sum / count > 160;
     }
 
     private void applyWeatherContrast() {
-        if (isLightWeatherBackground()) {
-            weatherDarkText = true;
-            weatherColorIcon = 0xFF3A4A5A;
-            weatherColorTemp = 0xFF1C1C1E;
-            weatherColorCondition = 0xFF2C2C2E;
-            weatherColorHighLow = 0xFF3A3A3C;
-            weatherColorLocation = 0xFF4A4A4F;
-        } else {
-            weatherDarkText = false;
-            weatherColorIcon = 0xFFB5D4F4;
-            weatherColorTemp = 0xFFFFFFFF;
-            weatherColorCondition = 0xF2FFFFFF;
-            weatherColorHighLow = 0xFFB3C7D9;
-            weatherColorLocation = 0xFF9FB3C8;
-        }
+        weatherDarkText = isLightWeatherBackground();
+        weatherColorIcon = 0xFFB5D4F4;
+        weatherColorTemp = 0xFFFFFFFF;
+        weatherColorCondition = 0xF2FFFFFF;
+        weatherColorHighLow = 0xFFD4E3F2;
+        weatherColorLocation = 0xFFD4E3F2;
         if (weatherIcon != null) weatherIcon.setTextColor(weatherColorIcon);
         if (weatherTemp != null) weatherTemp.setTextColor(weatherColorTemp);
         if (weatherCondition != null) weatherCondition.setTextColor(weatherColorCondition);
@@ -2111,20 +2174,29 @@ public class MainActivity extends Activity {
                 }
             }
         }
-        if (weatherPanel != null && weatherPanel.hasFocus()) {
-            weatherPanel.setBackgroundResource(weatherDarkText
-                    ? R.drawable.weather_focus_bg_light : R.drawable.weather_focus_bg);
-        }
         applyAdaptiveGlass();
     }
 
+    private GradientDrawable glassSurface(int radius, int opacity) {
+        int base = prefs.getBoolean(KEY_GLASS_ADAPTIVE, true) ? wallpaperTint : 0xFF1D2533;
+        GradientDrawable surface = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{GlassDesign.surfaceColor(base, opacity, weatherDarkText, true),
+                        GlassDesign.surfaceColor(base, opacity, weatherDarkText, false)});
+        surface.setCornerRadius(dpToPx(radius));
+        surface.setStroke(dpToPx(1), 0x42FFFFFF);
+        return surface;
+    }
+
     private void applyAdaptiveGlass() {
-        boolean light = weatherDarkText;
+        int opacity = prefs.getInt(KEY_GLASS_OPACITY, 78);
         if (favoritesContainer != null) {
-            favoritesContainer.setBackgroundResource(light
-                    ? R.drawable.dock_panel_dark : R.drawable.dock_panel);
+            favoritesContainer.setBackground(glassSurface(26, opacity));
         }
-        int pillRes = light ? R.drawable.pill_bg_dark : R.drawable.pill_bg;
+        if (weatherPanel != null) {
+            weatherPanel.setBackground(glassSurface(20, Math.max(75, opacity)));
+        }
+        int pillRes = weatherDarkText ? R.drawable.pill_bg_dark : R.drawable.pill_bg;
         View wifi = findViewById(R.id.wifiButton);
         View cp = findViewById(R.id.settingsButton);
         if (wifi != null) wifi.setBackgroundResource(pillRes);
@@ -2174,6 +2246,10 @@ public class MainActivity extends Activity {
                 }
                 if (result != null) {
                     apps = result;
+                    for (AppInfo app : apps) {
+                        app.launchCount = prefs.getInt(KEY_LAUNCH_PREFIX + app.key, 0);
+                        app.lastLaunchTime = prefs.getLong(KEY_LAST_LAUNCH_PREFIX + app.key, 0);
+                    }
                     appsLoaded = true;
                     if (!prefs.getBoolean(KEY_SEEDED, false)) {
                         for (AppInfo app : apps) {
@@ -2186,6 +2262,7 @@ public class MainActivity extends Activity {
                         }
                     }
                     renderFavorites();
+                    if (refreshAppsDialog != null) refreshAppsDialog.run();
                 } else {
                     packagesChanged = true;
                 }
@@ -2232,7 +2309,9 @@ public class MainActivity extends Activity {
             launch.setComponent(new ComponentName(info.activityInfo.packageName, info.activityInfo.name));
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             app.launchIntent = launch;
+            app.tvApp = Intent.CATEGORY_LEANBACK_LAUNCHER.equals(categories.get(app.key));
             app.launchCount = prefs.getInt(KEY_LAUNCH_PREFIX + app.key, 0);
+            app.lastLaunchTime = prefs.getLong(KEY_LAST_LAUNCH_PREFIX + app.key, 0);
             try {
                 app.firstInstallTime = pm.getPackageInfo(info.activityInfo.packageName, 0).firstInstallTime;
             } catch (Exception ignored) {
@@ -2240,32 +2319,29 @@ public class MainActivity extends Activity {
             }
             result.add(app);
         }
-        final String sortMode = prefs.getString(KEY_APP_SORT, "name");
-        Collections.sort(result, new Comparator<AppInfo>() {
-            @Override public int compare(AppInfo a, AppInfo b) {
-                if ("frequency".equals(sortMode)) {
-                    int c = Integer.compare(b.launchCount, a.launchCount);
-                    if (c != 0) return c;
-                } else if ("date".equals(sortMode)) {
-                    int c = Long.compare(b.firstInstallTime, a.firstInstallTime);
-                    if (c != 0) return c;
-                }
-                return a.label.compareToIgnoreCase(b.label);
-            }
-        });
-        return result;
+        return AppGridModel.select(result, java.util.Collections.emptySet(),
+                java.util.Collections.emptySet(), AppGridModel.Filter.ALL,
+                prefs.getString(KEY_APP_SORT, "name"));
     }
 
-    private void launch(AppInfo app) {
+    private boolean launch(AppInfo app) {
         try {
-            app.launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+            Intent intent = new Intent(app.launchIntent);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-            startActivity(app.launchIntent);
+            startActivity(intent);
             overridePendingTransition(0, 0);
-            prefs.edit().putInt(KEY_LAUNCH_PREFIX + app.key,
-                    prefs.getInt(KEY_LAUNCH_PREFIX + app.key, 0) + 1).apply();
+            int count = prefs.getInt(KEY_LAUNCH_PREFIX + app.key, 0);
+            app.launchCount = count == Integer.MAX_VALUE ? count : count + 1;
+            app.lastLaunchTime = System.currentTimeMillis();
+            prefs.edit()
+                    .putInt(KEY_LAUNCH_PREFIX + app.key, app.launchCount)
+                    .putLong(KEY_LAST_LAUNCH_PREFIX + app.key, app.lastLaunchTime)
+                    .apply();
+            return true;
         } catch (Exception e) {
             Toast.makeText(this, R.string.launch_error, Toast.LENGTH_SHORT).show();
+            return false;
         }
     }
 
@@ -2293,9 +2369,8 @@ public class MainActivity extends Activity {
                         dialog.dismiss();
                         Toast.makeText(MainActivity.this,
                                 getString(R.string.sort_applied, labels[which]), Toast.LENGTH_SHORT).show();
-                        loadAppsAsync(() -> {
-                            if (activityResumed) showAppsGrid();
-                        });
+                        if (refreshAppsDialog != null) refreshAppsDialog.run();
+                        else if (activityResumed) showAppsGrid();
                     }
                 })
                 .setNegativeButton(R.string.cancel, null)
@@ -2358,11 +2433,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean animOnForFocus(View view) {
+        return AnimPolicy.enabled(view.getContext()) && DeviceProfile.get(this).tier() != DeviceProfile.Tier.LOW;
+    }
+
     private void bindControlCenterFocus(final View tile, final View iconView, final boolean rotateGear) {
         if (tile == null) return;
         FocusScale.bind(tile, tile, new FocusScale.ScaleSource() {
-            @Override public float focusedScale() { return 1.06f; }
-        }, -2f, 8f, 180L, 140L,
+            @Override public float focusedScale() { return GlassDesign.focusScale(DeviceProfile.get(MainActivity.this).tier() == DeviceProfile.Tier.LOW); }
+        }, -1f, 4f, 180L, 140L,
                 new android.view.animation.OvershootInterpolator(1.2f),
                 new android.view.animation.DecelerateInterpolator(),
                 false,
@@ -2370,8 +2449,8 @@ public class MainActivity extends Activity {
                     @Override public void onFocus(View v, boolean hasFocus) {
                         if (iconView == null) return;
                         long dur = AnimPolicy.duration(v.getContext(), hasFocus ? 200L : 140L);
-                        float iconScale = hasFocus ? 1.24f : 1.0f;
-                        float rot = rotateGear ? (hasFocus ? 35f : 0f) : 0f;
+                        float iconScale = hasFocus && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW ? 1.08f : 1.0f;
+                        float rot = rotateGear && animOnForFocus(v) ? (hasFocus ? 12f : 0f) : 0f;
                         float lift = hasFocus ? -dpToPx(2) : 0f;
                         iconView.animate().cancel();
                         iconView.animate()
@@ -2428,21 +2507,24 @@ public class MainActivity extends Activity {
                 iconView != null ? iconView.getDrawable() : null, 0xFF64B5F6);
         FocusScale.ScaleSource scaleSrc = new FocusScale.ScaleSource() {
             @Override public float focusedScale() {
-                return 1.10f + (8f / Math.max(1f, dpToPx(dockSizeDp())));
+                return GlassDesign.focusScale(DeviceProfile.get(MainActivity.this).tier() == DeviceProfile.Tier.LOW);
             }
         };
         FocusScale.bindPressFeedback(item, frame, scaleSrc);
         FocusScale.bind(item, frame, scaleSrc,
-                0f, 0f, 260L, 180L,
-                new android.view.animation.OvershootInterpolator(1.6f),
+                -1f, 2f, 180L, 140L,
+                new android.view.animation.OvershootInterpolator(0.7f),
                 new android.view.animation.DecelerateInterpolator(),
                 false,
                 new FocusScale.ExtraListener() {
                     @Override public void onFocus(View v, boolean hasFocus) {
                         boolean animOn = AnimPolicy.enabled(MainActivity.this);
                         edge.setAlpha(hasFocus ? 255 : 0);
-                        edge.setAmbientGlow(accent, hasFocus ? 1f : 0f, hasFocus && animOn);
-                        if (hasFocus && animOn) edge.triggerSweep();
+                        boolean rich = DeviceProfile.get(MainActivity.this).tier() == DeviceProfile.Tier.HIGH
+                                && animatedWallpaper.getVisibility() != View.VISIBLE;
+                        edge.setAmbientGlow(accent, hasFocus ? 0.65f : 0f, false);
+                        if (hasFocus && animOn && rich) edge.triggerSweep();
+                        if (hasFocus) frame.setTranslationX(0f);
                         if (hasFocus) scrollDockToFocused(v);
                         if (label != null) {
                             label.animate().cancel();
@@ -2461,17 +2543,21 @@ public class MainActivity extends Activity {
                                     @Override public void run() {
                                         if (favoritesContainer != null && !favoritesContainer.hasFocus()) {
                                             applyDockNeighborWave(-1);
+                                            staticWallpaperView.animate().cancel();
+                                            staticWallpaperView.animate().translationX(0f)
+                                                    .setDuration(AnimPolicy.duration(MainActivity.this, 180L)).start();
                                         }
                                     }
                                 });
                             }
                         }
                         if (hasFocus && animOn && favoritesContainer != null
-                                && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW) {
+                                && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW
+                                && animatedWallpaper.getVisibility() != View.VISIBLE) {
                             int idx = favoritesContainer.indexOfChild(v);
                             int total = Math.max(1, favoritesContainer.getChildCount() - 1);
                             float norm = (idx / (float) total) - 0.5f;
-                            float shiftPx = -norm * dpToPx(14);
+                            float shiftPx = -norm * dpToPx(8);
                             View bgTarget = (animatedWallpaper != null
                                     && animatedWallpaper.getVisibility() == View.VISIBLE)
                                     ? animatedWallpaper : staticWallpaperView;
@@ -2504,20 +2590,20 @@ public class MainActivity extends Activity {
             int dist = i - focusedIndex;
             float targetScale = 1.0f;
             float shiftX = 0f;
-            if (focusedIndex >= 0 && neighbors) {
+            if (focusedIndex >= 0 && neighbors && animOn) {
                 if (Math.abs(dist) == 1) {
-                    targetScale = 1.05f;
-                    shiftX = (dist < 0 ? -4.5f : 4.5f) * density;
+                    targetScale = 1.025f;
+                    shiftX = (dist < 0 ? -3f : 3f) * density;
                 } else if (Math.abs(dist) == 2) {
-                    targetScale = 1.015f;
-                    shiftX = (dist < 0 ? -2.0f : 2.0f) * density;
+                    targetScale = 1.01f;
+                    shiftX = (dist < 0 ? -1.5f : 1.5f) * density;
                 }
             }
             frame.animate().cancel();
             frame.animate()
                     .scaleX(targetScale)
                     .scaleY(targetScale)
-                    .translationX(shiftX)
+                    .translationX(shiftX).translationY(0f).translationZ(0f)
                     .setDuration(dur)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator())
                     .start();
@@ -2526,7 +2612,8 @@ public class MainActivity extends Activity {
 
     /** Spring bounce of the whole dock when hitting its left or right edge. */
     private void bounceDockEdge(boolean leftEdge) {
-        if (favoritesContainer == null || !AnimPolicy.enabled(this)) return;
+        if (favoritesContainer == null || !AnimPolicy.enabled(this)
+                || DeviceProfile.get(this).tier() == DeviceProfile.Tier.LOW) return;
         float shift = (leftEdge ? 12f : -12f) * getResources().getDisplayMetrics().density;
         favoritesContainer.animate().cancel();
         favoritesContainer.animate()
@@ -2553,9 +2640,8 @@ public class MainActivity extends Activity {
         int dock = dockSizeDp();
         float ratio = dock / 66f;
         int pad = Math.max(dpToPx(6), Math.round(dpToPx(14) * ratio));
-        favoritesContainer.setBackgroundResource(weatherDarkText
-                ? R.drawable.dock_panel_dark : R.drawable.dock_panel);
-        favoritesContainer.setForeground(new GlassEdgeDrawable(density, 1, 80, Math.round(density * 28.85f)));
+        favoritesContainer.setBackground(glassSurface(26, prefs.getInt(KEY_GLASS_OPACITY, 78)));
+        favoritesContainer.setForeground(null);
         favoritesContainer.setPadding(pad, pad, pad, pad);
         favoritesContainer.removeAllViews();
         Map<String, AppInfo> byKey = new HashMap<String, AppInfo>();
@@ -2572,7 +2658,7 @@ public class MainActivity extends Activity {
         }
         View allAppsTile = makeAllAppsTile(dpToPx(dock), ratio);
         LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(dpToPx(dock), dpToPx(dock));
-        allLp.setMargins(0, 0, Math.round(dpToPx(18) * ratio), 0);
+        allLp.setMargins(0, 0, 0, 0);
         allAppsTile.setLayoutParams(allLp);
         favoritesContainer.addView(allAppsTile);
 
@@ -2649,7 +2735,7 @@ public class MainActivity extends Activity {
             TextView labelView = new TextView(this);
             labelView.setId(R.id.dockLabel);
             labelView.setText(R.string.all_apps);
-            labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+            labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
             labelView.setTextColor(0xF2FFFFFF);
             labelView.setSingleLine(true);
             labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2680,8 +2766,10 @@ public class MainActivity extends Activity {
         int[] scrollLoc = new int[2];
         v.getLocationInWindow(childLoc);
         favoritesScroll.getLocationInWindow(scrollLoc);
-        int targetX = childLoc[0] - scrollLoc[0] + v.getWidth() / 2 - favoritesScroll.getWidth() / 2;
-        ((android.widget.HorizontalScrollView) favoritesScroll).smoothScrollTo(Math.max(0, targetX), 0);
+        int targetX = favoritesScroll.getScrollX() + childLoc[0] - scrollLoc[0] + v.getWidth() / 2 - favoritesScroll.getWidth() / 2;
+        android.widget.HorizontalScrollView dock = (android.widget.HorizontalScrollView) favoritesScroll;
+        if (AnimPolicy.enabled(this)) dock.smoothScrollTo(Math.max(0, targetX), 0);
+        else dock.scrollTo(Math.max(0, targetX), 0);
     }
 
     private View makeDockView(final AppInfo app) {
@@ -2701,7 +2789,7 @@ public class MainActivity extends Activity {
             TextView labelView = new TextView(this);
             labelView.setId(R.id.dockLabel);
             labelView.setText(label);
-            labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+            labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
             labelView.setTextColor(0xF2FFFFFF);
             labelView.setSingleLine(true);
             labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2989,7 +3077,129 @@ public class MainActivity extends Activity {
             R.drawable.ic_tab_image, R.drawable.ic_tab_info
     };
 
+    private void showWideLauncherSettingsPanel() {
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.HORIZONTAL);
+        shell.setBackgroundResource(R.drawable.home_settings_panel);
+        shell.setPadding(dpToPx(16), dpToPx(14), dpToPx(16), dpToPx(14));
+
+        ScrollView navScroll = new ScrollView(this);
+        navScroll.setFillViewport(true);
+        navScroll.setVerticalScrollBarEnabled(false);
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.VERTICAL);
+        nav.setPadding(0, dpToPx(6), dpToPx(12), dpToPx(6));
+        navScroll.addView(nav);
+        shell.addView(navScroll, new LinearLayout.LayoutParams(dpToPx(204), -1));
+
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(dpToPx(16), dpToPx(6), 0, 0);
+        shell.addView(right, new LinearLayout.LayoutParams(0, -1, 1f));
+        TextView title = new TextView(this);
+        title.setTextSize(24);
+        title.setTextColor(0xFFFFFFFF);
+        title.setTypeface(null, Typeface.BOLD);
+        right.addView(title);
+        TextView subtitle = new TextView(this);
+        subtitle.setTextColor(0xFFB3C7D9);
+        subtitle.setTextSize(13);
+        subtitle.setPadding(0, dpToPx(4), 0, dpToPx(10));
+        right.addView(subtitle);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body);
+        right.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        final AlertDialog dialog = new AlertDialog.Builder(this).setView(shell).create();
+        settingsDialogOpen = true;
+        settingsPanelDialog = dialog;
+        lastModalDialog = dialog;
+        settingsTitleRef = title;
+        settingsSubtitleRef = subtitle;
+        settingsContentRef = body;
+        String[] labels = settingsSections();
+        final View[] rows = new View[labels.length];
+        final int[] selected = {Math.max(0, Math.min(labels.length - 1, settingsSectionRef))};
+        final Runnable update = () -> {
+            for (int i = 0; i < rows.length; i++) rows[i].setSelected(i == selected[0]);
+            renderSettingsSection(selected[0], title, subtitle, body, dialog);
+            scroll.scrollTo(0, 0);
+        };
+        TextView heading = new TextView(this);
+        heading.setText(R.string.lgt_052);
+        heading.setTextSize(19);
+        heading.setTypeface(null, Typeface.BOLD);
+        heading.setTextColor(0xFFFFFFFF);
+        heading.setPadding(dpToPx(8), 0, 0, dpToPx(18));
+        nav.addView(heading);
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            TextView item = new TextView(this);
+            item.setText(labels[i]);
+            item.setTextSize(15);
+            item.setTextColor(0xFFFFFFFF);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dpToPx(12), 0, dpToPx(8), 0);
+            item.setCompoundDrawablesWithIntrinsicBounds(SETTINGS_ICONS[i], 0, 0, 0);
+            item.setCompoundDrawablePadding(dpToPx(9));
+            item.setBackgroundResource(R.drawable.settings_section_nav);
+            item.setFocusable(true);
+            item.setClickable(true);
+            item.setDefaultFocusHighlightEnabled(false);
+            item.setId(View.generateViewId());
+            rows[i] = item;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dpToPx(54));
+            lp.bottomMargin = dpToPx(6);
+            nav.addView(item, lp);
+            item.setOnClickListener(v -> { selected[0] = index; update.run(); });
+            item.setOnKeyListener((v, key, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (selected[0] != index) { selected[0] = index; update.run(); }
+                    java.util.ArrayList<View> focusables = body.getFocusables(View.FOCUS_FORWARD);
+                    if (!focusables.isEmpty()) focusables.get(0).requestFocus();
+                    return true;
+                }
+                return false;
+            });
+        }
+        update.run();
+        dialog.setOnDismissListener(d -> {
+            settingsDialogOpen = false;
+            settingsPanelDialog = null;
+            if (previewFx != null) { previewFx.stop(); previewFx = null; }
+            resumeEffectsAfterDialog();
+            scheduleAmbient();
+        });
+        dialog.setOnKeyListener((d, code, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (code == KeyEvent.KEYCODE_HOME) { d.dismiss(); return true; }
+            if (code == KeyEvent.KEYCODE_BACK && body.hasFocus()) {
+                rows[selected[0]].requestFocus();
+                return true;
+            }
+            return false;
+        });
+        dialog.show();
+        pauseEffectsForDialog();
+        WindowManager.LayoutParams lp = dialog.getWindow().getAttributes();
+        lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        lp.x = dpToPx(20);
+        dialog.getWindow().setAttributes(lp);
+        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        dialog.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        dialog.getWindow().setLayout(Math.min(dpToPx(740), getResources().getDisplayMetrics().widthPixels - dpToPx(40)),
+                getResources().getDisplayMetrics().heightPixels - dpToPx(40));
+        rows[selected[0]].requestFocus();
+    }
+
     private void showLauncherSettingsPanel() {
+        if (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density >= 840f) {
+            showWideLauncherSettingsPanel();
+            return;
+        }
         final View view = LayoutInflater.from(this).inflate(R.layout.dialog_launcher_settings, null);
         final LinearLayout content = (LinearLayout) view.findViewById(R.id.settingsContent);
         final View panel = view.findViewById(R.id.settingsPanel);
@@ -3207,7 +3417,7 @@ public class MainActivity extends Activity {
                 int cur = prefs.getInt(prefKey, def);
                 int next = Math.max(min, Math.min(max, cur + d * step));
                 if (next != cur) {
-                    prefs.edit().putInt(prefKey, next).commit();
+                    prefs.edit().putInt(prefKey, next).apply();
                     show.run();
                     applyHomeVisibility();
                     if (onChange != null) onChange.run();
@@ -3220,7 +3430,7 @@ public class MainActivity extends Activity {
                 int cur = prefs.getInt(prefKey, def);
                 int next = cur + step;
                 if (next > max) next = min;
-                prefs.edit().putInt(prefKey, next).commit();
+                prefs.edit().putInt(prefKey, next).apply();
                 show.run();
                 applyHomeVisibility();
                 if (onChange != null) onChange.run();
@@ -3551,7 +3761,9 @@ public class MainActivity extends Activity {
                 sw.setChecked(now);
                 sw.setThumbTintList(ColorStateList.valueOf(now ? 0xFFFFFFFF : 0xFF8FA8BC));
                 sw.setTrackTintList(ColorStateList.valueOf(now ? 0x66FFFFFF : 0x33FFFFFF));
-                if (KEY_SLIDESHOW.equals(prefKey)) {
+                if (KEY_GLASS_ADAPTIVE.equals(prefKey)) {
+                    applyAdaptiveGlass();
+                } else if (KEY_SLIDESHOW.equals(prefKey)) {
                     scheduleSlideshow();
                 } else if (KEY_NIGHT_DIM.equals(prefKey)) {
                     applyNightDim();
@@ -3566,6 +3778,7 @@ public class MainActivity extends Activity {
                         || KEY_SHOW_WIFI.equals(prefKey) || KEY_SHOW_CONTROL_PANEL.equals(prefKey)
                         || KEY_CLOCK_24.equals(prefKey)) {
                     applyHomeVisibility();
+                    syncWeatherPanelBelowClock();
                     clockTick.run();
                 }
             }
@@ -3625,7 +3838,7 @@ public class MainActivity extends Activity {
                         @Override public void run() { applyWeatherStyle(); }
                     });
             settingsStepper(gw, getString(R.string.lgt_071), "%",
-                    KEY_WEATHER_SIZE, 100, 75, 150, 5, null);
+                    KEY_WEATHER_SIZE, 100, 75, 150, 5, () -> syncWeatherPanelBelowClock());
             settingsStepper(gw, getString(R.string.lgt_072), " dp",
                     KEY_WEATHER_OFFSET, 34, -66, 434, 20, null);
             settingsStepper(gw, getString(R.string.lgt_073), " dp",
@@ -3640,12 +3853,17 @@ public class MainActivity extends Activity {
             }, true);
 
             LinearLayout gc = settingsGroup(content, getString(R.string.lgt_076));
+            settingsStringChooser(gc, getString(R.string.clock_style_title), KEY_CLOCK_STYLE, "classic",
+                    new String[]{"classic", "minimal", "cinematic", "compact"},
+                    new String[]{getString(R.string.clock_classic), getString(R.string.clock_minimal),
+                            getString(R.string.clock_cinematic), getString(R.string.clock_compact)},
+                    () -> { applyHomeVisibility(); syncWeatherPanelBelowClock(); });
             settingsSwitch(gc, getString(R.string.lgt_077), R.drawable.ic_tab_clock, KEY_SHOW_CLOCK, true);
             settingsSwitch(gc, getString(R.string.lgt_078), R.drawable.ic_tab_clock, KEY_SHOW_DATE, true);
             settingsSwitch(gc, getString(R.string.lgt_079), R.drawable.ic_tab_clock, KEY_SHOW_GREETING, true);
             settingsSwitch(gc, getString(R.string.clock_format_24), R.drawable.ic_tab_clock, KEY_CLOCK_24, true);
             settingsStepper(gc, getString(R.string.lgt_080), " sp",
-                    KEY_CLOCK_SIZE, 96, 64, 144, 8, null);
+                    KEY_CLOCK_SIZE, 96, 64, 144, 8, () -> syncWeatherPanelBelowClock());
             settingsStepper(gc, getString(R.string.lgt_081), " dp",
                     KEY_CENTER_OFFSET, 0, -160, 160, 10, new Runnable() {
                         @Override public void run() {
@@ -3657,6 +3875,11 @@ public class MainActivity extends Activity {
                     new String[]{
                             getString(R.string.lgt_083), getString(R.string.lgt_084)
                     });
+
+            LinearLayout glass = settingsGroup(content, getString(R.string.glass_title));
+            settingsSwitch(glass, getString(R.string.glass_adaptive), R.drawable.ic_tab_image, KEY_GLASS_ADAPTIVE, true);
+            settingsStepper(glass, getString(R.string.glass_opacity), "%", KEY_GLASS_OPACITY, 78, 70, 95, 5,
+                    () -> applyAdaptiveGlass());
 
             LinearLayout gd = settingsGroup(content, getString(R.string.lgt_085));
             settingsStepper(gd, getString(R.string.lgt_086), " dp",
@@ -4647,6 +4870,8 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 1001);
         }
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_control_center, null);
+        TextView status = view.findViewById(R.id.ccHeaderStatus);
+        status.setText(clockView.getText() + "  ·  " + wifiText.getText());
         if (!DeviceQuirks.hasWifiDirect(this)) {
             View castTile = view.findViewById(R.id.ccAirPlay);
             if (castTile != null) castTile.setVisibility(View.GONE);
@@ -4723,10 +4948,10 @@ public class MainActivity extends Activity {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             WindowManager.LayoutParams wlp = w.getAttributes();
             wlp.gravity = Gravity.TOP | Gravity.END;
-            wlp.x = dpToPx(16);
-            wlp.y = dpToPx(118);
-            wlp.width = dpToPx(340);
-            wlp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            wlp.x = dpToPx(20);
+            wlp.y = dpToPx(20);
+            wlp.width = Math.min(dpToPx(458), getResources().getDisplayMetrics().widthPixels - dpToPx(40));
+            wlp.height = Math.min(dpToPx(416), getResources().getDisplayMetrics().heightPixels - dpToPx(40));
             wlp.dimAmount = 0f;
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             ((ViewGroup) view).setClipChildren(false);
@@ -4734,6 +4959,15 @@ public class MainActivity extends Activity {
             w.setAttributes(wlp);
         }
         dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(Math.min(dpToPx(458), getResources().getDisplayMetrics().widthPixels - dpToPx(40)),
+                    Math.min(dpToPx(416), getResources().getDisplayMetrics().heightPixels - dpToPx(40)));
+        }
+        if (AnimPolicy.enabled(this)) {
+            view.setTranslationX(dpToPx(24));
+            view.setAlpha(0f);
+            view.animate().translationX(0f).alpha(1f).setDuration(180L).start();
+        }
         android.view.Window shownWindow = dialog.getWindow();
         if (shownWindow != null && shownWindow.getDecorView() instanceof ViewGroup) {
             disableClippingRecursively((ViewGroup) shownWindow.getDecorView());
@@ -5688,7 +5922,14 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private Drawable copyAppIcon(Drawable icon) {
+        if (icon == null) return getPackageManager().getDefaultActivityIcon();
+        Drawable.ConstantState state = icon.getConstantState();
+        return state == null ? icon : state.newDrawable(getResources()).mutate();
+    }
+
     private void showAppsGrid() {
+        if (appsDialog != null && appsDialog.isShowing()) return;
         if (!appsLoaded && appsLoading) {
             appsCallbacks.add(() -> {
                 if (activityResumed) showAppsGrid();
@@ -5698,16 +5939,18 @@ public class MainActivity extends Activity {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_apps_grid, null);
         GridView grid = view.findViewById(R.id.appsGrid);
         TextView count = view.findViewById(R.id.appsCount);
+        TextView empty = view.findViewById(R.id.appsEmpty);
+        View hint = view.findViewById(R.id.appsHint);
+        View[] chips = {view.findViewById(R.id.appsFilterAll),
+                view.findViewById(R.id.appsFilterFavorites), view.findViewById(R.id.appsFilterRecent)};
+        AppGridModel.Filter[] filters = AppGridModel.Filter.values();
         List<AppInfo> visible = new ArrayList<>();
-        for (AppInfo app : apps) {
-            if (!hidden.contains(app.key)) visible.add(app);
-        }
-        count.setText(visible.size() + getString(R.string.lgt_187));
         int maxW = getResources().getDisplayMetrics().widthPixels - dpToPx(48);
-        int dialogW = Math.min(maxW, dpToPx(620));
-        int columns = Math.max(2, Math.min(5, (dialogW - dpToPx(44)) / dpToPx(104)));
+        int dialogW = Math.min(maxW, dpToPx(720));
+        int columns = Math.max(2, Math.min(5, (dialogW - dpToPx(32)) / dpToPx(132)));
         grid.setNumColumns(columns);
-        grid.setAdapter(new BaseAdapter() {
+
+        BaseAdapter adapter = new BaseAdapter() {
             @Override public int getCount() { return visible.size(); }
             @Override public Object getItem(int position) { return visible.get(position); }
             @Override public long getItemId(int position) { return position; }
@@ -5715,22 +5958,94 @@ public class MainActivity extends Activity {
                 View tile = convertView != null ? convertView
                         : LayoutInflater.from(MainActivity.this).inflate(R.layout.app_tile, parent, false);
                 AppInfo app = visible.get(position);
-                ((ImageView) tile.findViewById(R.id.appTileIcon)).setImageDrawable(app.icon);
+                boolean favorite = favorites.contains(app.key);
+                ((ImageView) tile.findViewById(R.id.appTileIcon)).setImageDrawable(copyAppIcon(app.icon));
                 ((TextView) tile.findViewById(R.id.appTileLabel)).setText(app.label);
-                tile.setContentDescription(getString(R.string.lgt_245, app.label));
+                tile.findViewById(R.id.appTileFavorite).setVisibility(favorite ? View.VISIBLE : View.GONE);
+                tile.setContentDescription(getString(favorite
+                        ? R.string.apps_open_favorite : R.string.lgt_245, app.label));
+                appArtwork.bind(tile.findViewById(R.id.appTileBanner),
+                        app.launchIntent.getComponent(), app.tvApp);
                 return tile;
             }
+        };
+        grid.setAdapter(adapter);
+        grid.setEmptyView(empty);
+
+        Runnable refresh = () -> {
+            int previous = grid.getSelectedItemPosition();
+            String key = appGridSelections.get(appsFilter);
+            visible.clear();
+            visible.addAll(AppGridModel.select(apps, favorites, hidden, appsFilter,
+                    prefs.getString(KEY_APP_SORT, "name")));
+            for (int i = 0; i < chips.length; i++) {
+                chips[i].setSelected(filters[i] == appsFilter);
+                chips[i].setNextFocusDownId(visible.isEmpty() ? View.NO_ID : grid.getId());
+            }
+            View activeChip = chips[appsFilter.ordinal()];
+            grid.setNextFocusUpId(activeChip.getId());
+            count.setText(getResources().getQuantityString(
+                    R.plurals.apps_grid_count, visible.size(), visible.size()));
+            empty.setText(appsFilter == AppGridModel.Filter.FAVORITES ? R.string.apps_empty_favorites
+                    : appsFilter == AppGridModel.Filter.RECENT ? R.string.apps_empty_recent : R.string.apps_empty_all);
+            hint.setVisibility(visible.isEmpty() ? View.GONE : View.VISIBLE);
+            int maxHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.53f);
+            int rows = Math.max(1, (visible.size() + columns - 1) / columns);
+            ViewGroup.LayoutParams lp = grid.getLayoutParams();
+            lp.height = Math.min(maxHeight, rows * dpToPx(116) + (rows - 1) * dpToPx(8));
+            grid.setLayoutParams(lp);
+            adapter.notifyDataSetChanged();
+            int selection = AppGridModel.selection(visible, key, previous);
+            if (selection >= 0) grid.setSelection(selection);
+            else activeChip.requestFocus();
+        };
+        refreshAppsDialog = refresh;
+        for (int i = 0; i < chips.length; i++) {
+            AppGridModel.Filter filter = filters[i];
+            chips[i].setOnClickListener(v -> {
+                if (appsFilter == filter) return;
+                appsFilter = filter;
+                if (!appGridSelections.containsKey(filter)) grid.setSelection(0);
+                refresh.run();
+            });
+        }
+        grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View tile,
+                                                 int position, long id) {
+                if (position >= 0 && position < visible.size() && grid.hasFocus()) {
+                    appGridSelections.put(appsFilter, visible.get(position).key);
+                }
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
-        grid.setOnItemClickListener((parent, tile, position, id) -> launch(visible.get(position)));
-        int maxHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.64f);
-        int rows = Math.max(1, (visible.size() + columns - 1) / columns);
-        grid.getLayoutParams().height = Math.min(maxHeight, rows * dpToPx(100) + dpToPx(8));
+        grid.setOnItemClickListener((parent, tile, position, id) -> {
+            AppInfo app = visible.get(position);
+            appGridSelections.put(appsFilter, app.key);
+            if (launch(app) && appsDialog != null) appsDialog.dismiss();
+        });
+        grid.setOnItemLongClickListener((parent, tile, position, id) -> {
+            AppInfo app = visible.get(position);
+            appGridSelections.put(appsFilter, app.key);
+            toggleFavorite(app);
+            refresh.run();
+            return true;
+        });
+
         AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
-        dialog.setOnDismissListener(d -> resumeEffectsAfterDialog());
+        appsDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            appArtwork.cancelPending();
+            appsDialog = null;
+            refreshAppsDialog = null;
+            resumeEffectsAfterDialog();
+        });
+        refresh.run();
         dialog.show();
         pauseEffectsForDialog();
-        grid.requestFocus();
-        if (!visible.isEmpty()) grid.setSelection(0);
+        if (!visible.isEmpty()) {
+            grid.requestFocus();
+            grid.setSelection(AppGridModel.selection(visible, appGridSelections.get(appsFilter), 0));
+        } else chips[appsFilter.ordinal()].requestFocus();
         android.view.Window w = dialog.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));

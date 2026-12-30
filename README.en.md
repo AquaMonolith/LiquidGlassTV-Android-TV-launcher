@@ -4,7 +4,14 @@ English | [Русский](README.md)
 
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static and video wallpapers, inline settings, and built-in update checks.
 
-The new version line starts at 0.8 (build 186). Current release: 0.10 (build 188). Version 0.11 (build 189) is in development on main.
+The new version line starts at 0.8 (build 186). Current release: 0.10 (build 188). Version 0.11 (build 189) is awaiting release. Version 0.12 (build 190) is in development.
+
+## New in 0.12 (in development)
+
+- Liquid Glass: wallpaper-tinted glass and opacity, refined dock and focus, four clock styles, side control center, and two-column settings on wide displays.
+- App grid with TV banners, regular icons as a fallback, and favorite markers.
+- All, Favorites and Recent filters, hold OK to toggle a favorite, and restore the selected app when reopening the grid.
+- Background loading of visible banners with a bounded cache; filter and sort apps without rescanning installed packages.
 
 ## New in 0.11 (in development)
 
