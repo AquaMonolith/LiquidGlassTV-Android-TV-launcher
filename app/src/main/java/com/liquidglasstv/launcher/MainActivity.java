@@ -5903,7 +5903,15 @@ public class MainActivity extends Activity {
     }
 
     private void placeHome(View view, HomeComposition.Box box, boolean scale) {
-        if (view == null || view.getVisibility() == View.GONE || box.width <= 0 || box.height <= 0) return;
+        if (view == null || view.getVisibility() == View.GONE) return;
+        if (box.width <= 0 || box.height <= 0) {
+            // If available space is exhausted, suppress the scaled card instead of leaving stale bounds.
+            if (scale) {
+                view.setScaleX(0f);
+                view.setScaleY(0f);
+            }
+            return;
+        }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
         int gravity = Gravity.TOP | Gravity.LEFT;
         if (lp.gravity != gravity || lp.width != box.width || lp.height != box.height
@@ -5939,31 +5947,51 @@ public class MainActivity extends Activity {
         int top = focusRoom;
         int usableW = Math.max(1, width - focusRoom * 2);
 
-        int controlsH = measureHome(topButtons, usableW, false);
-        int controlsW = controlsH == 0 ? 0 : topButtons.getMeasuredWidth();
-        if (controlsH > 0) {
-            if (!customCards) {
-                placeHome(topButtons, HomeComposition.fit(focusRoom, top, usableW, controlsH,
-                        controlsW, controlsH, 1f, 1f, 0f, 0, 0), true);
-            }
-            top += controlsH + gap;
-        }
-        int islandH = measureHome(dynamicIsland, usableW, false);
-        if (islandH > 0) {
-            int islandW = dynamicIsland.getMeasuredWidth();
-            boolean sameRow = controlsH > 0 && islandW + 2 * controlsW + 3 * gap <= usableW;
-            int islandY = sameRow ? focusRoom : top;
-            placeHome(dynamicIsland, HomeComposition.fit(focusRoom, islandY, usableW, islandH,
-                    islandW, islandH, 1f, .5f, 0f, 0, 0), false);
-            top = sameRow ? Math.max(top, islandY + islandH + gap) : islandY + islandH + gap;
-        }
-
         int dockPx = dpToPx(dockSizeDp());
         int labelRoom = prefs.getBoolean(KEY_DOCK_LABELS, false)
                 ? Math.round(dpToPx(54) * dockSizeDp() / 66f) + dpToPx(12) : dpToPx(10);
-        int dockHeight = dockPx + 2 * dockPaddingPx() + labelRoom + dpToPx(6);
-        int maxBottom = Math.max(0, height - top - dockHeight - Math.min(dpToPx(180), height / 3) - gap);
+        int requestedDockHeight = dockPx + 2 * dockPaddingPx() + labelRoom + dpToPx(6);
+        int minContent = Math.min(dpToPx(180), height / 3);
+
+        int controlsH = measureHome(topButtons, usableW, false);
+        int controlsW = controlsH == 0 ? 0 : topButtons.getMeasuredWidth();
+        int islandH = measureHome(dynamicIsland, usableW, false);
+        int islandW = islandH == 0 ? 0 : dynamicIsland.getMeasuredWidth();
+        int controlsX = width - focusRoom - controlsW;
+        int controlsY = top;
+        if (controlsH > 0) {
+            if (customCards) {
+                int[] controlsCell = getCell(0);
+                int cx = Math.round((controlsCell[0] + .5f) * width / GRID_COLS);
+                int cy = Math.round((controlsCell[1] + .5f) * height / GRID_ROWS);
+                controlsX = Math.max(focusRoom, Math.min(width - focusRoom - controlsW, cx - controlsW / 2));
+                int islandReserve = islandH > 0 ? islandH + gap : 0;
+                int maxY = Math.max(focusRoom, height - requestedDockHeight - minContent
+                        - controlsH - islandReserve - 2 * gap);
+                controlsY = Math.max(focusRoom, Math.min(maxY, cy - controlsH / 2));
+                placeHome(topButtons, new HomeComposition.Box(controlsX, controlsY,
+                        controlsW, controlsH, 1f), false);
+            } else {
+                placeHome(topButtons, HomeComposition.fit(focusRoom, top, usableW, controlsH,
+                        controlsW, controlsH, 1f, 1f, 0f, 0, 0), true);
+            }
+            top = controlsY + controlsH + gap;
+        }
+        if (islandH > 0) {
+            int islandX = focusRoom + (usableW - islandW) / 2;
+            boolean sameRow = controlsH > 0 && controlsY == focusRoom
+                    && (islandX + islandW + gap <= controlsX
+                    || controlsX + controlsW + gap <= islandX);
+            int islandY = sameRow ? focusRoom : top;
+            placeHome(dynamicIsland, HomeComposition.fit(focusRoom, islandY, usableW, islandH,
+                    islandW, islandH, 1f, .5f, 0f, 0, 0), false);
+            top = Math.max(top, islandY + islandH + gap);
+        }
+
+        int dockHeight = Math.min(requestedDockHeight, Math.max(1, height - top - gap));
+        int maxBottom = Math.max(0, height - top - dockHeight - minContent - gap);
         int dockBottom = Math.min(dpToPx(dockBottomDp()), maxBottom);
+        int actualDockTop = height - dockHeight - dockBottom;
         if (!customCards) {
             FrameLayout.LayoutParams dock = (FrameLayout.LayoutParams) favoritesScroll.getLayoutParams();
             int dockGravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
@@ -5979,34 +6007,24 @@ public class MainActivity extends Activity {
                 favoritesScroll.setLayoutParams(dock);
             }
         }
-        if (favoritesScroll.getPaddingTop() != labelRoom) {
-            favoritesScroll.setPadding(favoritesScroll.getPaddingLeft(), labelRoom,
+        int actualLabelRoom = Math.min(labelRoom, Math.max(0, dockHeight - dockPx));
+        if (favoritesScroll.getPaddingTop() != actualLabelRoom) {
+            favoritesScroll.setPadding(favoritesScroll.getPaddingLeft(), actualLabelRoom,
                     favoritesScroll.getPaddingRight(), 0);
         }
-        int layoutDockBottom = Math.min(dpToPx(36), Math.max(0, height - dockHeight - top - gap));
-        int bottom = Math.max(top + 1, height - dockHeight - layoutDockBottom - gap);
 
         if (customCards) {
-            int[] controlsCell = getCell(0);
-            int controlsWidth = topButtons == null ? 0 : topButtons.getMeasuredWidth();
-            int controlsHeight = topButtons == null ? 0 : topButtons.getMeasuredHeight();
-            if (controlsWidth > 0 && controlsHeight > 0) {
-                int cx = Math.round((controlsCell[0] + .5f) * width / GRID_COLS);
-                int cy = Math.round((controlsCell[1] + .5f) * height / GRID_ROWS);
-                int left = Math.max(0, Math.min(width - controlsWidth, cx - controlsWidth / 2));
-                int y = Math.max(0, Math.min(height - controlsHeight, cy - controlsHeight / 2));
-                placeHome(topButtons,
-                        new HomeComposition.Box(left, y, controlsWidth, controlsHeight, 1f), false);
-            }
             int[] dockCell = getCell(3);
             int dockWidth = Math.max(dpToPx(480), width * TILE_W[3] / GRID_COLS);
             dockWidth = Math.min(width, dockWidth);
             int dockCenterX = Math.round((dockCell[0] + .5f) * width / GRID_COLS);
             int dockCenterY = Math.round((dockCell[1] + .5f) * height / GRID_ROWS);
             int dockX = Math.max(0, Math.min(width - dockWidth, dockCenterX - dockWidth / 2));
-            int dockY = Math.max(0, Math.min(height - dockHeight, dockCenterY - dockHeight / 2));
+            // The constructor selects the coarse row; the slider remains an independent offset.
+            int desiredDockY = dockCenterY - dockHeight / 2 - dpToPx(dockBottomDp() - 36);
+            actualDockTop = HomeComposition.dockTop(height, top, dockHeight, gap, minContent, desiredDockY);
             placeHome(favoritesScroll,
-                    new HomeComposition.Box(dockX, dockY, dockWidth, dockHeight, 1f), false);
+                    new HomeComposition.Box(dockX, actualDockTop, dockWidth, dockHeight, 1f), false);
             if (favoritesScroll instanceof android.widget.HorizontalScrollView) {
                 ((android.widget.HorizontalScrollView) favoritesScroll).setFillViewport(true);
             }
@@ -6017,6 +6035,20 @@ public class MainActivity extends Activity {
             ((android.widget.HorizontalScrollView) favoritesScroll).setFillViewport(false);
             if (favoritesContainer != null) favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
         }
+        int bottom = HomeComposition.contentBottom(top, actualDockTop, gap);
+
+        // Reserve the actual rendered width of the right-hand quick panel, not a guessed percentage.
+        int panelNaturalW = 0;
+        int panelRoomW = 0;
+        int panelH = 0;
+        if ("control_center".equals(layout) && homeControlPanel != null
+                && homeControlPanel.getVisibility() == View.VISIBLE) {
+            panelNaturalW = Math.min(dpToPx(360), Math.max(dpToPx(280), width / 3));
+            panelH = measureHome(homeControlPanel, panelNaturalW, true);
+            panelRoomW = Math.min(panelNaturalW,
+                    Math.max(0, Math.round((width - 2 * edge - gap) * .40f)));
+        }
+        int rightReserve = panelRoomW > 0 && panelH > 0 ? panelRoomW + gap : 0;
 
         int clockGravity = Gravity.TOP | (("cinematic".equals(layout)
                 || "control_center".equals(layout) || "islands".equals(layout))
@@ -6043,7 +6075,7 @@ public class MainActivity extends Activity {
         int weatherDy = dpToPx(weatherYDp());
         if (prefs.getBoolean("home_layout_custom_positions", false)) {
             HomeComposition.Box[] defaults = HomeComposition.arrange(layout, width, top, bottom, edge, gap,
-                    clockW, clockH, weatherW, weatherH, weatherScale, 0, 0, 0, 0);
+                    clockW, clockH, weatherW, weatherH, weatherScale, 0, 0, 0, 0, rightReserve);
             int[] clockCell = getCell(1);
             int[] weatherCell = getCell(2);
             clockDx += Math.round((clockCell[0] + .5f) * width / GRID_COLS)
@@ -6056,20 +6088,15 @@ public class MainActivity extends Activity {
                     - (defaults[1].y + defaults[1].bottom()) / 2;
         }
         HomeComposition.Box[] boxes = HomeComposition.arrange(layout, width, top, bottom, edge, gap,
-                clockW, clockH, weatherW, weatherH, weatherScale, clockDx, clockDy, weatherDx, weatherDy);
+                clockW, clockH, weatherW, weatherH, weatherScale, clockDx, clockDy, weatherDx, weatherDy, rightReserve);
         placeHome(centerBlock, boxes[0], true);
         placeHome(weatherPanel, boxes[1], true);
 
         if ("control_center".equals(layout) && homeControlPanel != null
                 && homeControlPanel.getVisibility() == View.VISIBLE) {
-            int panelW = Math.min(dpToPx(360), Math.max(dpToPx(280), width / 3));
-            int panelH = measureHome(homeControlPanel, panelW, true);
-            if (panelH > 0) {
-                int panelRoomH = Math.max(1, bottom - top);
-                HomeComposition.Box panel = HomeComposition.fit(width - edge - panelW, top,
-                        panelW, panelRoomH, panelW, panelH, 1f, 1f, .22f, 0, 0);
-                placeHome(homeControlPanel, panel, false);
-            }
+            HomeComposition.Box panel = HomeComposition.fit(width - edge - panelRoomW, top,
+                    panelRoomW, bottom - top, panelNaturalW, panelH, 1f, 1f, .22f, 0, 0);
+            placeHome(homeControlPanel, panel, true);
         }
     }
 

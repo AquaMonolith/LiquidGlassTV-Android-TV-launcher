@@ -25,9 +25,9 @@ public final class HomeComposition {
 
     public static Box fit(int x, int y, int w, int h, int naturalW, int naturalH,
                           float preferredScale, float alignX, float alignY, int dx, int dy) {
-        if (naturalW <= 0 || naturalH <= 0) return new Box(x, y, 0, 0, 1f);
-        w = Math.max(1, w);
-        h = Math.max(1, h);
+        if (w <= 0 || h <= 0 || naturalW <= 0 || naturalH <= 0 || preferredScale <= 0f) {
+            return new Box(x, y, 0, 0, 0f);
+        }
         float scale = Math.min(preferredScale, Math.min(w / (float) naturalW, h / (float) naturalH));
         while (Math.ceil(naturalW * scale) > w || Math.ceil(naturalH * scale) > h) {
             scale = Math.nextDown(scale);
@@ -39,11 +39,36 @@ public final class HomeComposition {
         return new Box(x + left, y + top, naturalW, naturalH, scale);
     }
 
+    /** Gap between the dock and the content follows the dock's actual top edge. */
+    public static int contentBottom(int top, int dockTop, int gap) {
+        return Math.max(top, dockTop - Math.max(0, gap));
+    }
+
+    /** Clamp a custom dock to its usable lane, leaving room for content if the display allows. */
+    public static int dockTop(int height, int controlsBottom, int dockHeight,
+                              int gap, int preferredContentHeight, int desiredY) {
+        int maxY = Math.max(0, height - dockHeight);
+        int minY = Math.min(maxY, Math.max(0, controlsBottom + gap + preferredContentHeight));
+        return clamp(desiredY, minY, maxY);
+    }
+
+    /** Standard control-center reserve; callers with a measured panel should use the overload. */
     public static Box[] arrange(String layout, int width, int top, int bottom, int edge, int gap,
                                 int clockW, int clockH, int weatherW, int weatherH, float weatherScale,
                                 int clockDx, int clockDy, int weatherDx, int weatherDy) {
-        int w = Math.max(1, width - 2 * edge);
-        int h = Math.max(1, bottom - top);
+        int reserve = "control_center".equals(layout)
+                ? Math.round(Math.max(0, width - 2 * edge) * .34f) : 0;
+        return arrange(layout, width, top, bottom, edge, gap, clockW, clockH, weatherW, weatherH,
+                weatherScale, clockDx, clockDy, weatherDx, weatherDy, reserve);
+    }
+
+    /** rightReserve is the actual control panel width plus its separation from the left content. */
+    public static Box[] arrange(String layout, int width, int top, int bottom, int edge, int gap,
+                                int clockW, int clockH, int weatherW, int weatherH, float weatherScale,
+                                int clockDx, int clockDy, int weatherDx, int weatherDy, int rightReserve) {
+        int w = Math.max(0, width - 2 * edge);
+        int h = Math.max(0, bottom - top);
+        gap = Math.max(0, gap);
         boolean hasClock = clockW > 0 && clockH > 0;
         boolean hasWeather = weatherW > 0 && weatherH > 0;
         boolean cinematic = "cinematic".equals(layout);
@@ -51,19 +76,14 @@ public final class HomeComposition {
         boolean focus = "focus".equals(layout);
         boolean controlCenter = "control_center".equals(layout);
         boolean islands = "islands".equals(layout);
+
+        if (controlCenter) {
+            w -= clamp(rightReserve, 0, w);
+        }
         if (!hasClock || !hasWeather) {
-            if (controlCenter) {
-                int contentW = Math.max(1, Math.round(w * .66f));
-                int weatherRoom = Math.max(1, Math.round(contentW * .42f));
-                return new Box[]{
-                        fit(edge, top, contentW, h, clockW, clockH, 1f, .5f, .38f, clockDx, clockDy),
-                        fit(edge, top, weatherRoom, h, weatherW, weatherH,
-                                weatherScale, 0f, .78f, weatherDx, weatherDy)
-                };
-            }
             if (islands) {
-                int clockRoom = Math.max(1, Math.round(w * .56f));
-                int weatherRoom = Math.max(1, Math.round(w * .40f));
+                int clockRoom = Math.round(w * .56f);
+                int weatherRoom = Math.round(w * .40f);
                 return new Box[]{
                         fit(edge, top, clockRoom, h, clockW, clockH, 1f, .5f, .30f, clockDx, clockDy),
                         fit(edge + w - weatherRoom, top, weatherRoom, h, weatherW, weatherH,
@@ -71,52 +91,40 @@ public final class HomeComposition {
                 };
             }
             return new Box[]{
-                    fit(edge, top, w, h, clockW, clockH, 1f, cinematic ? .5f : 0f,
-                            compact ? 0f : .25f, clockDx, clockDy),
+                    fit(edge, top, w, h, clockW, clockH, 1f,
+                            cinematic || controlCenter ? .5f : 0f,
+                            controlCenter ? .38f : compact ? 0f : .25f, clockDx, clockDy),
                     fit(edge, top, w, h, weatherW, weatherH, weatherScale,
-                            .5f, focus || cinematic ? 1f : 0f, weatherDx, weatherDy)
+                            controlCenter ? 0f : .5f, controlCenter ? .78f : focus || cinematic ? 1f : 0f,
+                            weatherDx, weatherDy)
             };
         }
-        if (cinematic) {
-            int zoneGap = Math.min(16, Math.max(0, h - 2));
-            int clockZoneH = Math.max(1, Math.round((h - zoneGap) * .58f));
+        if (cinematic || controlCenter) {
+            // Reserve distinct rows; a user offset may move each item only within its own row.
+            int zoneGap = Math.min(gap, Math.max(0, h - 2));
+            int room = h - zoneGap;
+            int clockZoneH = room < 2 ? room : clamp(Math.round(room * .58f), 1, room - 1);
             int weatherZoneY = top + clockZoneH + zoneGap;
-            int weatherZoneH = Math.max(1, bottom - weatherZoneY);
-            int weatherRoom = Math.max(1, Math.round(w * .36f));
+            int weatherRoom = controlCenter ? w : Math.max(1, Math.round(w * .36f));
             return new Box[]{
                     fit(edge, top, w, clockZoneH, clockW, clockH, 1f, .5f, .5f,
                             clockDx, clockDy),
-                    fit(edge, weatherZoneY, weatherRoom, weatherZoneH, weatherW, weatherH,
-                            weatherScale, 0f, .5f, weatherDx, weatherDy)
+                    fit(edge, weatherZoneY, Math.min(w, weatherRoom), room - clockZoneH,
+                            weatherW, weatherH, weatherScale, 0f, .5f, weatherDx, weatherDy)
             };
         }
-        if (controlCenter) {
-            int contentW = Math.max(1, Math.round(w * .66f));
-            int weatherWRoom = Math.max(1, Math.round(contentW * .42f));
-            return new Box[]{
-                    fit(edge, top, contentW, h, clockW, clockH, 1f, .50f, .38f, clockDx, clockDy),
-                    fit(edge, top, weatherWRoom, h, weatherW, weatherH,
-                            weatherScale, 0f, .78f, weatherDx, weatherDy)
-            };
-        }
-        if (islands) {
-            int clockWRoom = Math.max(1, Math.round(w * .56f));
-            int weatherWRoom = Math.max(1, Math.round(w * .40f));
-            return new Box[]{
-                    fit(edge, top, clockWRoom, h, clockW, clockH, 1f, .50f, .30f, clockDx, clockDy),
-                    fit(edge + w - weatherWRoom, top, weatherWRoom, h, weatherW, weatherH,
-                            weatherScale, .50f, .68f, weatherDx, weatherDy)
-            };
-        }
+
+        // Every remaining layout reserves non-overlapping columns, including Island Cards.
         int separation = Math.min(gap, Math.max(0, w - 2));
-        int room = Math.max(2, w - separation);
-        float clockShare = focus ? .52f : compact ? .44f : .54f;
-        int clockRoom = clamp(Math.round(room * clockShare), 1, room - 1);
+        int room = w - separation;
+        float clockShare = islands ? .58f : focus ? .52f : compact ? .44f : .54f;
+        int clockRoom = room < 2 ? room : clamp(Math.round(room * clockShare), 1, room - 1);
         return new Box[]{
-                fit(edge, top, clockRoom, h, clockW, clockH, 1f, 0f,
-                        compact ? 0f : focus ? .24f : .18f, clockDx, clockDy),
+                fit(edge, top, clockRoom, h, clockW, clockH, 1f, islands ? .5f : 0f,
+                        islands ? .30f : compact ? 0f : focus ? .24f : .18f, clockDx, clockDy),
                 fit(edge + clockRoom + separation, top, room - clockRoom, h, weatherW, weatherH,
-                        weatherScale, .5f, focus ? 1f : compact ? 0f : .18f, weatherDx, weatherDy)
+                        weatherScale, .5f, islands ? .68f : focus ? 1f : compact ? 0f : .18f,
+                        weatherDx, weatherDy)
         };
     }
 }
