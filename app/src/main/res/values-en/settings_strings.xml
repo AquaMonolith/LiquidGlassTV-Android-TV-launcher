@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_launcher_title">Launcher settings</string>
+    <string name="settings_wallpapers_effects">Wallpaper and effects</string>
+    <string name="settings_general">General</string>
+    <string name="settings_apps_subtitle">App list and sorting</string>
+    <string name="settings_wallpapers_subtitle">Background, slideshow and decoration</string>
+    <string name="settings_general_subtitle">Screensaver, language, performance and data</string>
+    <string name="settings_about_subtitle">Version and updates</string>
+    <string name="settings_position_hint">Move the clock, weather and dock separately. Position runs from edge to edge.</string>
+    <string name="settings_reset_positions">Reset element positions</string>
+    <string name="settings_position_x">Horizontal position</string>
+    <string name="settings_position_y">Vertical position</string>
+    <string name="settings_wifi_shortcut">Wi-Fi shortcut</string>
+    <string name="settings_restore_hidden">Restore hidden apps</string>
+    <string name="settings_screensaver">Screensaver</string>
+    <string name="settings_screensaver_delay">Screensaver delay</string>
+    <string name="settings_display_standard">LCD / LED</string>
+    <string name="settings_display_oled">OLED</string>
+    <string name="settings_display_unknown">Not sure</string>
+    <string name="settings_display_explanation">OLED and Not sure — dim moving screensaver to reduce burn-in risk. LCD / LED — standard screensaver.</string>
+    <string name="settings_data">Backup</string>
+</resources>
