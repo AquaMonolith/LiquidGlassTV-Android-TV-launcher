@@ -78,8 +78,9 @@ public final class HomeComposition {
             };
         }
         if (cinematic) {
-            int clockZoneH = Math.max(1, Math.round(h * .58f));
-            int weatherZoneY = top + clockZoneH;
+            int zoneGap = Math.min(16, Math.max(0, h - 2));
+            int clockZoneH = Math.max(1, Math.round((h - zoneGap) * .58f));
+            int weatherZoneY = top + clockZoneH + zoneGap;
             int weatherZoneH = Math.max(1, bottom - weatherZoneY);
             int weatherRoom = Math.max(1, Math.round(w * .36f));
             return new Box[]{
