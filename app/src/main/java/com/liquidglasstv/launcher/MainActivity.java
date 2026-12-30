@@ -2890,8 +2890,10 @@ public class MainActivity extends Activity {
             labelView.setText(label);
             labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
             labelView.setTextColor(0xF2FFFFFF);
-            labelView.setSingleLine(true);
-            labelView.setMaxWidth(dockPx + dpToPx(18));
+            labelView.setSingleLine(false);
+            labelView.setMaxLines(2);
+            labelView.setMaxWidth(dpToPx(180));
+            labelView.setGravity(Gravity.CENTER);
             labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labelView.setIncludeFontPadding(false);
             labelView.setShadowLayer(4f, 1f, 1f, 0x99000000);
@@ -2899,7 +2901,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = -Math.round(dpToPx(28) * ratio);
+            lp.topMargin = -Math.round(dpToPx(46) * ratio);
             ((FrameLayout) view).addView(labelView, lp);
         }
         view.setDefaultFocusHighlightEnabled(false);
@@ -5953,7 +5955,7 @@ public class MainActivity extends Activity {
 
         int dockPx = dpToPx(dockSizeDp());
         int labelRoom = prefs.getBoolean(KEY_DOCK_LABELS, false)
-                ? Math.round(dpToPx(28) * dockSizeDp() / 66f) + dpToPx(14) : dpToPx(10);
+                ? Math.round(dpToPx(54) * dockSizeDp() / 66f) + dpToPx(12) : dpToPx(10);
         int dockHeight = dockPx + 2 * dockPaddingPx() + labelRoom + dpToPx(6);
         int maxBottom = Math.max(0, height - top - dockHeight - Math.min(dpToPx(180), height / 3) - gap);
         int dockBottom = Math.min(dpToPx(dockBottomDp()), maxBottom);
