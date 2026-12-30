@@ -6,6 +6,16 @@ on:
       - '0.*'
       - '1.*'
   workflow_dispatch:
+    inputs:
+      publish_version:
+        description: 'Leave empty for a build only; enter the exact APK version to publish (e.g. 0.11)'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: liquidglasstv-release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -15,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -26,7 +38,7 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Install Android 34 SDK components
-        run: yes | sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
 
       - name: Build, test and lint
         run: ./gradlew assembleRelease test lint --no-daemon
@@ -37,6 +49,7 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS || secrets.KEYPASS }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.KEYALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASS || secrets.KEYPASS }}
+          PUBLISH_VERSION: ${{ github.event.inputs.publish_version || '' }}
         run: |
           set -euo pipefail
           if [ -z "${KEYSTORE_PATH:-}" ] || [ -z "${KEY_ALIAS:-}" ]; then
@@ -58,7 +71,32 @@ jobs:
             echo "::error::Release APK not found" >&2
             exit 1
           fi
-          OUT="LiquidGlassTV_${GITHUB_REF_NAME}.apk"
+          BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$APK")
+          VERSION_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+          if [[ ! "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ || ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::Could not determine APK version" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$VERSION_NAME" ]]; then
+            echo "::error::Tag does not match the APK version" >&2
+            exit 1
+          fi
+          if [ -n "$PUBLISH_VERSION" ]; then
+            if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$PUBLISH_VERSION" != "$VERSION_NAME" ]; then
+              echo "::error::Manual publication requires main and an exact APK version match" >&2
+              exit 1
+            fi
+            # A manual publication may create a new tag, but must never overwrite
+            # or retarget an existing release.
+            status=0
+            git ls-remote --exit-code --tags origin "refs/tags/$VERSION_NAME" >/dev/null || status=$?
+            if [ "$status" -ne 2 ]; then
+              echo "::error::Release tag exists or could not be checked" >&2
+              exit 1
+            fi
+          fi
+          OUT="LiquidGlassTV_${VERSION_NAME}.apk"
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$KS" \
             --ks-key-alias "$KEY_ALIAS" \
@@ -66,18 +104,25 @@ jobs:
             --key-pass "pass:$KEY_PASS" \
             --out "$OUT" \
             "$APK"
-          sha256sum "$OUT" | awk '{printf "%s", $1}' > "${OUT}.sha256"
+          "$BUILD_TOOLS/apksigner" verify "$OUT"
+          sha256sum "$OUT" | awk '{print $1}' > "${OUT}.sha256"
           echo "APK_NAME=$OUT" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "RELEASE_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
 
       - name: Create GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.publish_version != '')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: LiquidGlassTV ${{ github.ref_name }}
+          tag_name: ${{ env.RELEASE_VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: LiquidGlassTV ${{ env.RELEASE_VERSION }}
+          make_latest: true
+          fail_on_unmatched_files: true
           generate_release_notes: false
           body: |
-            LiquidGlassTV ${{ github.ref_name }}
+            LiquidGlassTV ${{ env.RELEASE_VERSION }}
+            versionCode: ${{ env.RELEASE_CODE }}
 
             Установите APK на устройство Android TV и выберите LiquidGlassTV в качестве домашнего приложения.
             Контрольная сумма SHA-256 APK приложена отдельным файлом `${{ env.APK_NAME }}.sha256`.
