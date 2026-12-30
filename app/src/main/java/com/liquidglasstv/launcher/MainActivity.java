@@ -5683,24 +5683,16 @@ public class MainActivity extends Activity {
         applyWeatherLayout();
         applyHomeVisibility();
 
-        // Different visual treatment for each preset while keeping TV focus order intact.
-        int dockSize = "focus".equals(layout) ? 78
-                : "compact".equals(layout) ? 54 : ("classic".equals(layout) ? 66 : 70);
-        favoritesContainer.setPadding(dpToPx("compact".equals(layout) ? 10 : 16),
-                dpToPx("compact".equals(layout) ? 10 : 15),
-                dpToPx("compact".equals(layout) ? 10 : 16),
-                dpToPx("compact".equals(layout) ? 10 : 15));
-        prefs.edit().putInt(KEY_DOCK_SIZE, dockSize).apply();
+        // Layout presets only arrange the home screen. They must not overwrite
+        // the user's independent dock size or weather presentation preferences.
+        int horizontalPad = "compact".equals(layout) ? 10 : 16;
+        int verticalPad = "compact".equals(layout) ? 9 : 14;
+        favoritesContainer.setPadding(dpToPx(horizontalPad), dpToPx(verticalPad),
+                dpToPx(horizontalPad), dpToPx(verticalPad));
         renderFavorites();
 
-        if (weatherCard != null && weatherLine != null) {
-            String weatherStyle = "compact".equals(layout) ? "line" : "card";
-            prefs.edit().putString(KEY_WEATHER_STYLE, weatherStyle).apply();
-            weatherLine.setVisibility("line".equals(weatherStyle) ? View.VISIBLE : View.GONE);
-            weatherCard.setVisibility("card".equals(weatherStyle) ? View.VISIBLE : View.GONE);
-            if (weatherStrip != null) weatherStrip.setVisibility(View.GONE);
-        }
-
+        // Keep the selected weather style (Line, Card or Strip) in every layout.
+        applyWeatherStyle();
         applyAdaptiveGlass();
         rootView.requestLayout();
     }
