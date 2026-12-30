@@ -84,6 +84,7 @@ import com.liquidglasstv.launcher.ui.DynamicIslandView;
 import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
 import com.liquidglasstv.launcher.ui.GlassDesign;
+import com.liquidglasstv.launcher.ui.HomeComposition;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
 import com.liquidglasstv.launcher.update.ApkInstallReceiver;
 import com.liquidglasstv.launcher.update.ApkInstaller;
@@ -126,8 +127,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.13.3";
-    private static final int APP_VERSION_CODE = 194;
+    private static final String APP_VERSION = "0.13.4";
+    private static final int APP_VERSION_CODE = 195;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -282,7 +283,7 @@ public class MainActivity extends Activity {
     private Surface animSurface;
     private int animPending = -1;
     private int animPos = 0;
-    private int weatherBaseTop = -1;
+
     private TextView greetingView;
     private TextView clockView;
     private TextView dateView;
@@ -427,7 +428,7 @@ public class MainActivity extends Activity {
                 if (ambientDate != null) ambientDate.setText(dateText);
                 shiftAmbient(now.getTime());
             }
-            boolean showDate = prefs.getBoolean(KEY_SHOW_DATE, true) && !"minimal".equals(clockStyle());
+            boolean showDate = showHomeDate();
             if (dateView != null && (dateView.getVisibility() == View.VISIBLE) != showDate) {
                 dateView.setVisibility(showDate ? View.VISIBLE : View.GONE);
             }
@@ -674,12 +675,7 @@ public class MainActivity extends Activity {
             }
             e.putString(CELL_PREFIX + "grid", "9x5a").apply();
         }
-        rootView.post(new Runnable() {
-            @Override public void run() {
-                if (prefs.getBoolean("home_layout_custom_positions", false)) applyPositions();
-                applyHomeLayout();
-            }
-        });
+        rootView.getViewTreeObserver().addOnGlobalLayoutListener(this::layoutHomeContent);
 
         renderFavorites();
         loadAppsAsync(null);
@@ -1168,7 +1164,8 @@ public class MainActivity extends Activity {
 
     private int dockSizeDp() {
         int size = prefs.getInt(KEY_DOCK_SIZE, 66);
-        return Math.max(48, Math.min(90, size));
+        int limit = Math.max(48, Math.min(90, screenHeightDp() / 6));
+        return Math.max(48, Math.min(limit, size));
     }
 
     private int screenHeightDp() {
@@ -1195,70 +1192,23 @@ public class MainActivity extends Activity {
     }
 
     private void syncWeatherPanelBelowClock() {
-        if (weatherPanel == null || centerBlock == null) return;
-        centerBlock.post(new Runnable() {
-            @Override public void run() {
-                if (!prefs.getBoolean("home_layout_custom_positions", false)) {
-                    applyHomeLayout();
-                    return;
-                }
-                if (prefs.contains(CELL_PREFIX + "weatherPanel")) {
-                    applySinglePosition(2);
-                    applyWeatherLayout();
-                    weatherBaseTop = ((FrameLayout.LayoutParams) weatherPanel.getLayoutParams()).topMargin;
-                } else {
-                    weatherBaseTop = centerBlock.getTop() + centerBlock.getMeasuredHeight() + dpToPx(18);
-                }
-                applyWeatherYOffset();
-            }
-        });
+        requestHomeLayout();
     }
 
     private void applyWeatherYOffset() {
-        if (weatherPanel == null) return;
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) weatherPanel.getLayoutParams();
-        int base = weatherBaseTop >= 0 ? weatherBaseTop : lp.topMargin;
-        int limit = Math.max(0, safeContentHeight() - Math.round(weatherPanel.getMeasuredHeight() * weatherPanel.getScaleY()));
-        int top = Math.max(0, Math.min(limit, base + dpToPx(weatherYDp())));
-        if (lp.topMargin != top) {
-            lp.topMargin = top;
-            weatherPanel.setLayoutParams(lp);
-        }
+        requestHomeLayout();
     }
 
     private void applyWeatherLayout() {
-        if (weatherPanel == null) return;
-        int pct = prefs.getInt(KEY_WEATHER_SIZE, 100);
-        pct = Math.max(75, Math.min(150, pct));
-        float f = pct / 100f;
-        weatherPanel.setPivotX(0f);
-        weatherPanel.setPivotY(0f);
-        weatherPanel.setScaleX(f);
-        weatherPanel.setScaleY(f);
-        ViewGroup.LayoutParams lp = weatherPanel.getLayoutParams();
-        if (lp instanceof FrameLayout.LayoutParams) {
-            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) lp;
-            String style = prefs.getString(KEY_WEATHER_STYLE, "card");
-            int baseW = dpToPx("line".equals(style) ? 340 : 280);
-            int wantW = baseW;
-            int off = prefs.getInt(KEY_WEATHER_OFFSET, 34);
-            off = Math.max(-66, Math.min(434, off));
-            int left = dpToPx(off);
-            if (prefs.contains(CELL_PREFIX + "weatherPanel") && safeContentWidth() > 0) {
-                int[] cell = getCell(2);
-                left = Math.round((cell[0] + 0.5f) * safeContentWidth() / GRID_COLS - wantW * f / 2f)
-                        + dpToPx(off - 34);
-                left = Math.max(0, Math.min(safeContentWidth() - Math.round(wantW * f), left));
-            }
-            boolean changed = false;
-            if (flp.width != wantW) { flp.width = wantW; changed = true; }
-            if (flp.leftMargin != left) {
-                flp.leftMargin = left;
-                flp.setMarginStart(left);
-                changed = true;
-            }
-            if (changed) weatherPanel.setLayoutParams(flp);
-        }
+        requestHomeLayout();
+    }
+
+    private void requestHomeLayout() {
+        if (rootView != null) rootView.requestLayout();
+    }
+
+    private boolean showHomeDate() {
+        return prefs.getBoolean(KEY_SHOW_DATE, true) && !"minimal".equals(clockStyle());
     }
 
     private String clockStyle() {
@@ -1271,10 +1221,9 @@ public class MainActivity extends Activity {
         String style = clockStyle();
         String layout = homeLayout();
         boolean showGreeting = prefs.getBoolean(KEY_SHOW_GREETING, true)
-                && !"minimal".equals(style) && !"compact".equals(style) && !"compact".equals(layout);
+                && !"minimal".equals(style) && !"compact".equals(style);
         boolean showClock = prefs.getBoolean(KEY_SHOW_CLOCK, true);
-        boolean showDate = prefs.getBoolean(KEY_SHOW_DATE, true) && !"minimal".equals(style)
-                && !"compact".equals(layout);
+        boolean showDate = showHomeDate();
         boolean showWifi = prefs.getBoolean(KEY_SHOW_WIFI, true);
         boolean showCp = prefs.getBoolean(KEY_SHOW_CONTROL_PANEL, true);
 
@@ -1285,18 +1234,16 @@ public class MainActivity extends Activity {
             int weight = prefs.getInt(KEY_CLOCK_WEIGHT, Typeface.BOLD);
             if (weight != Typeface.NORMAL && weight != Typeface.BOLD) weight = Typeface.BOLD;
             float size = GlassDesign.clockSize(style, prefs.getInt(KEY_CLOCK_SIZE, 96), screenHeightDp());
-            if ("cinematic".equals(layout)) size = Math.min(132, screenHeightDp() * 0.24f);
-            else if ("classic".equals(layout)) size = Math.min(96, screenHeightDp() * 0.19f);
-            else if ("compact".equals(layout)) size = Math.min(64, screenHeightDp() * 0.13f);
-            else if ("focus".equals(layout)) size = Math.min(116, screenHeightDp() * 0.22f);
-            clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size);
-            boolean light = "cinematic".equals(layout) || "focus".equals(layout)
-                    || "cinematic".equals(style) || "minimal".equals(style);
-            clockView.setTypeface(Typeface.create(light ? "sans-serif-light" : "sans-serif",
-                    "classic".equals(layout) || "classic".equals(style) ? weight : Typeface.NORMAL));
+            float layoutScale = "cinematic".equals(layout) ? 1.12f
+                    : "compact".equals(layout) ? 0.72f : "focus".equals(layout) ? 1.05f : 1f;
+            clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size * layoutScale);
+            boolean light = weight == Typeface.NORMAL
+                    && ("cinematic".equals(style) || "minimal".equals(style));
+            clockView.setTypeface(Typeface.create(light ? "sans-serif-light" : "sans-serif", weight));
             clockView.setLetterSpacing(light ? -0.035f : -0.015f);
         }
         if (dateView != null) dateView.setVisibility(showDate ? View.VISIBLE : View.GONE);
+        if (centerBlock != null) centerBlock.setVisibility(showClock || showGreeting || showDate ? View.VISIBLE : View.GONE);
         if (wifiButton != null) wifiButton.setVisibility(showWifi ? View.VISIBLE : View.GONE);
         if (topButtons != null) topButtons.setVisibility((showWifi || showCp) ? View.VISIBLE : View.GONE);
 
@@ -1690,58 +1637,11 @@ public class MainActivity extends Activity {
     }
 
     private void applySinglePosition(int index) {
-        View v = panelByKey(PANEL_KEYS[index]);
-        if (v == null) return;
-        
-        if (index == 3) {
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            lp.leftMargin = 0;
-            lp.topMargin = 0;
-            lp.bottomMargin = dpToPx(dockBottomDp());
-            v.setLayoutParams(lp);
-            return;
-        }
-        int[] cell = getCell(index);
-        int contentW = safeContentWidth();
-        int contentH = safeContentHeight();
-        if (contentW <= 0 || contentH <= 0) return;
-        int cw = contentW / GRID_COLS;
-        int ch = contentH / GRID_ROWS;
-        int centerX = (int) ((cell[0] + 0.5f) * cw);
-        int centerY = (int) ((cell[1] + 0.5f) * ch);
-        if (index == 1) centerY += dpToPx(centerOffsetDp());
-        if (index == 0) centerX -= dpToPx(20);
-        int w = v.getWidth() > 0 ? v.getWidth() : fallbackWidth(index);
-        int h = v.getHeight() > 0 ? v.getHeight() : fallbackHeight(index);
-        setPanelPosition(v, centerX - w / 2, centerY - h / 2);
+        requestHomeLayout();
     }
 
     private void applyPositions() {
-        for (int i = 0; i < PANEL_KEYS.length; i++) {
-            applySinglePosition(i);
-        }
-    }
-
-    private void setPanelPosition(View v, int x, int y) {
-        if (v == null) return;
-        int contentW = safeContentWidth();
-        int contentH = safeContentHeight();
-        int maxX = Math.max(0, contentW - (v.getWidth() > 0 ? v.getWidth() : fallbackWidth(0)));
-        int maxY = Math.max(0, contentH - (v.getHeight() > 0 ? v.getHeight() : fallbackHeight(3)));
-        x = Math.max(0, Math.min(maxX, x));
-        y = Math.max(0, Math.min(maxY, y));
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-        lp.gravity = Gravity.TOP | Gravity.START;
-        lp.leftMargin = x;
-        lp.topMargin = y;
-        v.setLayoutParams(lp);
-        for (int i = 0; i < PANEL_KEYS.length; i++) {
-            if (panelByKey(PANEL_KEYS[i]) == v) {
-                prefs.edit().putString(POS_PREFIX + PANEL_KEYS[i], x + "," + y).apply();
-                break;
-            }
-        }
+        requestHomeLayout();
     }
 
     private void showConstructorDialog() {
@@ -2656,7 +2556,7 @@ public class MainActivity extends Activity {
         float density = getResources().getDisplayMetrics().density;
         int dock = dockSizeDp();
         float ratio = dock / 66f;
-        int pad = Math.max(dpToPx(6), Math.round(dpToPx(14) * ratio));
+        int pad = dockPaddingPx();
         favoritesContainer.setBackground(glassSurface(26, prefs.getInt(KEY_GLASS_OPACITY, 78)));
         favoritesContainer.setForeground(null);
         favoritesContainer.setPadding(pad, pad, pad, pad);
@@ -2696,14 +2596,7 @@ public class MainActivity extends Activity {
             if (dynamicIsland != null) dynamicIsland.setNextFocusDownId(firstId);
         }
 
-        ViewGroup.LayoutParams slp = favoritesScroll.getLayoutParams();
-        if (slp != null) {
-            int want = dpToPx(dockSizeDp() + 58);
-            if (slp.height != want) {
-                slp.height = want;
-                favoritesScroll.setLayoutParams(slp);
-            }
-        }
+        requestHomeLayout();
         if (hadDockFocus) {
             View restore = allAppsTile;
             for (int i = 0; i < favoritesContainer.getChildCount(); i++) {
@@ -2755,6 +2648,7 @@ public class MainActivity extends Activity {
             labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
             labelView.setTextColor(0xF2FFFFFF);
             labelView.setSingleLine(true);
+            labelView.setMaxWidth(dockPx + dpToPx(18));
             labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labelView.setIncludeFontPadding(false);
             labelView.setShadowLayer(4f, 1f, 1f, 0x99000000);
@@ -2809,6 +2703,7 @@ public class MainActivity extends Activity {
             labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
             labelView.setTextColor(0xF2FFFFFF);
             labelView.setSingleLine(true);
+            labelView.setMaxWidth(dockPx + dpToPx(18));
             labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labelView.setIncludeFontPadding(false);
             labelView.setShadowLayer(4f, 1f, 1f, 0x99000000);
@@ -3857,7 +3752,7 @@ public class MainActivity extends Activity {
             settingsStepper(gw, getString(R.string.lgt_071), "%",
                     KEY_WEATHER_SIZE, 100, 75, 150, 5, () -> syncWeatherPanelBelowClock());
             settingsStepper(gw, getString(R.string.lgt_072), " dp",
-                    KEY_WEATHER_OFFSET, 34, -66, 434, 20, null);
+                    KEY_WEATHER_OFFSET, 34, -66, 434, 20, () -> requestHomeLayout());
             settingsStepper(gw, getString(R.string.lgt_073), " dp",
                     KEY_WEATHER_Y, 0, -300, 300, 10, new Runnable() {
                         @Override public void run() { applyWeatherYOffset(); }
@@ -5601,108 +5496,140 @@ public class MainActivity extends Activity {
     }
 
     private void applyHomeLayout() {
+        applyHomeVisibility();
+        applyWeatherStyle();
+        applyAdaptiveGlass();
+        requestHomeLayout();
+    }
+
+    private int dockPaddingPx() {
+        return Math.max(dpToPx(10), Math.round(dpToPx(14) * dockSizeDp() / 66f));
+    }
+
+    private int measureHome(View view, int width, boolean exactWidth) {
+        if (view == null || view.getVisibility() == View.GONE) return 0;
+        view.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1, width),
+                        exactWidth ? View.MeasureSpec.EXACTLY : View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        return view.getMeasuredHeight();
+    }
+
+    private void placeHome(View view, HomeComposition.Box box, boolean scale) {
+        if (view == null || view.getVisibility() == View.GONE || box.width <= 0 || box.height <= 0) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
+        int gravity = Gravity.TOP | Gravity.LEFT;
+        if (lp.gravity != gravity || lp.width != box.width || lp.height != box.height
+                || lp.leftMargin != box.x || lp.topMargin != box.y || lp.rightMargin != 0 || lp.bottomMargin != 0
+                || lp.getMarginStart() != box.x || lp.getMarginEnd() != 0) {
+            lp.gravity = gravity;
+            lp.width = box.width;
+            lp.height = box.height;
+            lp.setMargins(box.x, box.y, 0, 0);
+            lp.setMarginStart(box.x);
+            lp.setMarginEnd(0);
+            view.setLayoutParams(lp);
+        }
+        if (scale) {
+            view.setPivotX(0f);
+            view.setPivotY(0f);
+            view.setScaleX(box.scale);
+            view.setScaleY(box.scale);
+        }
+    }
+
+    private void layoutHomeContent() {
         if (centerBlock == null || weatherPanel == null || favoritesScroll == null) return;
-        String layout = homeLayout();
         int width = safeContentWidth();
         int height = safeContentHeight();
         if (width <= 0 || height <= 0) return;
+        int gap = Math.min(dpToPx(20), Math.max(1, height / 24));
+        int edge = Math.min(dpToPx(32), Math.max(1, width / 24));
+        int focusRoom = dpToPx(12);
+        int top = focusRoom;
+        int usableW = Math.max(1, width - focusRoom * 2);
 
-        FrameLayout.LayoutParams clock = (FrameLayout.LayoutParams) centerBlock.getLayoutParams();
-        FrameLayout.LayoutParams weather = (FrameLayout.LayoutParams) weatherPanel.getLayoutParams();
-        FrameLayout.LayoutParams dock = (FrameLayout.LayoutParams) favoritesScroll.getLayoutParams();
-        int edge = Math.max(dpToPx(36), Math.min(dpToPx(76), width / 22));
-        int topSafe = dpToPx(104);
-        int dockHeight = dpToPx(136);
-        int dockBottom = dpToPx(22);
-        int lowerContent = height - dockHeight - dockBottom - dpToPx(24);
-
-        clock.leftMargin = 0;
-        clock.rightMargin = 0;
-        clock.setMarginStart(0);
-        clock.setMarginEnd(0);
-        weather.leftMargin = 0;
-        weather.rightMargin = 0;
-        weather.setMarginStart(0);
-        weather.setMarginEnd(0);
-        weatherPanel.setScaleX(1f);
-        weatherPanel.setScaleY(1f);
-
-        if ("classic".equals(layout)) {
-            // Familiar two-column composition: time on the left, weather on the right.
-            clock.gravity = Gravity.TOP | Gravity.START;
-            clock.leftMargin = edge;
-            clock.topMargin = Math.max(topSafe, height / 7);
-            ((LinearLayout) centerBlock).setGravity(Gravity.START);
-            weather.gravity = Gravity.TOP | Gravity.END;
-            weather.rightMargin = edge;
-            weather.setMarginEnd(edge);
-            weather.topMargin = Math.max(topSafe + dpToPx(18), height / 5);
-            weatherPanel.setScaleX(1.02f);
-            weatherPanel.setScaleY(1.02f);
-            dock.height = dpToPx(140);
-            dock.bottomMargin = dpToPx(26);
-            favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
-        } else if ("compact".equals(layout)) {
-            // A restrained top row leaves most of the wallpaper visible.
-            clock.gravity = Gravity.TOP | Gravity.START;
-            clock.leftMargin = edge;
-            clock.topMargin = topSafe;
-            ((LinearLayout) centerBlock).setGravity(Gravity.START);
-            weather.gravity = Gravity.TOP | Gravity.END;
-            weather.rightMargin = edge;
-            weather.setMarginEnd(edge);
-            weather.topMargin = topSafe + dpToPx(8);
-            weatherPanel.setScaleX(0.78f);
-            weatherPanel.setScaleY(0.78f);
-            dock.height = dpToPx(104);
-            dock.bottomMargin = dpToPx(12);
-            favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
-        } else if ("focus".equals(layout)) {
-            // The clock is the anchor; weather sits opposite it, above the dock.
-            clock.gravity = Gravity.TOP | Gravity.START;
-            clock.leftMargin = edge;
-            clock.topMargin = Math.max(topSafe, height / 6);
-            ((LinearLayout) centerBlock).setGravity(Gravity.START);
-            weather.gravity = Gravity.BOTTOM | Gravity.END;
-            weather.rightMargin = edge;
-            weather.setMarginEnd(edge);
-            weather.bottomMargin = dockHeight + dockBottom + dpToPx(18);
-            weatherPanel.setScaleX(0.92f);
-            weatherPanel.setScaleY(0.92f);
-            dock.height = dpToPx(154);
-            dock.bottomMargin = dpToPx(18);
-            favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
-        } else {
-            // Cinematic: centered time, weather in the lower-left visual quadrant.
-            clock.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            clock.topMargin = Math.max(dpToPx(58), height / 12);
-            ((LinearLayout) centerBlock).setGravity(Gravity.CENTER_HORIZONTAL);
-            weather.gravity = Gravity.TOP | Gravity.START;
-            weather.leftMargin = edge;
-            weather.setMarginStart(edge);
-            weather.topMargin = Math.max(height / 2, lowerContent - dpToPx(180));
-            weatherPanel.setScaleX(1f);
-            weatherPanel.setScaleY(1f);
-            dock.height = dpToPx(138);
-            dock.bottomMargin = dpToPx(24);
-            favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
+        int controlsH = measureHome(topButtons, usableW, false);
+        int controlsW = controlsH == 0 ? 0 : topButtons.getMeasuredWidth();
+        if (controlsH > 0) {
+            placeHome(topButtons, HomeComposition.fit(focusRoom, top, usableW, controlsH,
+                    controlsW, controlsH, 1f, 1f, 0f, 0, 0), true);
+            top += controlsH + gap;
+        }
+        int islandH = measureHome(dynamicIsland, usableW, false);
+        if (islandH > 0) {
+            int islandW = dynamicIsland.getMeasuredWidth();
+            boolean sameRow = controlsH > 0 && islandW + 2 * controlsW + 3 * gap <= usableW;
+            int islandY = sameRow ? focusRoom : top;
+            placeHome(dynamicIsland, HomeComposition.fit(focusRoom, islandY, usableW, islandH,
+                    islandW, islandH, 1f, .5f, 0f, 0, 0), false);
+            top = sameRow ? Math.max(top, islandY + islandH + gap) : islandY + islandH + gap;
         }
 
-        centerBlock.setLayoutParams(clock);
-        weatherPanel.setLayoutParams(weather);
-        favoritesScroll.setLayoutParams(dock);
-        applyWeatherLayout();
-        applyHomeVisibility();
+        int dockPx = dpToPx(dockSizeDp());
+        int labelRoom = prefs.getBoolean(KEY_DOCK_LABELS, false)
+                ? Math.round(dpToPx(28) * dockSizeDp() / 66f) + dpToPx(14) : dpToPx(10);
+        int dockHeight = dockPx + 2 * dockPaddingPx() + labelRoom + dpToPx(6);
+        int maxBottom = Math.max(0, height - top - dockHeight - Math.min(dpToPx(180), height / 3) - gap);
+        int dockBottom = Math.min(dpToPx(dockBottomDp()), maxBottom);
+        FrameLayout.LayoutParams dock = (FrameLayout.LayoutParams) favoritesScroll.getLayoutParams();
+        int dockGravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        if (dock.gravity != dockGravity || dock.height != dockHeight || dock.width != -1
+                || dock.bottomMargin != dockBottom || dock.topMargin != 0
+                || dock.leftMargin != 0 || dock.rightMargin != 0) {
+            dock.gravity = dockGravity;
+            dock.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            dock.height = dockHeight;
+            dock.setMargins(0, 0, 0, dockBottom);
+            dock.setMarginStart(0);
+            dock.setMarginEnd(0);
+            favoritesScroll.setLayoutParams(dock);
+        }
+        if (favoritesScroll.getPaddingTop() != labelRoom) {
+            favoritesScroll.setPadding(favoritesScroll.getPaddingLeft(), labelRoom,
+                    favoritesScroll.getPaddingRight(), 0);
+        }
+        int bottom = Math.max(top + 1, height - dockHeight - dockBottom - gap);
 
-        // Keep personal dock and weather choices independent from layout presets.
-        int horizontalPad = "compact".equals(layout) ? 10 : 16;
-        int verticalPad = "compact".equals(layout) ? 9 : 14;
-        favoritesContainer.setPadding(dpToPx(horizontalPad), dpToPx(verticalPad),
-                dpToPx(horizontalPad), dpToPx(verticalPad));
-        renderFavorites();
-        applyWeatherStyle();
-        applyAdaptiveGlass();
-        rootView.requestLayout();
+        String layout = homeLayout();
+        int clockGravity = Gravity.TOP | ("cinematic".equals(layout) ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        if (((LinearLayout) centerBlock).getGravity() != clockGravity) {
+            ((LinearLayout) centerBlock).setGravity(clockGravity);
+        }
+        int clockH = 0;
+        int clockW = 0;
+        if (centerBlock.getVisibility() != View.GONE) {
+            centerBlock.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            clockH = centerBlock.getMeasuredHeight();
+            clockW = centerBlock.getMeasuredWidth();
+        }
+        String weatherStyle = prefs.getString(KEY_WEATHER_STYLE, "card");
+        int weatherW = dpToPx("line".equals(weatherStyle) ? 340 : 280);
+        int weatherH = measureHome(weatherPanel, weatherW, true);
+        if (weatherH == 0) weatherW = 0;
+        float weatherScale = Math.max(75, Math.min(150, prefs.getInt(KEY_WEATHER_SIZE, 100))) / 100f;
+        int clockDx = 0;
+        int clockDy = dpToPx(centerOffsetDp());
+        int weatherDx = dpToPx(prefs.getInt(KEY_WEATHER_OFFSET, 34) - 34);
+        int weatherDy = dpToPx(weatherYDp());
+        if (prefs.getBoolean("home_layout_custom_positions", false)) {
+            HomeComposition.Box[] defaults = HomeComposition.arrange(layout, width, top, bottom, edge, gap,
+                    clockW, clockH, weatherW, weatherH, weatherScale, 0, 0, 0, 0);
+            int[] clockCell = getCell(1);
+            int[] weatherCell = getCell(2);
+            clockDx += Math.round((clockCell[0] + .5f) * width / GRID_COLS)
+                    - (defaults[0].x + defaults[0].right()) / 2;
+            clockDy += Math.round((clockCell[1] + .5f) * height / GRID_ROWS)
+                    - (defaults[0].y + defaults[0].bottom()) / 2;
+            weatherDx += Math.round((weatherCell[0] + .5f) * width / GRID_COLS)
+                    - (defaults[1].x + defaults[1].right()) / 2;
+            weatherDy += Math.round((weatherCell[1] + .5f) * height / GRID_ROWS)
+                    - (defaults[1].y + defaults[1].bottom()) / 2;
+        }
+        HomeComposition.Box[] boxes = HomeComposition.arrange(layout, width, top, bottom, edge, gap,
+                clockW, clockH, weatherW, weatherH, weatherScale, clockDx, clockDy, weatherDx, weatherDy);
+        placeHome(centerBlock, boxes[0], true);
+        placeHome(weatherPanel, boxes[1], true);
     }
 
     private void applyHomeStyle() {
