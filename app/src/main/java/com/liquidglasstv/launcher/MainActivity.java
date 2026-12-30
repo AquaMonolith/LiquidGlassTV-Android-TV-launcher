@@ -585,10 +585,6 @@ public class MainActivity extends Activity {
         }
         rootView = findViewById(R.id.root);
         staticWallpaperView = findViewById(R.id.staticWallpaperView);
-        if (staticWallpaperView != null) {
-            staticWallpaperView.setScaleX(1.03f);
-            staticWallpaperView.setScaleY(1.03f);
-        }
         iconCache.resize(DeviceProfile.get(this).iconCacheKb());
         appArtwork = new AppArtworkLoader(this,
                 Math.max(1024, Math.min(4096, DeviceProfile.get(this).iconCacheKb() / 2)));
@@ -2103,7 +2099,9 @@ public class MainActivity extends Activity {
                 new int[]{GlassDesign.surfaceColor(base, opacity, weatherDarkText, true),
                         GlassDesign.surfaceColor(base, opacity, weatherDarkText, false)});
         surface.setCornerRadius(dpToPx(radius));
-        surface.setStroke(dpToPx(1), 0x42FFFFFF);
+        // The entire glass surface, including its rim, disappears at zero opacity.
+        int strokeAlpha = Math.round(66f * Math.max(0, Math.min(100, opacity)) / 100f);
+        surface.setStroke(dpToPx(1), (strokeAlpha << 24) | 0x00FFFFFF);
         return surface;
     }
 
@@ -2112,6 +2110,9 @@ public class MainActivity extends Activity {
         if (glassPreviewView != null) glassPreviewView.setBackground(glassSurface(10, opacity));
         if (favoritesContainer != null) {
             favoritesContainer.setBackground(glassSurface(26, opacity));
+        }
+        if (centerBlock != null && "islands".equals(homeLayout())) {
+            centerBlock.setBackground(glassSurface(18, opacity));
         }
         if (weatherPanel != null) {
             weatherPanel.setBackgroundColor(Color.TRANSPARENT);
@@ -2442,27 +2443,9 @@ public class MainActivity extends Activity {
                                     @Override public void run() {
                                         if (favoritesContainer != null && !favoritesContainer.hasFocus()) {
                                             applyDockNeighborWave(-1);
-                                            staticWallpaperView.animate().cancel();
-                                            staticWallpaperView.animate().translationX(0f)
-                                                    .setDuration(AnimPolicy.duration(MainActivity.this, 180L)).start();
                                         }
                                     }
                                 });
-                            }
-                        }
-                        if (hasFocus && animOn && favoritesContainer != null
-                                && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW) {
-                            int idx = favoritesContainer.indexOfChild(v);
-                            int total = Math.max(1, favoritesContainer.getChildCount() - 1);
-                            float norm = (idx / (float) total) - 0.5f;
-                            float shiftPx = -norm * dpToPx(8);
-                            View bgTarget = staticWallpaperView;
-                            if (bgTarget != null) {
-                                bgTarget.animate().cancel();
-                                bgTarget.animate().translationX(shiftPx)
-                                        .setDuration(AnimPolicy.duration(MainActivity.this, 320L))
-                                        .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                                        .start();
                             }
                         }
                     }
@@ -4649,8 +4632,6 @@ public class MainActivity extends Activity {
     private void showControlCenter() {
         hubOpen = true;
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_control_center, null);
-        TextView ccClock = view.findViewById(R.id.ccClock);
-        ccClock.setText(clockView != null ? clockView.getText() : timeFormat.format(new Date()));
         updateWifiChip();
         TextView ccWifiStatus = view.findViewById(R.id.ccWifiStatus);
         if (wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText()) && !"Wi-Fi".contentEquals(wifiText.getText())) {
@@ -4729,10 +4710,24 @@ public class MainActivity extends Activity {
         airPlayCard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dialog.dismiss(); openAirPlay(); }
         });
-        int panelWidth = Math.max(1, Math.min(dpToPx(340),
-                getResources().getDisplayMetrics().widthPixels - dpToPx(32)));
-        int panelHeight = Math.max(1, Math.min(dpToPx(360),
-                getResources().getDisplayMetrics().heightPixels - dpToPx(32)));
+        int visibleWidth = rootView != null && rootView.getWidth() > 0
+                ? rootView.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        int visibleHeight = rootView != null && rootView.getHeight() > 0
+                ? rootView.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        int panelTop = dpToPx(16);
+        // Keep the popup below the actual visible home shortcuts, not on top of them.
+        if (rootView != null && topButtons != null && topButtons.isShown()
+                && topButtons.getHeight() > 0) {
+            int[] homeLocation = new int[2];
+            int[] buttonLocation = new int[2];
+            rootView.getLocationOnScreen(homeLocation);
+            topButtons.getLocationOnScreen(buttonLocation);
+            panelTop = Math.max(panelTop, buttonLocation[1] - homeLocation[1]
+                    + topButtons.getHeight() + dpToPx(8));
+        }
+        panelTop = Math.min(panelTop, Math.max(dpToPx(16), visibleHeight - dpToPx(150)));
+        int panelWidth = Math.max(1, Math.min(dpToPx(340), visibleWidth - dpToPx(32)));
+        int maxPanelHeight = Math.max(1, visibleHeight - panelTop - dpToPx(16));
         // Scale the round controls to fit even compact / low-density TV displays.
         int circleSize = Math.max(1, Math.min(dpToPx(52), (panelWidth - dpToPx(52)) / 5));
         for (int id : new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay}) {
@@ -4742,6 +4737,9 @@ public class MainActivity extends Activity {
             lp.height = circleSize;
             button.setLayoutParams(lp);
         }
+        view.measure(View.MeasureSpec.makeMeasureSpec(panelWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(maxPanelHeight, View.MeasureSpec.AT_MOST));
+        int panelHeight = Math.max(1, Math.min(maxPanelHeight, view.getMeasuredHeight()));
         android.view.Window w = dialog.getWindow();
         if (w != null) {
             // Glass belongs to each tile, not a single opaque panel behind them.
@@ -4749,7 +4747,7 @@ public class MainActivity extends Activity {
             WindowManager.LayoutParams wlp = w.getAttributes();
             wlp.gravity = Gravity.TOP | Gravity.END;
             wlp.x = dpToPx(16);
-            wlp.y = dpToPx(16);
+            wlp.y = panelTop;
             wlp.width = panelWidth;
             wlp.height = panelHeight;
             wlp.dimAmount = 0f;
