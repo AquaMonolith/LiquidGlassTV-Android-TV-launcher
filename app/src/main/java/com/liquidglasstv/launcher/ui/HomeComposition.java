@@ -78,11 +78,15 @@ public final class HomeComposition {
             };
         }
         if (cinematic) {
-            int weatherRoom = Math.max(1, Math.round(w * .30f));
+            int clockZoneH = Math.max(1, Math.round(h * .58f));
+            int weatherZoneY = top + clockZoneH;
+            int weatherZoneH = Math.max(1, bottom - weatherZoneY);
+            int weatherRoom = Math.max(1, Math.round(w * .36f));
             return new Box[]{
-                    fit(edge, top, w, h, clockW, clockH, 1f, .5f, .40f, clockDx, clockDy),
-                    fit(edge, top, weatherRoom, h, weatherW, weatherH,
-                            weatherScale, 0f, .68f, weatherDx, weatherDy)
+                    fit(edge, top, w, clockZoneH, clockW, clockH, 1f, .5f, .5f,
+                            clockDx, clockDy),
+                    fit(edge, weatherZoneY, weatherRoom, weatherZoneH, weatherW, weatherH,
+                            weatherScale, 0f, .5f, weatherDx, weatherDy)
             };
         }
         if (controlCenter) {
