@@ -7,7 +7,7 @@ public final class HomeComposition {
         public final int x, y, width, height;
         public final float scale;
 
-        Box(int x, int y, int width, int height, float scale) {
+        public Box(int x, int y, int width, int height, float scale) {
             this.x = x;
             this.y = y;
             this.width = width;
