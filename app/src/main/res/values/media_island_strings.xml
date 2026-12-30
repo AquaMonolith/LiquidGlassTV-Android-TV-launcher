@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="di_progress_time">%1$s / %2$s</string>
+    <string name="di_history_item">Недавно · %1$s</string>
+    <string name="di_buffering">Загрузка · %1$s</string>
+    <string name="di_history_open">Вернуться в приложение</string>
+    <string name="di_media_access">Доступ к медиасессиям</string>
+    <string name="di_history_select">История выбранных приложений</string>
+    <string name="di_history_disabled">Не сохраняется</string>
+    <string name="di_history_count">Выбрано: %1$d</string>
+    <string name="di_history_description">По умолчанию история выключена. Если выбрать приложения, лаунчер сохранит название и позицию последнего реально воспроизводившегося медиа только на этом телевизоре. История не отправляется на сервер. Продолжение с прежней позиции зависит от самого проигрывателя.</string>
+    <string name="di_history_clear">Удалить сохранённую запись</string>
+    <string name="di_history_cleared">Последняя запись удалена</string>
+    <string name="di_history_no_apps">Нет доступных приложений</string>
+</resources>

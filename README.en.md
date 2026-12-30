@@ -8,6 +8,7 @@ Current release: 0.13.20 (build 211).
 
 ## New in 0.13.20
 
+- Dynamic Island: active media session selection, title, artwork, actual progress and supported controls; optional on-device history for explicitly selected apps.
 - Live home-screen preview for sizes, positions and glass; OK saves, Back discards.
 - Consistent glass dialogs, galleries and update-download UI, with redundant buttons removed, improved typography and predictable settings focus.
 - The dock shows only the focused app title above its tile, without changing tile dimensions; improved dock geometry and vertical positioning.

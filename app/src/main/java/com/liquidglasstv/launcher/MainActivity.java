@@ -72,6 +72,7 @@ import com.liquidglasstv.launcher.compat.DeviceQuirks;
 import com.liquidglasstv.launcher.compat.RootShell;
 import com.liquidglasstv.launcher.perf.DeviceProfile;
 import com.liquidglasstv.launcher.system.MediaIslandListener;
+import com.liquidglasstv.launcher.system.MediaHistoryStore;
 import com.liquidglasstv.launcher.ui.AnimPolicy;
 import com.liquidglasstv.launcher.ui.AppArtworkLoader;
 import com.liquidglasstv.launcher.ui.AppGridModel;
@@ -786,6 +787,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        if (dynamicIsland != null) dynamicIsland.pauseTicker();
         finishHomePreview(false, false);
         if (dockContextDialog != null) dockContextDialog.dismiss();
         super.onPause();
@@ -4367,10 +4369,25 @@ public class MainActivity extends Activity {
                     startActivity(info);
                 } catch (Exception ignored) {}
             });
-            settingsRow(basic, getString(R.string.di_permission_title),
+            LinearLayout media = settingsGroup(content, getString(R.string.di_permission_title));
+            settingsRow(media, getString(R.string.di_media_access),
                     MediaIslandListener.hasNotificationAccess(MainActivity.this)
                             ? getString(R.string.di_permission_on) : getString(R.string.di_permission_off),
                     R.drawable.ic_cc_settings, true, dialog, this::openNotificationListenerSettings);
+            Set<String> historyApps = MediaHistoryStore.selected(this);
+            settingsRow(media, getString(R.string.di_history_select),
+                    historyApps.isEmpty() ? getString(R.string.di_history_disabled)
+                            : getString(R.string.di_history_count, historyApps.size()),
+                    R.drawable.ic_tab_apps, true, dialog, this::showMediaHistoryApps);
+            settingsNote(media, getString(R.string.di_history_description));
+            if (MediaHistoryStore.read(this) != null) {
+                settingsRow(media, getString(R.string.di_history_clear), null, 0, false, dialog, () -> {
+                    MediaIslandListener.clearHistory(this);
+                    if (dynamicIsland != null) dynamicIsland.refresh();
+                    refreshSettingsSection();
+                    GlassToast.makeText(this, R.string.di_history_cleared, Toast.LENGTH_SHORT).show();
+                });
+            }
 
             LinearLayout data = settingsGroup(content, getString(R.string.settings_data));
             settingsRow(data, getString(R.string.settings_backup), null, R.drawable.ic_tab_info, false, dialog, this::backupSettings);
@@ -5418,6 +5435,43 @@ public class MainActivity extends Activity {
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             resetMiracastP2p();
         }
+    }
+
+    /** History is explicit, per application, off by default, stored on the TV only. */
+    private void showMediaHistoryApps() {
+        if (!MediaIslandListener.hasNotificationAccess(this)) {
+            GlassToast.makeText(this, R.string.di_permission_off, Toast.LENGTH_SHORT).show();
+            openNotificationListenerSettings();
+            return;
+        }
+        java.util.LinkedHashMap<String, String> packages = new java.util.LinkedHashMap<>();
+        for (AppInfo app : apps) {
+            String key = app.key;
+            if (key == null) continue;
+            String pkg = key.contains("/") ? key.substring(0, key.indexOf('/')) : key;
+            if (!pkg.isEmpty() && !pkg.equals(getPackageName())) packages.putIfAbsent(pkg,
+                    app.label == null || app.label.trim().isEmpty() ? pkg : app.label);
+        }
+        Set<String> selected = MediaHistoryStore.selected(this);
+        for (String pkg : selected) packages.putIfAbsent(pkg, pkg);
+        if (packages.isEmpty()) {
+            GlassToast.makeText(this, R.string.di_history_no_apps, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] ids = packages.keySet().toArray(new String[0]);
+        String[] names = packages.values().toArray(new String[0]);
+        boolean[] checked = new boolean[ids.length];
+        for (int i = 0; i < ids.length; i++) checked[i] = selected.contains(ids[i]);
+        final AlertDialog picker = launcherDialogs.builder(this)
+                .setTitle(R.string.di_history_select)
+                .setMultiChoiceItems(names, checked, (d, which, enabled) -> {
+                    MediaHistoryStore.setSelected(this, ids[which], enabled);
+                }).create();
+        picker.setOnDismissListener(d -> {
+            if (dynamicIsland != null) dynamicIsland.refresh();
+            refreshSettingsSection();
+        });
+        picker.show();
     }
 
     private void maybeAskDynamicIslandPermission() {
