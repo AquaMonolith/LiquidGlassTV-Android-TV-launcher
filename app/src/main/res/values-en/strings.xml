@@ -514,4 +514,25 @@
     <string name="di_next">Next track</string>
     <string name="di_open">Open app</string>
     <string name="di_resume_app">Continue in app</string>
+    <string name="cc_screensaver">Screensaver</string>
+    <string name="cc_screensaver_sub">Display settings</string>
+    <string name="bluetooth_settings_unavailable">Bluetooth settings are unavailable on this device.</string>
+    <string name="bluetooth_settings_manual">System settings opened. Select Remotes &amp; Accessories or Bluetooth.</string>
+    <string name="optimizer_visual_mode">Hide icons in launcher only</string>
+    <string name="optimizer_disable_mode">Disable system applications</string>
+    <string name="optimizer_restore_mode">Restore system applications</string>
+    <string name="optimizer_visual_title">Hide icons (no Android changes)</string>
+    <string name="optimizer_visual_apply">Save selection</string>
+    <string name="optimizer_visual_clear">Show all</string>
+    <string name="optimizer_no_visual">No matching icons. You can show all applications again.</string>
+    <string name="optimizer_visual_saved">Icon visibility updated. No system apps were disabled.</string>
+    <string name="optimizer_disable_title">Select system packages to disable in Android</string>
+    <string name="optimizer_disable_apply">Disable selected</string>
+    <string name="optimizer_restore_title">Restore recorded packages only</string>
+    <string name="optimizer_restore_apply">Restore selected</string>
+    <string name="optimizer_no_records">No recorded disabled packages.</string>
+    <string name="optimizer_select_one">Select at least one package.</string>
+    <string name="optimizer_busy">Optimizer is working…</string>
+    <string name="optimizer_check_failed">Could not check apps or privileges.</string>
+    <string name="optimizer_no_privilege">Required privileges unavailable. You can hide launcher icons without changing Android.</string>
 </resources>

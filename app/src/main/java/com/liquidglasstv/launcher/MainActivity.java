@@ -115,6 +115,8 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.concurrent.ExecutorService;
@@ -159,6 +161,7 @@ public class MainActivity extends Activity {
     private static final String KEY_RECEIVER_NAME = "receiver_name";
     private static final String KEY_OPTIMIZED = "system_optimized_v1";
     private static final String KEY_HIDE_BLOAT = "hide_bloat";
+    private static final String KEY_VISUALLY_HIDDEN_PACKAGES = "visually_hidden_packages";
     private static final String DEFAULT_RECEIVER_NAME = "LiquidGlassTV";
     private static final String RECEIVER_PKG = "top.jast.miracastreceiver";
     private static final long UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;
@@ -265,7 +268,6 @@ public class MainActivity extends Activity {
     private View rootView;
     private View staticWallpaperView;
     private View uiSafeContainer;
-    private View sleepOverlay;
     private DynamicIslandView dynamicIsland;
     private boolean activityResumed;
 
@@ -389,7 +391,6 @@ public class MainActivity extends Activity {
     private LinkedHashSet<String> hidden = new LinkedHashSet<String>();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private Runnable sleepRunnable;
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", L.locale());
     private final SimpleDateFormat timeFormat12 = new SimpleDateFormat("h:mm a", L.locale());
     private final SimpleDateFormat dateFormat = new SimpleDateFormat("EEEE, d MMMM", L.locale());
@@ -757,12 +758,6 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(slideshowTick);
         handler.removeCallbacks(ambientIdle);
         stopAmbientMotion();
-        if (sleepRunnable != null) {
-            handler.removeCallbacks(sleepRunnable);
-            sleepRunnable = null;
-            prefs.edit().remove(KEY_SLEEP_STATUS).apply();
-            updateHomeQuickPowerStatus();
-        }
         stopWeatherRefresh();
         pauseHomeEffects();
     }
@@ -771,7 +766,7 @@ public class MainActivity extends Activity {
     private boolean effectsPausedForDialog = false;
 
     private boolean canRunHomeEffects() {
-        return activityResumed && !effectsPausedForDialog && !isSleeping()
+        return activityResumed && !effectsPausedForDialog
                 && (ambientView == null || ambientView.getVisibility() != View.VISIBLE);
     }
 
@@ -1281,24 +1276,17 @@ public class MainActivity extends Activity {
         if (homeControlPanel == null) return;
         homeQuickPanelController = new HomeQuickPanelController(homeControlPanel,
                 new HomeQuickPanelController.Actions() {
-                    @Override public void onPower() {
-                        if (sleepRunnable != null) cancelSleep(null);
-                        else scheduleSleep(5, null);
-                        updateHomeQuickPowerStatus();
-                    }
+                    @Override public void onPower() { openScreensaverSettings(); }
                     @Override public void onWifi() { openSettingsIntent(Settings.ACTION_WIFI_SETTINGS); }
                     @Override public void onSound() { openSettingsIntent(Settings.ACTION_SOUND_SETTINGS); }
                     @Override public void onApps() { showAppsGrid(); }
                     @Override public void onSettings() { showLauncherSettingsPanel(); }
                 });
-        updateHomeQuickPowerStatus();
     }
 
-    private void updateHomeQuickPowerStatus() {
-        if (homeQuickPanelController == null) return;
-        String current = prefs.getString(KEY_SLEEP_STATUS, "");
-        homeQuickPanelController.setPowerStatus(current.length() == 0
-                ? getString(R.string.sleep_off) : current);
+    private void openScreensaverSettings() {
+        settingsSectionRef = 3;
+        showLauncherSettingsPanel();
     }
 
     
@@ -1319,7 +1307,6 @@ public class MainActivity extends Activity {
         stopAmbientMotion();
         super.onDestroy();
         handler.removeCallbacks(ambientIdle);
-        handler.removeCallbacks(sleepRunnable);
         if (weatherFx != null) {
             weatherFx.stop();
             weatherFx = null;
@@ -1343,10 +1330,6 @@ public class MainActivity extends Activity {
             return super.dispatchKeyEvent(event);
         }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
-            if (isSleeping()) {
-                wakeFromSleep();
-                return true;
-            }
             if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) {
                 hideAmbient();
                 return true;
@@ -1457,7 +1440,7 @@ public class MainActivity extends Activity {
 
     private final Runnable ambientMotion = new Runnable() {
         @Override public void run() {
-            if (!activityResumed || !oledMode() || isSleeping()
+            if (!activityResumed || !oledMode()
                     || ambientView == null || ambientView.getVisibility() != View.VISIBLE) return;
             shiftAmbient(System.currentTimeMillis());
             handler.postDelayed(this, 33L);
@@ -1466,7 +1449,7 @@ public class MainActivity extends Activity {
 
     private void startAmbientMotion() {
         stopAmbientMotion();
-        if (activityResumed && oledMode() && !isSleeping() && ambientView != null
+        if (activityResumed && oledMode() && ambientView != null
                 && ambientView.getVisibility() == View.VISIBLE) handler.post(ambientMotion);
     }
 
@@ -2209,10 +2192,12 @@ public class MainActivity extends Activity {
                 }
             }
         }
+        Set<String> visualHidden = visualHiddenPackages();
         for (ResolveInfo info : activities.values()) {
             if (info.activityInfo == null || info.activityInfo.packageName.equals(getPackageName())) continue;
-            if (prefs.getBoolean(KEY_HIDE_BLOAT, true)
-                    && SystemOptimizer.isBloat(info.activityInfo.packageName)) continue;
+            String pkg = info.activityInfo.packageName;
+            if (visualHidden != null ? visualHidden.contains(pkg)
+                    : prefs.getBoolean(KEY_HIDE_BLOAT, false) && SystemOptimizer.isBloat(pkg)) continue;
             AppInfo app = new AppInfo();
             CharSequence label = info.loadLabel(pm);
             app.label = label == null ? info.activityInfo.packageName : label.toString();
@@ -3912,137 +3897,181 @@ public class MainActivity extends Activity {
     private boolean optimizerLoading;
 
     private void showOptimizerDialog(final AlertDialog owner) {
+        if (optimizerLoading) {
+            Toast.makeText(this, R.string.optimizer_busy, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        optimizerLoading = true;
+        new Thread(() -> {
+            try {
+                List<SystemOptimizer.Candidate> visual = SystemOptimizer.visualPlan(getApplicationContext());
+                List<SystemOptimizer.Candidate> restore = SystemOptimizer.restorePlan(getApplicationContext());
+                handler.post(() -> {
+                    optimizerLoading = false;
+                    if (!optimizerOwnerVisible(owner)) return;
+                    CharSequence[] actions = {
+                            getString(R.string.optimizer_visual_mode),
+                            getString(R.string.optimizer_disable_mode),
+                            getString(R.string.optimizer_restore_mode) + " (" + restore.size() + ")"
+                    };
+                    AlertDialog d = new AlertDialog.Builder(this)
+                            .setTitle(R.string.lgt_112)
+                            .setItems(actions, (menu, which) -> {
+                                if (which == 0) showVisualOptimizerDialog(visual);
+                                else if (which == 1) checkSystemOptimizer(owner);
+                                else showRecordedRestoreDialog(restore);
+                            })
+                            .setNegativeButton(android.R.string.cancel, null).create();
+                    lastModalDialog = d;
+                    d.show();
+                });
+            } catch (RuntimeException error) {
+                handler.post(() -> optimizerCheckFailed(owner));
+            }
+        }, "optimizer-list").start();
+    }
+
+    private boolean optimizerOwnerVisible(AlertDialog owner) {
+        return !isFinishing() && !isDestroyed() && activityResumed && owner != null && owner.isShowing();
+    }
+
+    private void optimizerCheckFailed(AlertDialog owner) {
+        optimizerLoading = false;
+        if (optimizerOwnerVisible(owner)) {
+            Toast.makeText(this, R.string.optimizer_check_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private CharSequence[] optimizerLabels(List<SystemOptimizer.Candidate> candidates) {
+        CharSequence[] labels = new CharSequence[candidates.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = candidates.get(i).toString();
+        return labels;
+    }
+
+    private void showVisualOptimizerDialog(List<SystemOptimizer.Candidate> visual) {
+        Set<String> existing = visualHiddenPackages();
+        boolean legacy = prefs.getBoolean(KEY_HIDE_BLOAT, false);
+        boolean[] checked = new boolean[visual.size()];
+        for (int i = 0; i < checked.length; i++) {
+            checked[i] = existing != null ? existing.contains(visual.get(i).pkg) : legacy;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(R.string.optimizer_visual_title)
+                .setPositiveButton(R.string.optimizer_visual_apply, (dialog, which) -> {
+                    Set<String> selected = new HashSet<>();
+                    for (int i = 0; i < checked.length; i++) if (checked[i]) selected.add(visual.get(i).pkg);
+                    saveVisualHidden(selected);
+                })
+                .setNeutralButton(R.string.optimizer_visual_clear, (dialog, which) -> saveVisualHidden(new HashSet<>()))
+                .setNegativeButton(android.R.string.cancel, null);
+        if (visual.isEmpty()) builder.setMessage(R.string.optimizer_no_visual);
+        else builder.setMultiChoiceItems(optimizerLabels(visual), checked,
+                (dialog, which, selected) -> checked[which] = selected);
+        AlertDialog d = builder.create();
+        lastModalDialog = d;
+        d.show();
+    }
+
+    private Set<String> visualHiddenPackages() {
+        try {
+            Set<String> values = prefs.getStringSet(KEY_VISUALLY_HIDDEN_PACKAGES, null);
+            if (values == null) return null;
+            Set<String> safe = new HashSet<>();
+            for (String pkg : values) if (SystemOptimizer.isBloat(pkg)) safe.add(pkg);
+            return safe;
+        } catch (ClassCastException invalidBackup) {
+            return new HashSet<>();
+        }
+    }
+
+    private void saveVisualHidden(Set<String> selected) {
+        prefs.edit().putStringSet(KEY_VISUALLY_HIDDEN_PACKAGES, new HashSet<>(selected))
+                .putBoolean(KEY_HIDE_BLOAT, false).apply();
+        loadAppsAsync(null);
+        Toast.makeText(this, R.string.optimizer_visual_saved, Toast.LENGTH_LONG).show();
+    }
+
+    private void checkSystemOptimizer(final AlertDialog owner) {
         if (optimizerLoading) return;
         optimizerLoading = true;
-        Toast.makeText(this, getString(R.string.lgt_131), Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.lgt_131, Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            boolean full = false;
-            List<SystemOptimizer.Candidate> plan = null;
-            boolean failed = false;
             try {
-                full = SystemOptimizer.canDisableSystemApps(getApplicationContext());
-                if (full) plan = SystemOptimizer.plan(getApplicationContext());
+                boolean full = SystemOptimizer.canDisableSystemApps(getApplicationContext());
+                List<SystemOptimizer.Candidate> plan = full
+                        ? SystemOptimizer.plan(getApplicationContext()) : new ArrayList<>();
+                handler.post(() -> {
+                    optimizerLoading = false;
+                    if (!optimizerOwnerVisible(owner)) return;
+                    if (full) showOptimizerPlanDialog(plan);
+                    else new AlertDialog.Builder(this).setTitle(R.string.optimizer_disable_mode)
+                            .setMessage(R.string.optimizer_no_privilege)
+                            .setPositiveButton(android.R.string.ok, null).show();
+                });
             } catch (RuntimeException error) {
-                failed = true;
+                handler.post(() -> optimizerCheckFailed(owner));
             }
-            final boolean canOptimize = full;
-            final boolean checkFailed = failed;
-            final List<SystemOptimizer.Candidate> candidates = plan;
+        }, "optimizer-capability").start();
+    }
+
+    private void showOptimizerPlanDialog(List<SystemOptimizer.Candidate> plan) {
+        showSystemOptimizerSelection(plan, false);
+    }
+
+    private void showRecordedRestoreDialog(List<SystemOptimizer.Candidate> plan) {
+        showSystemOptimizerSelection(plan, true);
+    }
+
+    private void showSystemOptimizerSelection(List<SystemOptimizer.Candidate> plan, boolean restore) {
+        boolean[] checked = new boolean[plan.size()];
+        // No real system disable is preselected. Restoring journaled changes is the inverse operation.
+        if (restore) java.util.Arrays.fill(checked, true);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(restore ? R.string.optimizer_restore_title : R.string.optimizer_disable_title)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (plan.isEmpty()) {
+            builder.setMessage(restore ? R.string.optimizer_no_records : R.string.lgt_132);
+            builder.setPositiveButton(android.R.string.ok, null);
+        } else {
+            builder.setMultiChoiceItems(optimizerLabels(plan), checked,
+                    (dialog, which, selected) -> checked[which] = selected);
+            builder.setPositiveButton(restore ? R.string.optimizer_restore_apply : R.string.optimizer_disable_apply, (dialog, which) -> {
+                List<SystemOptimizer.Candidate> selected = new ArrayList<>();
+                for (int i = 0; i < checked.length; i++) if (checked[i]) selected.add(plan.get(i));
+                if (selected.isEmpty()) {
+                    Toast.makeText(this, R.string.optimizer_select_one, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                applySystemOptimizer(selected, restore);
+            });
+        }
+        AlertDialog d = builder.create();
+        lastModalDialog = d;
+        d.show();
+    }
+
+    private void applySystemOptimizer(List<SystemOptimizer.Candidate> selected, boolean restore) {
+        if (optimizerLoading) return;
+        optimizerLoading = true;
+        Toast.makeText(this, R.string.optimizer_busy, Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            SystemOptimizer.Result result;
+            try {
+                result = restore ? SystemOptimizer.restore(getApplicationContext(), selected)
+                        : SystemOptimizer.disable(getApplicationContext(), selected);
+            } catch (RuntimeException error) { result = SystemOptimizer.Result.FAILED; }
+            final SystemOptimizer.Result outcome = result;
             handler.post(() -> {
                 optimizerLoading = false;
-                if (isFinishing() || isDestroyed() || !activityResumed || !owner.isShowing()) return;
-                if (checkFailed) {
-                    Toast.makeText(MainActivity.this, R.string.lgt_138, Toast.LENGTH_LONG).show();
-                } else if (canOptimize) {
-                    showOptimizerPlanDialog(candidates);
-                } else {
-                    showRestrictedOptimizerDialog();
-                }
+                if (isFinishing() || isDestroyed()) return;
+                int message = outcome == SystemOptimizer.Result.OK
+                        ? (restore ? R.string.lgt_139 : R.string.lgt_136)
+                        : outcome == SystemOptimizer.Result.NO_PRIVILEGE
+                        ? R.string.optimizer_no_privilege : (restore ? R.string.lgt_140 : R.string.lgt_138);
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                loadAppsAsync(null);
             });
-        }, "optimizer-check").start();
-    }
-
-    private void showRestrictedOptimizerDialog() {
-        String msg = getString(R.string.lgt_123)
-                + getString(R.string.lgt_124)
-                + getString(R.string.lgt_125);
-        final AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.lgt_112))
-                .setMessage(msg)
-                .setPositiveButton(getString(R.string.lgt_126), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        prefs.edit().putBoolean(KEY_HIDE_BLOAT, true).apply();
-                        loadAppsAsync(null);
-                        Toast.makeText(MainActivity.this,
-                                getString(R.string.lgt_127), Toast.LENGTH_SHORT).show();
-                        new Thread(() -> {
-                            final boolean animOk = SystemOptimizer.applyAnimations(getApplicationContext());
-                            handler.post(() -> {
-                                if (!animOk && activityResumed && !isFinishing() && !isDestroyed()) {
-                                    Toast.makeText(MainActivity.this, R.string.lgt_128, Toast.LENGTH_LONG).show();
-                                }
-                            });
-                        }, "optimizer-animations").start();
-                    }
-                })
-                .setNeutralButton(getString(R.string.lgt_129), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        prefs.edit().putBoolean(KEY_HIDE_BLOAT, false).apply();
-                        loadAppsAsync(null);
-                        Toast.makeText(MainActivity.this, getString(R.string.lgt_130),
-                                Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        lastModalDialog = d;
-        d.show();
-    }
-
-    private void showOptimizerPlanDialog(final List<SystemOptimizer.Candidate> plan) {
-        StringBuilder sb = new StringBuilder();
-        if (plan.isEmpty()) {
-            sb.append(getString(R.string.lgt_132));
-        } else {
-            sb.append(getString(R.string.lgt_133));
-            sb.append("\n\n");
-            int limit = Math.min(plan.size(), 25);
-            for (int i = 0; i < limit; i++) {
-                sb.append("• ").append(plan.get(i).label).append("\n");
-            }
-            if (plan.size() > limit) {
-                sb.append("… ").append(getString(R.string.lgt_134)).append(plan.size() - limit);
-            }
-        }
-        AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.lgt_112))
-                .setMessage(sb.toString())
-                .setPositiveButton(plan.isEmpty() ? null : getString(R.string.lgt_135), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        new Thread(new Runnable() {
-                            @Override public void run() {
-                                final SystemOptimizer.Result res = SystemOptimizer.disable(MainActivity.this, plan);
-                                final boolean animOk = SystemOptimizer.applyAnimations(MainActivity.this);
-                                handler.post(new Runnable() {
-                                    @Override public void run() {
-                                        if (res == SystemOptimizer.Result.OK) {
-                                            Toast.makeText(MainActivity.this, getString(R.string.lgt_136), Toast.LENGTH_LONG).show();
-                                        } else if (res == SystemOptimizer.Result.NO_PRIVILEGE) {
-                                            Toast.makeText(MainActivity.this, getString(R.string.lgt_137), Toast.LENGTH_LONG).show();
-                                        } else {
-                                            Toast.makeText(MainActivity.this, getString(R.string.lgt_138), Toast.LENGTH_LONG).show();
-                                        }
-                                        if (!animOk) {
-                                            Toast.makeText(MainActivity.this, getString(R.string.lgt_128), Toast.LENGTH_LONG).show();
-                                                    }
-                                        loadAppsAsync(null);
-                                    }
-                                });
-                            }
-                        }).start();
-                    }
-                })
-                .setNeutralButton(getString(R.string.lgt_129), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        new Thread(new Runnable() {
-                            @Override public void run() {
-                                final SystemOptimizer.Result res = SystemOptimizer.restore(MainActivity.this);
-                                handler.post(new Runnable() {
-                                    @Override public void run() {
-                                        Toast.makeText(MainActivity.this, res == SystemOptimizer.Result.OK
-                                                ? getString(R.string.lgt_139)
-                                                : getString(R.string.lgt_140), Toast.LENGTH_LONG).show();
-                                        loadAppsAsync(null);
-                                    }
-                                });
-                            }
-                        }).start();
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .create();
-        lastModalDialog = d;
-        d.show();
+        }, "optimizer-apply").start();
     }
 
     private String receiverName() {
@@ -4700,7 +4729,18 @@ public class MainActivity extends Activity {
         bindControlCenterTile(view, R.id.ccAirPlay, R.id.ccGlyphAirPlay, ControlCenterMotion.Motion.AIRPLAY, getString(R.string.cc_airplay_sub));
 
         setControlAction(view, R.id.ccWifi, dialog, Settings.ACTION_WIFI_SETTINGS);
-        setControlAction(view, R.id.ccBluetooth, dialog, Settings.ACTION_BLUETOOTH_SETTINGS);
+        view.findViewById(R.id.ccBluetooth).setOnClickListener(v -> {
+            com.liquidglasstv.launcher.ui.TvSettingsLauncher.Result opened =
+                    com.liquidglasstv.launcher.ui.TvSettingsLauncher.openBluetooth(this);
+            if (opened == com.liquidglasstv.launcher.ui.TvSettingsLauncher.Result.UNAVAILABLE) {
+                Toast.makeText(this, R.string.bluetooth_settings_unavailable, Toast.LENGTH_LONG).show();
+                return;
+            }
+            dialog.dismiss();
+            if (opened == com.liquidglasstv.launcher.ui.TvSettingsLauncher.Result.GENERAL) {
+                Toast.makeText(this, R.string.bluetooth_settings_manual, Toast.LENGTH_LONG).show();
+            }
+        });
         setControlAction(view, R.id.ccSound, dialog, Settings.ACTION_SOUND_SETTINGS);
         setControlAction(view, R.id.ccSystem, dialog, Settings.ACTION_SETTINGS);
         View launcherCard = view.findViewById(R.id.ccLauncher);
@@ -4716,14 +4756,9 @@ public class MainActivity extends Activity {
             }
         });
         toastCard(view, R.id.ccChannels, dialog, getString(R.string.lgt_163));
-        View sleepCard = view.findViewById(R.id.ccSleep);
-        ((TextView) view.findViewById(R.id.ccSleepStatus)).setText(
-                prefs.getString(KEY_SLEEP_STATUS, getString(R.string.sleep_off)));
-        sleepCard.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                dialog.dismiss();
-                showSleepDialog((TextView) view.findViewById(R.id.ccSleepStatus));
-            }
+        view.findViewById(R.id.ccSleep).setOnClickListener(v -> {
+            dialog.dismiss();
+            openScreensaverSettings();
         });
         View airPlayCard = view.findViewById(R.id.ccAirPlay);
         airPlayCard.setOnClickListener(new View.OnClickListener() {
@@ -4797,91 +4832,6 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
             }
         });
-    }
-
-    private void showSleepDialog(final TextView status) {
-        CharSequence[] items = new CharSequence[]{
-                getString(R.string.sleep_off), getString(R.string.sleep_5),
-                getString(R.string.sleep_10), getString(R.string.sleep_30)
-        };
-        new AlertDialog.Builder(this).setTitle(R.string.sleep_timer)
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) cancelSleep(status);
-                        else scheduleSleep(which == 1 ? 5 : (which == 2 ? 10 : 30), status);
-                    }
-                }).setNegativeButton(R.string.cancel, null).show();
-    }
-
-    private boolean isSleeping() {
-        return sleepOverlay != null && sleepOverlay.getVisibility() == View.VISIBLE;
-    }
-
-    private void wakeFromSleep() {
-        if (sleepOverlay != null) {
-            sleepOverlay.setVisibility(View.GONE);
-            if (sleepOverlay.getParent() instanceof ViewGroup) {
-                ((ViewGroup) sleepOverlay.getParent()).removeView(sleepOverlay);
-            }
-        }
-        resumeHomeEffects();
-        scheduleAmbient();
-        startAmbientMotion();
-    }
-
-    private void enterSleep() {
-        if (rootView instanceof FrameLayout) {
-            FrameLayout root = (FrameLayout) rootView;
-            if (sleepOverlay == null) {
-                sleepOverlay = new View(this);
-                sleepOverlay.setBackgroundColor(Color.BLACK);
-                sleepOverlay.setClickable(true);
-                sleepOverlay.setFocusable(false);
-                sleepOverlay.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { wakeFromSleep(); }
-                });
-            }
-            if (sleepOverlay.getParent() != root) {
-                if (sleepOverlay.getParent() instanceof ViewGroup) {
-                    ((ViewGroup) sleepOverlay.getParent()).removeView(sleepOverlay);
-                }
-                root.addView(sleepOverlay, new FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            }
-            sleepOverlay.bringToFront();
-            sleepOverlay.setVisibility(View.VISIBLE);
-        }
-        pauseHomeEffects();
-        stopAmbientMotion();
-        // A launcher timer only darkens the UI; physical power remains under system/user control.
-        prefs.edit().putString(KEY_SLEEP_STATUS, getString(R.string.sleep_dimmed)).apply();
-    }
-
-    private void cancelSleep(TextView status) {
-        if (sleepRunnable != null) {
-            handler.removeCallbacks(sleepRunnable);
-            sleepRunnable = null;
-        }
-        if (isSleeping()) wakeFromSleep();
-        prefs.edit().remove(KEY_SLEEP_STATUS).apply();
-        if (status != null) status.setText(R.string.sleep_off);
-        updateHomeQuickPowerStatus();
-    }
-
-    private void scheduleSleep(int minutes, final TextView status) {
-        cancelSleep(status);
-        sleepRunnable = new Runnable() {
-            @Override public void run() {
-                sleepRunnable = null;
-                enterSleep();
-            }
-        };
-        handler.postDelayed(sleepRunnable, minutes * 60L * 1000L);
-        String label = getString(R.string.sleep_timer) + " · " + minutes;
-        prefs.edit().putString(KEY_SLEEP_STATUS, label).apply();
-        if (status != null) status.setText(label);
-        updateHomeQuickPowerStatus();
-        Toast.makeText(this, getString(R.string.sleep_timer) + " " + minutes, Toast.LENGTH_SHORT).show();
     }
 
     private static final String MIRACAST_RECEIVER_PKG = "top.jast.miracastreceiver";
