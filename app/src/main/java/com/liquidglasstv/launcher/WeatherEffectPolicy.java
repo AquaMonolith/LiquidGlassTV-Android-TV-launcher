@@ -58,6 +58,14 @@ public final class WeatherEffectPolicy {
         return smooth(horizontal / fadeDistance) * smooth(vertical / fadeDistance);
     }
 
+    /** Evenly spaced clouds traverse the visible card and return outside its edges.
+     * Never clamp the wrapping position to the right edge, which hides every cloud. */
+    public static float cloudPosition(float seconds, int index, int count) {
+        if (count <= 0) return .5f;
+        double travel = (double) seconds * .065 + (index + .5) * 1.6 / count;
+        return -.3f + (float) (travel - Math.floor(travel / 1.6) * 1.6);
+    }
+
     private static float smooth(float value) {
         float p = Math.max(0f, Math.min(1f, value));
         return p * p * (3f - 2f * p);

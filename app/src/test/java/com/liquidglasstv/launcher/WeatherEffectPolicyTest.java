@@ -78,6 +78,22 @@ public class WeatherEffectPolicyTest {
         assertEquals(0f, opacity(190, 50), .0001f);
     }
 
+    @Test public void overcastCloudsContinuouslyTraverseAndStayVisible() {
+        for (int tick = 0; tick < 2400; tick++) {
+            float seconds = tick * .1f;
+            int clearlyVisible = 0;
+            for (int i = 0; i < 6; i++) {
+                float x = WeatherEffectPolicy.cloudPosition(seconds, i, 6);
+                assertTrue(x >= -.30001f && x < 1.30001f);
+                if (WeatherEffectPolicy.edgeOpacity(x * 180f, 20f, 180f, 40f,
+                        32f, 16f, 7f) > .8f) clearlyVisible++;
+            }
+            assertTrue("No clouds visible at " + seconds, clearlyVisible >= 2);
+        }
+        assertNotEquals(WeatherEffectPolicy.cloudPosition(0f, 0, 6),
+                WeatherEffectPolicy.cloudPosition(2f, 0, 6), .01f);
+    }
+
     private float opacity(float x, float y) {
         return WeatherEffectPolicy.edgeOpacity(x, y, 200, 100, 20, 10, 10);
     }

@@ -235,8 +235,8 @@ public class MainActivity extends Activity {
     private static final String POS_PREFIX = "pos_";
     private static final String CELL_PREFIX = "cell_";
 
-    private static final int FEATURED_END = 28;
-    private static final int[] WALLPAPERS = {R.drawable.wp02, R.drawable.wp03, R.drawable.wp04, R.drawable.wp05, R.drawable.wp06, R.drawable.wp07, R.drawable.wp08, R.drawable.wp09, R.drawable.wp10, R.drawable.wp11, R.drawable.wp12, R.drawable.wp13, R.drawable.wp14, R.drawable.wp15, R.drawable.wp16, R.drawable.wp17, R.drawable.wp18, R.drawable.wp19, R.drawable.wp20, R.drawable.wp21, R.drawable.wp22, R.drawable.wp23, R.drawable.wp33, R.drawable.wp34, R.drawable.wp35, R.drawable.wp36, R.drawable.wp37, R.drawable.wp38};
+    private static final int FEATURED_END = WallpaperSelection.COUNT;
+    private static final int[] WALLPAPERS = {R.drawable.wp02, R.drawable.wp03, R.drawable.wp04, R.drawable.wp05, R.drawable.wp07, R.drawable.wp08, R.drawable.wp11, R.drawable.wp12, R.drawable.wp13, R.drawable.wp16, R.drawable.wp17, R.drawable.wp18, R.drawable.wp19, R.drawable.wp20, R.drawable.wp21, R.drawable.wp23, R.drawable.wp34, R.drawable.wp35, R.drawable.wp36, R.drawable.wp37, R.drawable.wp38};
     private static final int WALLPAPER_COUNT = WALLPAPERS.length;
     private static final int[] COLORS = {
             R.drawable.bg_dark, R.drawable.bg_blue, R.drawable.bg_green, R.drawable.bg_purple
@@ -2979,19 +2979,21 @@ public class MainActivity extends Activity {
     }
 
     private void migrateWallpaperSelection() {
-        String key = "wallpaper_static_28";
+        String key = "wallpaper_static_21";
         if (prefs.getBoolean(key, false)) return;
+        boolean previous28 = prefs.getBoolean("wallpaper_static_28", false);
         boolean expanded = prefs.getBoolean("wallpaper_collection_38", false);
         SharedPreferences.Editor edit = prefs.edit();
         if (prefs.contains(KEY_WALLPAPER)) {
-            edit.putInt(KEY_WALLPAPER, WallpaperSelection.migrateIndex(
-                    prefs.getInt(KEY_WALLPAPER, -1), expanded));
+            edit.putInt(KEY_WALLPAPER, WallpaperSelection.migrateCatalogIndex(
+                    prefs.getInt(KEY_WALLPAPER, -1), previous28, expanded));
         }
         if (prefs.contains(KEY_SLIDESHOW_SET)) {
-            edit.putString(KEY_SLIDESHOW_SET, WallpaperSelection.migrateSlideshow(
-                    prefs.getString(KEY_SLIDESHOW_SET, ""), expanded));
+            edit.putString(KEY_SLIDESHOW_SET, WallpaperSelection.migrateCatalogSlideshow(
+                    prefs.getString(KEY_SLIDESHOW_SET, ""), previous28, expanded));
         }
-        edit.putBoolean("wallpaper_collection_38", true).putBoolean(key, true).apply();
+        edit.putBoolean("wallpaper_collection_38", true)
+                .putBoolean("wallpaper_static_28", true).putBoolean(key, true).apply();
     }
 
     private List<Integer> slideshowSelection() {

@@ -124,7 +124,9 @@ public class WeatherFxView extends View {
             // Stratify the initial positions in the visible center. Also gives the
             // static reduced-motion state an intelligible weather pattern.
             xs[i] = .18f + .64f * (i + random.nextFloat()) / Math.max(1, count);
-            ys[i] = .22f + .56f * random.nextFloat();
+            ys[i] = next == CLOUD ? .36f + .28f * random.nextFloat()
+                    : .22f + .56f * random.nextFloat();
+            if (next == CLOUD) xs[i] = WeatherEffectPolicy.cloudPosition(0f, i, count);
             speed[i] = (near(i) ? .9f : .45f) + random.nextFloat() * .5f;
             size[i] = .7f + random.nextFloat() * .55f;
             phase[i] = random.nextFloat() * 6.28f;
@@ -280,13 +282,19 @@ public class WeatherFxView extends View {
                 ys[i] -= (mode == NIGHT ? .0007f : .003f) * v;
                 xs[i] += (float) Math.sin(elapsed * .6f + phase[i]) * .0008f * k;
                 if (ys[i] < -.12f) { ys[i] = 1.12f; xs[i] = random.nextFloat(); }
-            } else if (mode == CLOUD || mode == FOG) {
+            } else if (mode == CLOUD) {
+                xs[i] = WeatherEffectPolicy.cloudPosition(elapsed, i, count);
+            } else if (mode == FOG) {
                 xs[i] += .004f * v;
-                if (mode == FOG) ys[i] += (float) Math.sin(elapsed * .3f + phase[i]) * .0003f * k;
-                if (xs[i] > 1.3f) { xs[i] = -.3f; ys[i] = random.nextFloat(); }
+                ys[i] += (float) Math.sin(elapsed * .3f + phase[i]) * .0003f * k;
+                if (xs[i] > 1.3f) { xs[i] = -.3f; ys[i] = .32f + .36f * random.nextFloat(); }
             }
-            if (xs[i] < -.16f) xs[i] = 1.16f;
-            else if (xs[i] > 1.3f && mode != FOG && mode != CLOUD) xs[i] = -.16f;
+            // Cloud/fog wrap outside the card. Do not send them straight back
+            // to the right edge with the precipitation/stars' wrap rule.
+            if (mode != CLOUD && mode != FOG) {
+                if (xs[i] < -.16f) xs[i] = 1.16f;
+                else if (xs[i] > 1.3f) xs[i] = -.16f;
+            }
         }
     }
 
@@ -313,18 +321,24 @@ public class WeatherFxView extends View {
                 opacity = near ? .9f : .5f;
                 if (mode == SUN || mode == NIGHT)
                     opacity *= .79f + .21f * (float) Math.sin(elapsed * 1.6f + phase[i]);
+            } else if (mode == CLOUD) {
+                // A recognizable cloud silhouette at all card sizes, rather than a fading circle.
+                sw = Math.min(dp((near ? 86f : 66f) * size[i]), w * .42f);
+                sh = Math.min(sw * .50f, h * .42f);
+                sw = sh * 2f;
+                opacity = near ? .91f : .78f;
             } else {
                 sw = dp((near ? 95f : 70f) * size[i]);
                 sh = dp((near ? 44f : 32f) * size[i]);
-                if (mode == FOG) y = (.35f + .65f * ys[i]) * h;
-                opacity = mode == FOG ? .63f : .74f;
+                y = (.35f + .65f * ys[i]) * h;
+                opacity = .63f;
             }
             // Keep enough room for both side and vertical fades, even in the compact weather line.
             sw = Math.min(sw, w * .53f);
             sh = Math.min(sh, h * .42f);
             float alpha = WeatherEffectPolicy.edgeOpacity(x, y, w, h, sw, sh, fade);
             if (alpha <= 0f) continue;
-            paint.setAlpha(Math.round(255f * OPACITY * opacity * alpha));
+            paint.setAlpha(Math.round(255f * (mode == CLOUD ? .88f : OPACITY) * opacity * alpha));
             spriteBounds.set(x - sw / 2f, y - sh / 2f, x + sw / 2f, y + sh / 2f);
             canvas.drawBitmap(sprite, null, spriteBounds, paint);
         }
@@ -342,6 +356,28 @@ public class WeatherFxView extends View {
             p.setStrokeWidth(Math.max(1f, dp(1.3f)));
             p.setStrokeCap(Paint.Cap.ROUND);
             new Canvas(sprite).drawLine(w * .7f, dp(1), w * .3f, h - dp(1), p);
+        } else if (mode == CLOUD) {
+            sprite = Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(sprite);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            Path cloud = new Path();
+            cloud.moveTo(22f, 53f);
+            cloud.cubicTo(5f, 53f, 2f, 29f, 25f, 26f);
+            cloud.cubicTo(28f, 11f, 43f, 7f, 54f, 18f);
+            cloud.cubicTo(65f, -1f, 93f, 5f, 96f, 27f);
+            cloud.cubicTo(124f, 22f, 130f, 52f, 106f, 53f);
+            cloud.close();
+            // Tint and thin shaded edge give definition against both bright and dark wallpaper.
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0f, 5f, 0f, 54f,
+                    new int[]{0xFFE5EEF7, 0xFFD4DDE8, 0xFF899BAE},
+                    new float[]{0f, .52f, 1f}, Shader.TileMode.CLAMP));
+            c.drawPath(cloud, p);
+            p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.7f);
+            p.setColor(0xB050647A);
+            c.drawPath(cloud, p);
         } else if (mode == NIGHT) {
             int px = Math.max(16, Math.round(dp(16)));
             sprite = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
@@ -366,7 +402,7 @@ public class WeatherFxView extends View {
         } else {
             int px = Math.max(12, Math.round(dp(mode == CLOUD || mode == FOG ? 40 : 14)));
             int color = mode == SUN ? 0xE6FFDC88 : mode == FOG ? 0x90D7E3EE
-                    : mode == CLOUD ? 0xA6FFFFFF : 0xE6FFFFFF;
+                    : 0xE6FFFFFF;
             sprite = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             float r = px / 2f;
