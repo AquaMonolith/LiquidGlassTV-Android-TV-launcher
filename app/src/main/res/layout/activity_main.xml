@@ -13,12 +13,6 @@
         android:layout_height="match_parent"
         android:background="#FF0B0E14" />
 
-    <TextureView
-        android:id="@+id/animatedWallpaper"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
-
     <FrameLayout
         android:id="@+id/uiSafeContainer"
         android:layout_width="match_parent"

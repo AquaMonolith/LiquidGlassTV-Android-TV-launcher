@@ -2,9 +2,20 @@
 
 English | [Русский](README.md)
 
-An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static and video wallpapers, inline settings, and built-in update checks.
+An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static wallpapers, inline settings, and built-in update checks.
 
-Current release: 0.13.16 (build 207).
+Current release: 0.13.17 (build 208).
+
+## New in 0.13.17
+
+- Visual gallery of all 28 wallpapers with previews and remote-friendly slideshow multi-select.
+
+- Compact Liquid Glass Control Center with animated icons and remote focus.
+- DVD-style OLED screensaver with subdued moving text; display type is requested only on a fresh install and can be changed in settings. The launcher keeps the display awake; the timer only dims the screen.
+- Dynamic Island exposes supported media commands and can resume the last launched app.
+- Automatic weather effects render only inside the transparent widget, fading in and out at its boundaries.
+- Removed video and GTA VI wallpapers; 28 static wallpapers remain. Previously selected removed backgrounds and slideshow entries migrate to valid static options.
+- Fixed overlap across all six layouts, independent dock positioning, and root-command timeouts.
 
 ## New in 0.13.16
 
@@ -21,7 +32,7 @@ Current release: 0.13.16 (build 207).
 
 - Four new wallpapers in the Liquid Glass collection: Northern Lights, Alpine Lake, Liquid Glass and Twilight Dunes.
 - A gallery in wallpaper settings supports remote navigation and one-click selection.
-- Existing static and animated wallpaper selections are preserved on update.
+- Wallpaper selections from that release's catalog were preserved on update.
 
 ## New in 0.13.4
 
@@ -54,7 +65,7 @@ Current release: 0.13.16 (build 207).
 
 ## New in 0.11 (in development)
 
-- Auto, Lite, Balanced and Ultra graphics modes in home screen settings. Lite caps weather effects at 30 fps, substitutes a static preview for video wallpapers and disables parallax and the dock neighbor wave.
+- Auto, Lite, Balanced and Ultra graphics modes in home screen settings. Lite caps weather effects at 30 fps, disables parallax and the dock neighbor wave.
 - Discover both TV and regular Android apps, refresh after package changes, and use a recyclable scrollable app grid.
 - Background wallpaper and preview decoding, cancellation of stale requests, memory-budgeted caching and pausing hidden effects.
 
@@ -67,8 +78,8 @@ Updates use signed APKs published through GitHub Releases.
 - Top bar with "Wi-Fi" and "Control Center" buttons; floating Control Center tiles and an update badge
 - Unified glass settings panel with a fixed size, collapsible sections, and inline left/right value steppers (clock size and weight, dock size, weather size and horizontal offset, weather style, wallpaper, dock labels) applied instantly to the home screen
 - Weather: Line, Card, and Strip styles, city name with max/min temperatures, Open-Meteo source
-- Weather effects: follow weather automatically, rain, snow, sun, clouds, fog, thunder, New Year garland
-- Wallpapers split into "Static wallpapers" (38 built-in) and "Live wallpapers" (4 looping silent videos), with live preview of the full working home screen
+- Automatic weather effects inside the transparent widget: rain, snow, sun, clouds, fog and thunder; seasonal garland and tree are separate settings.
+- 28 built-in static wallpapers with a full home-screen preview
 - Ambient mode and night dim with configurable timeout
 - AirPlay / DLNA / Miracast receiver (`top.jast.miracastreceiver`) is downloaded and installed with your consent on first launch (SHA-256 verified); editable receiver name (default `LiquidGlassTV`)
 - Built-in system optimization: with root or device owner access, only system apps from a curated, user-confirmed plan are disabled (nothing is removed; Restore brings them back); without root, the launcher stays within regular-app capabilities and never touches the screen-off timeout

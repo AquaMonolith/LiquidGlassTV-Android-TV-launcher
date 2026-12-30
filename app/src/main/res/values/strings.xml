@@ -96,7 +96,6 @@
     </string-array>
 
     <string-array name="wallpaper_names">
-        <item>Кэл Хэмптон</item>
         <item>Ледниковый период</item>
         <item>Грут в наушниках</item>
         <item>Шоколадное сердце</item>
@@ -119,32 +118,19 @@
         <item>Закат в горах</item>
         <item>Мох и камни</item>
         <item>Цветные шарики</item>
-        <item>Джейсон и Лусия - 1</item>
-        <item>Брайан Хедер</item>
-        <item>Джейсон и Лусия - крыша</item>
-        <item>Джейсон и Лусия - перестрелка</item>
-        <item>Пляж Джейсона и Лусии</item>
-        <item>Джейсон и Лусия - 2</item>
-        <item>Вайс-Сити</item>
-        <item>Мотел</item>
-        <item>Ограбление</item>
         <item>Дюны (Glass Home)</item>
         <item>Лес на закате</item>
         <item>Северное сияние</item>
         <item>Альпийское озеро</item>
         <item>Жидкое стекло</item>
         <item>Сумеречные дюны</item>
-        <item>Снег в лесу (видео)</item>
-        <item>Световые волны (видео)</item>
-        <item>Тёмный профиль (видео)</item>
-        <item>Кот и птица (видео)</item>
     </string-array>
     <string name="settings_backup">Резервная копия настроек</string>
     <string name="settings_restore">Восстановить настройки</string>
     <string name="settings_backup_done">Настройки сохранены</string>
     <string name="settings_restore_done">Настройки восстановлены</string>
     <string name="settings_no_backup">Резервная копия не найдена</string>
-    <string name="sleep_timer">Таймер сна</string>
+    <string name="sleep_timer">Таймер затемнения</string>
     <string name="sleep_off">Выключен</string>
     <string name="sleep_5">Через 5 минут</string>
     <string name="sleep_10">Через 10 минут</string>
@@ -183,6 +169,8 @@
     <string name="greeting_morning">Доброе утро</string>
     <string name="greeting_day">Добрый день</string>
     <string name="greeting_evening">Добрый вечер</string>
+    <string name="cc_wifi_title">Wi-Fi</string>
+    <string name="cc_wifi_settings">Настройки сети</string>
     <string name="cc_wifi_signal">Подключен · %1$s · Сигнал %2$d/5</string>
     <string name="cc_wifi_no_signal">Подключен · %1$s</string>
     <string name="cc_bluetooth_hint">Настройки Bluetooth</string>
@@ -317,7 +305,6 @@
     <string name="lgt_098" formatted="false">Канал Miracast (2.4 ГГц)</string>
     <string name="lgt_099" formatted="false">Фон</string>
     <string name="lgt_100" formatted="false">Статичные обои</string>
-    <string name="lgt_101" formatted="false">Живые обои</string>
     <string name="lgt_102" formatted="false">Слайдшоу</string>
     <string name="lgt_103" formatted="false">Слайдшоу обоев</string>
     <string name="lgt_104" formatted="false">Интервал слайдшоу</string>
@@ -518,6 +505,16 @@
     <string name="home_layout_control_center">tvOS Control Center</string>
     <string name="home_layout_islands">Карточки-острова</string>
     <string name="home_layout_customize">Настроить положение карточек</string>
-    <string name="home_quick_power">Режим сна</string>
+    <string name="home_quick_power">Таймер затемнения</string>
     <string name="wallpaper_collection">Коллекция Liquid Glass</string>
+    <string name="display_type_title">Тип экрана телевизора</string>
+    <string name="display_type_oled">OLED — движущаяся заставка</string>
+    <string name="display_type_standard">Другой экран — обычная заставка</string>
+    <string name="display_type_unknown">Не знаю — защита OLED</string>
+    <string name="di_previous">Предыдущий трек</string>
+    <string name="di_play">Воспроизвести</string>
+    <string name="di_pause">Пауза</string>
+    <string name="di_next">Следующий трек</string>
+    <string name="di_open">Открыть приложение</string>
+    <string name="di_resume_app">Продолжить в приложении</string>
 </resources>
