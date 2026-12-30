@@ -99,4 +99,20 @@ public class HomeCompositionTest {
         }
     }
 
+    @Test
+    public void raisedDockLeavesWeatherAndClockAnchorsStableUntilTheyWouldCollide() {
+        HomeComposition.Box[] before = HomeComposition.arrangeAnchored("classic", 1152, 78, 520,
+                24, 16, 300, 100, 280, 100, .9f, 0, 0, 0, 0, 0, 520);
+        HomeComposition.Box[] after = HomeComposition.arrangeAnchored("classic", 1152, 78, 470,
+                24, 16, 300, 100, 280, 100, .9f, 0, 0, 0, 0, 0, 520);
+        assertEquals(before[0].x, after[0].x);
+        assertEquals(before[0].y, after[0].y);
+        assertEquals(before[1].x, after[1].x);
+        assertEquals(before[1].y, after[1].y);
+        HomeComposition.Box[] cramped = HomeComposition.arrangeAnchored("classic", 1152, 78, 150,
+                24, 16, 300, 100, 280, 100, .9f, 0, 0, 0, 0, 0, 520);
+        assertTrue(cramped[0].bottom() <= 150);
+        assertTrue(cramped[1].bottom() <= 150);
+    }
+
 }

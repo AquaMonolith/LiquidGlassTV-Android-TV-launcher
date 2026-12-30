@@ -6087,8 +6087,16 @@ public class MainActivity extends Activity {
             weatherDy += Math.round((weatherCell[1] + .5f) * height / GRID_ROWS)
                     - (defaults[1].y + defaults[1].bottom()) / 2;
         }
-        HomeComposition.Box[] boxes = HomeComposition.arrange(layout, width, top, bottom, edge, gap,
-                clockW, clockH, weatherW, weatherH, weatherScale, clockDx, clockDy, weatherDx, weatherDy, rightReserve);
+        // Keep preferred positions independent of dock sliders; constrain only when space runs out.
+        int referenceDockHeight = dpToPx(66) + 2 * dpToPx(14) + dpToPx(10) + dpToPx(6);
+        int referenceBottom = Math.max(top, height - referenceDockHeight - dpToPx(36) - gap);
+        HomeComposition.Box[] boxes = customPositions
+                ? HomeComposition.arrange(layout, width, top, bottom, edge, gap,
+                        clockW, clockH, weatherW, weatherH, weatherScale,
+                        clockDx, clockDy, weatherDx, weatherDy, rightReserve)
+                : HomeComposition.arrangeAnchored(layout, width, top, bottom, edge, gap,
+                        clockW, clockH, weatherW, weatherH, weatherScale,
+                        clockDx, clockDy, weatherDx, weatherDy, rightReserve, referenceBottom);
         placeHome(centerBlock, boxes[0], true);
         placeHome(weatherPanel, boxes[1], true);
 

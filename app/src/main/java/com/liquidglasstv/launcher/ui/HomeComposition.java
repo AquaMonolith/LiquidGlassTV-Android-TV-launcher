@@ -52,6 +52,32 @@ public final class HomeComposition {
         return clamp(desiredY, minY, maxY);
     }
 
+    /**
+     * Keep each non-custom card anchored to the reference dock geometry, then constrain it to
+     * the actual free area. Changing the dock can move/scale a card only when it would no longer fit.
+     */
+    public static Box[] arrangeAnchored(String layout, int width, int top, int bottom, int edge, int gap,
+                                        int clockW, int clockH, int weatherW, int weatherH, float weatherScale,
+                                        int clockDx, int clockDy, int weatherDx, int weatherDy,
+                                        int rightReserve, int referenceBottom) {
+        if (referenceBottom != bottom && referenceBottom > top) {
+            Box[] preferred = arrange(layout, width, top, referenceBottom, edge, gap,
+                    clockW, clockH, weatherW, weatherH, weatherScale, 0, 0, 0, 0, rightReserve);
+            Box[] actual = arrange(layout, width, top, bottom, edge, gap,
+                    clockW, clockH, weatherW, weatherH, weatherScale, 0, 0, 0, 0, rightReserve);
+            if (preferred[0].width > 0 && actual[0].width > 0) {
+                clockDx += (preferred[0].x + preferred[0].right() - actual[0].x - actual[0].right()) / 2;
+                clockDy += (preferred[0].y + preferred[0].bottom() - actual[0].y - actual[0].bottom()) / 2;
+            }
+            if (preferred[1].width > 0 && actual[1].width > 0) {
+                weatherDx += (preferred[1].x + preferred[1].right() - actual[1].x - actual[1].right()) / 2;
+                weatherDy += (preferred[1].y + preferred[1].bottom() - actual[1].y - actual[1].bottom()) / 2;
+            }
+        }
+        return arrange(layout, width, top, bottom, edge, gap, clockW, clockH, weatherW, weatherH,
+                weatherScale, clockDx, clockDy, weatherDx, weatherDy, rightReserve);
+    }
+
     /** Standard control-center reserve; callers with a measured panel should use the overload. */
     public static Box[] arrange(String layout, int width, int top, int bottom, int edge, int gap,
                                 int clockW, int clockH, int weatherW, int weatherH, float weatherScale,
