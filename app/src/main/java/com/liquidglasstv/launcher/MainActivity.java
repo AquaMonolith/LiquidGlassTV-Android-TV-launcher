@@ -85,6 +85,7 @@ import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
 import com.liquidglasstv.launcher.ui.GlassDesign;
 import com.liquidglasstv.launcher.ui.HomeComposition;
+import com.liquidglasstv.launcher.ui.HomeQuickPanelController;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
 import com.liquidglasstv.launcher.update.ApkInstallReceiver;
 import com.liquidglasstv.launcher.update.ApkInstaller;
@@ -296,7 +297,7 @@ public class MainActivity extends Activity {
     private View weatherPanel;
     private View favoritesScroll;
     private View homeControlPanel;
-    private TextView homeQuickPowerStatus;
+    private HomeQuickPanelController homeQuickPanelController;
     private String appliedHomeLayout;
     private boolean islandClockSurface;
     private TextView weatherIcon;
@@ -649,7 +650,6 @@ public class MainActivity extends Activity {
         weatherPanel = findViewById(R.id.weatherPanel);
         favoritesScroll = findViewById(R.id.favoritesScroll);
         homeControlPanel = findViewById(R.id.homeControlPanel);
-        homeQuickPowerStatus = findViewById(R.id.homeQuickPowerStatus);
 
         greetingView = (TextView) findViewById(R.id.greeting);
         clockView = (TextView) findViewById(R.id.clock);
@@ -1329,58 +1329,26 @@ public class MainActivity extends Activity {
 
     private void bindHomeQuickPanel() {
         if (homeControlPanel == null) return;
-        View power = homeControlPanel.findViewById(R.id.homeQuickPower);
-        View wifi = homeControlPanel.findViewById(R.id.homeQuickWifi);
-        View sound = homeControlPanel.findViewById(R.id.homeQuickSound);
-        ImageView soundGlyph = homeControlPanel.findViewById(R.id.homeQuickSoundGlyph);
-        View apps = homeControlPanel.findViewById(R.id.homeQuickApps);
-        View settings = homeControlPanel.findViewById(R.id.homeQuickSettings);
-        ImageView settingsGlyph = homeControlPanel.findViewById(R.id.homeQuickSettingsGlyph);
-        if (power != null) {
-            power.setOnClickListener(v -> {
-                if (sleepRunnable != null) cancelSleep(homeQuickPowerStatus);
-                else scheduleSleep(5, homeQuickPowerStatus);
-                updateHomeQuickPowerStatus();
-            });
-            bindNoScaleFocus(power);
-        }
-        if (wifi != null) {
-            wifi.setOnClickListener(v -> openSettingsIntent(Settings.ACTION_WIFI_SETTINGS));
-            bindNoScaleFocus(wifi);
-        }
-        if (sound != null) {
-            sound.setOnClickListener(v -> openSettingsIntent(Settings.ACTION_SOUND_SETTINGS));
-            bindQuickGlyphFocus(sound, soundGlyph, ControlGlyphMotion.SOUND);
-        }
-        if (apps != null) {
-            apps.setOnClickListener(v -> showAppsGrid());
-            bindNoScaleFocus(apps);
-        }
-        if (settings != null) {
-            settings.setOnClickListener(v -> showLauncherSettingsPanel());
-            bindQuickGlyphFocus(settings, settingsGlyph, ControlGlyphMotion.GEAR);
-        }
+        homeQuickPanelController = new HomeQuickPanelController(homeControlPanel,
+                new HomeQuickPanelController.Actions() {
+                    @Override public void onPower() {
+                        if (sleepRunnable != null) cancelSleep(null);
+                        else scheduleSleep(5, null);
+                        updateHomeQuickPowerStatus();
+                    }
+                    @Override public void onWifi() { openSettingsIntent(Settings.ACTION_WIFI_SETTINGS); }
+                    @Override public void onSound() { openSettingsIntent(Settings.ACTION_SOUND_SETTINGS); }
+                    @Override public void onApps() { showAppsGrid(); }
+                    @Override public void onSettings() { showLauncherSettingsPanel(); }
+                });
         updateHomeQuickPowerStatus();
     }
 
-    private void bindNoScaleFocus(View view) {
-        FocusScale.bind(view, view, () -> 1f, -1f, 3f, 160L, 120L,
-                new android.view.animation.DecelerateInterpolator(),
-                new android.view.animation.DecelerateInterpolator(), false, null);
-    }
-
-    private void bindQuickGlyphFocus(View tile, ImageView glyph, ControlGlyphMotion motion) {
-        if (tile == null || glyph == null) return;
-        FocusScale.bind(tile, tile, () -> 1f, -1f, 3f, 160L, 120L,
-                new android.view.animation.DecelerateInterpolator(),
-                new android.view.animation.DecelerateInterpolator(), false,
-                (view, focused) -> animateControlGlyph(glyph, motion, focused));
-    }
-
     private void updateHomeQuickPowerStatus() {
-        if (homeQuickPowerStatus == null) return;
+        if (homeQuickPanelController == null) return;
         String current = prefs.getString(KEY_SLEEP_STATUS, "");
-        homeQuickPowerStatus.setText(current.length() == 0 ? getString(R.string.sleep_off) : current);
+        homeQuickPanelController.setPowerStatus(current.length() == 0
+                ? getString(R.string.sleep_off) : current);
     }
 
     

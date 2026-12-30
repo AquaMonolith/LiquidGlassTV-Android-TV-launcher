@@ -508,7 +508,7 @@
     <string name="glass_adaptive">Wallpaper tint</string>
     <string name="glass_opacity">Glass opacity</string>
     <string name="home_layout_title">Home screen layout</string>
-    <string name="home_layout_cinematic">Cinematic</string>
+    <string name="home_layout_cinematic">Cinema</string>
     <string name="home_layout_classic">Classic</string>
     <string name="home_layout_compact">Compact</string>
     <string name="home_layout_focus">Focus</string>

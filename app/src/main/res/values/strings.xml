@@ -511,7 +511,7 @@
     <string name="glass_adaptive">Цвет из обоев</string>
     <string name="glass_opacity">Плотность стекла</string>
     <string name="home_layout_title">Макет главного экрана</string>
-    <string name="home_layout_cinematic">Cinematic</string>
+    <string name="home_layout_cinematic">Кинотеатр</string>
     <string name="home_layout_classic">Classic</string>
     <string name="home_layout_compact">Compact</string>
     <string name="home_layout_focus">Focus</string>
