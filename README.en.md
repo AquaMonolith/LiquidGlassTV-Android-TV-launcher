@@ -4,7 +4,18 @@ English | [Русский](README.md)
 
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static and video wallpapers, inline settings, and built-in update checks.
 
-Current release: 0.13.5 (build 196).
+Current release: 0.13.16 (build 207).
+
+## New in 0.13.16
+
+- Local builds now use Gradle so APK version metadata matches the published release.
+- Releases include the numeric version code for update checks.
+
+## New in 0.13.15
+
+- Refined independent layout ranges and controls for weather and clock.
+- Dock position no longer moves weather; app labels wrap to two readable lines.
+- Glass density previews in settings and the refreshed Control Center glass style.
 
 ## New in 0.13.5
 
