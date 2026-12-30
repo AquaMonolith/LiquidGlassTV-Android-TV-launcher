@@ -2213,6 +2213,7 @@ public class MainActivity extends Activity {
 
     private void applyAdaptiveGlass() {
         int opacity = prefs.getInt(KEY_GLASS_OPACITY, 78);
+        if (glassPreviewView != null) glassPreviewView.setBackground(glassSurface(10, opacity));
         if (favoritesContainer != null) {
             favoritesContainer.setBackground(glassSurface(26, opacity));
         }
@@ -2833,7 +2834,7 @@ public class MainActivity extends Activity {
             labelView.setText(R.string.all_apps);
             labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
             labelView.setTextColor(0xF2FFFFFF);
-            labelView.setSingleLine(true);
+            labelView.setSingleLine(false);
             labelView.setMaxWidth(dpToPx(180));
             labelView.setMaxLines(2);
             labelView.setGravity(Gravity.CENTER);
@@ -3651,6 +3652,10 @@ public class MainActivity extends Activity {
             glassPreviewView = preview;
             preview.setBackground(glassSurface(10, prefs.getInt(KEY_GLASS_OPACITY, def)));
         }
+        int storedValue = prefs.getInt(prefKey, def);
+        int boundedValue = Math.max(min, Math.min(max, storedValue));
+        if (boundedValue != storedValue) prefs.edit().putInt(prefKey, boundedValue).apply();
+        if (KEY_GLASS_OPACITY.equals(prefKey)) val.setMaxWidth(dpToPx(90));
         final Runnable show = new Runnable() {
             @Override public void run() {
                 val.setText("\u2039  " + prefs.getInt(prefKey, def) + suffix + "  \u203A");
