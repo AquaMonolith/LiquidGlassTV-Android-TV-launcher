@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/homeControlPanel"
-    android:layout_width="340dp"
+    android:layout_width="360dp"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="14dp"
+    android:padding="18dp"
     android:background="@drawable/cc_panel_glass"
     android:clipChildren="false"
     android:clipToPadding="false">
@@ -12,16 +12,16 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
+        android:layout_marginBottom="14dp"
         android:text="@string/control_center"
         android:textColor="#FFFFFFFF"
-        android:textSize="19sp"
+        android:textSize="20sp"
         android:textStyle="bold" />
 
     <LinearLayout
         android:id="@+id/homeQuickPower"
         android:layout_width="match_parent"
-        android:layout_height="58dp"
+        android:layout_height="62dp"
         android:background="@drawable/cc_tile_glass"
         android:clickable="true"
         android:focusable="true"
@@ -58,7 +58,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal">
         <TextView
             android:id="@+id/homeQuickWifi"
@@ -68,7 +68,7 @@
         <LinearLayout
             android:id="@+id/homeQuickSound"
             android:layout_width="0dp"
-            android:layout_height="72dp"
+            android:layout_height="82dp"
             android:layout_weight="1"
             android:layout_marginStart="4dp"
             android:layout_marginEnd="4dp"
@@ -97,7 +97,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:orientation="horizontal">
         <TextView
             android:id="@+id/homeQuickApps"
@@ -107,7 +107,7 @@
         <LinearLayout
             android:id="@+id/homeQuickSettings"
             android:layout_width="0dp"
-            android:layout_height="72dp"
+            android:layout_height="82dp"
             android:layout_weight="1"
             android:layout_marginStart="4dp"
             android:layout_marginEnd="4dp"
