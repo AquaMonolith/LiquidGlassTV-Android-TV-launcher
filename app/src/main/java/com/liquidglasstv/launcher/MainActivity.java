@@ -126,8 +126,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.13.2";
-    private static final int APP_VERSION_CODE = 193;
+    private static final String APP_VERSION = "0.13.3";
+    private static final int APP_VERSION_CODE = 194;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
