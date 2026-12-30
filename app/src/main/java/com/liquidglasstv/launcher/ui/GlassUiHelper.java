@@ -27,7 +27,7 @@ public final class GlassUiHelper {
                 prev = current.getDrawable(layers - 1);
             }
         }
-        if (prev == null) {
+        if (prev == null || durationMs <= 0) {
             target.setBackground(next);
             return;
         }
@@ -37,7 +37,11 @@ public final class GlassUiHelper {
         TransitionDrawable transition = new TransitionDrawable(new Drawable[]{prev, next});
         transition.setCrossFadeEnabled(false);
         target.setBackground(transition);
-        transition.startTransition(Math.max(0, durationMs));
+        transition.startTransition(durationMs);
+        // TransitionDrawable otherwise retains the previous full-size bitmap permanently.
+        target.postDelayed(() -> {
+            if (target.getBackground() == transition) target.setBackground(next);
+        }, durationMs + 32L);
     }
 
     public static GradientDrawable createAdaptiveGlassBg(float density, float radiusDp,

@@ -33,7 +33,7 @@ find "$ROOT/app/src/main/java" "$OUT/gen" -name '*.java' -print0 | \
 (cd "$OUT/classes" && jar cf "$OUT/classes.jar" com)
 D8="$TOOLS/d8"
 [ -f "$D8" ] || D8="$TOOLS/d8.bat"
-"$D8" --min-api 28 --output "$OUT/dex" "$OUT/classes.jar"
+"$D8" --min-api 26 --output "$OUT/dex" "$OUT/classes.jar"
 
 python3 - "$OUT/gen/base.apk" "$OUT/dex/classes.dex" "$OUT/base.apk" <<'PY'
 import sys, zipfile

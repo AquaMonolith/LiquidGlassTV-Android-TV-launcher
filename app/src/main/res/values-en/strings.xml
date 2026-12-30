@@ -479,4 +479,7 @@
     <string name="di_permission_later">Later</string>
     <string name="di_permission_on">Access enabled</string>
     <string name="di_permission_off">Permission needed</string>
+    <string name="performance_title">Graphics and performance</string>
+    <string name="performance_mode">Graphics mode</string>
+    <string name="performance_auto">Auto</string>
 </resources>

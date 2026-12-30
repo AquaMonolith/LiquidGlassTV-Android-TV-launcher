@@ -4,16 +4,17 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:gravity="center"
-    android:background="@drawable/control_card"
-    android:padding="6dp"
+    android:background="@drawable/app_grid_card"
+    android:padding="8dp"
+    android:descendantFocusability="blocksDescendants"
     android:contentDescription="@string/lgt_232">
 
     <ImageView
         android:id="@+id/appTileIcon"
-        android:layout_width="28dp"
-        android:layout_height="28dp"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
         android:scaleType="fitCenter"
-        android:contentDescription="@string/app_name" />
+        android:contentDescription="@null" />
 
     <TextView
         android:id="@+id/appTileLabel"
@@ -22,8 +23,8 @@
         android:layout_marginTop="3dp"
         android:gravity="center"
         android:maxLines="2"
-        android:minHeight="20dp"
+        android:minHeight="34dp"
         android:ellipsize="end"
         android:textColor="#FFFFFFFF"
-        android:textSize="10sp" />
+        android:textSize="14sp" />
 </LinearLayout>

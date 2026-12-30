@@ -13,13 +13,14 @@ public final class DeviceProfile {
 
     private static volatile DeviceProfile instance;
 
-    private final Tier tier;
+    private final Tier hardwareTier;
+    private volatile Tier selectedTier;
     private final int memoryClassMb;
     private final int cores;
     private final boolean lowRamDevice;
 
     private DeviceProfile(Tier tier, int memoryClassMb, int cores, boolean lowRamDevice) {
-        this.tier = tier;
+        this.hardwareTier = tier;
         this.memoryClassMb = memoryClassMb;
         this.cores = cores;
         this.lowRamDevice = lowRamDevice;
@@ -52,7 +53,15 @@ public final class DeviceProfile {
     }
 
     public Tier tier() {
-        return tier;
+        return selectedTier == null ? hardwareTier : selectedTier;
+    }
+
+    /** Explicit modes affect rendering, never the physical memory budget. */
+    public void selectMode(String mode) {
+        if ("lite".equals(mode)) selectedTier = Tier.LOW;
+        else if ("balanced".equals(mode)) selectedTier = Tier.MID;
+        else if ("ultra".equals(mode)) selectedTier = Tier.HIGH;
+        else selectedTier = null;
     }
 
     public int memoryClassMb() {
@@ -68,7 +77,7 @@ public final class DeviceProfile {
     }
 
     public int weatherParticles(int desired) {
-        switch (tier) {
+        switch (tier()) {
             case LOW:
                 return Math.min(desired, 28);
             case MID:
@@ -79,22 +88,23 @@ public final class DeviceProfile {
     }
 
     public int targetFps() {
-        return tier == Tier.LOW ? 30 : 60;
+        return tier() == Tier.LOW ? 30 : 60;
     }
 
     public boolean allowLiveWallpaper() {
-        return tier != Tier.LOW;
+        return tier() != Tier.LOW;
     }
 
     public boolean allowBlur() {
-        return Build.VERSION.SDK_INT >= 31 && tier != Tier.LOW;
+        return Build.VERSION.SDK_INT >= 31 && tier() != Tier.LOW;
     }
 
     public int iconCacheKb() {
-        return Math.max(4 * 1024, memoryClassMb * 1024 / 8);
+        return Math.max(2 * 1024, Math.min(12 * 1024, memoryClassMb * 1024 / 16));
     }
 
-    public int wallpaperCacheCount() {
-        return tier == Tier.LOW ? 1 : 2;
+    public int wallpaperCacheKb() {
+        return hardwareTier == Tier.LOW ? 8 * 1024
+                : hardwareTier == Tier.MID ? 16 * 1024 : 24 * 1024;
     }
 }

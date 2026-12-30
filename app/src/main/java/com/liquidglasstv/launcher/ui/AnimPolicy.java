@@ -3,6 +3,7 @@ package com.liquidglasstv.launcher.ui;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.provider.Settings;
+import android.os.SystemClock;
 
 /**
  * Review U-7: respect system animation scales ("Remove animations" / accessibility).
@@ -10,25 +11,36 @@ import android.provider.Settings;
  */
 public final class AnimPolicy {
 
+    private static final long CACHE_MS = 750L;
+    private static long refreshedAt = -CACHE_MS;
+    private static float animatorScale = 1f;
+    private static float transitionScale = 1f;
+
     private AnimPolicy() {
     }
 
-    public static boolean enabled(Context ctx) {
-        if (!ValueAnimator.areAnimatorsEnabled()) return false;
-        if (globalFloat(ctx, Settings.Global.ANIMATOR_DURATION_SCALE) <= 0f) return false;
-        return globalFloat(ctx, Settings.Global.TRANSITION_ANIMATION_SCALE) > 0f;
+    private static void refresh(Context ctx) {
+        long now = SystemClock.uptimeMillis();
+        if (now - refreshedAt < CACHE_MS) return;
+        refreshedAt = now;
+        animatorScale = globalFloat(ctx, Settings.Global.ANIMATOR_DURATION_SCALE);
+        transitionScale = globalFloat(ctx, Settings.Global.TRANSITION_ANIMATION_SCALE);
     }
 
-    public static long duration(Context ctx, long baseMs) {
-        if (!enabled(ctx)) return 0L;
-        float scale = globalFloat(ctx, Settings.Global.ANIMATOR_DURATION_SCALE);
-        return Math.max(1L, (long) (baseMs * scale));
+    public static synchronized boolean enabled(Context ctx) {
+        refresh(ctx);
+        return ValueAnimator.areAnimatorsEnabled() && animatorScale > 0f && transitionScale > 0f;
     }
 
-    /** Scaled delay for postDelayed animation loops; Long.MAX_VALUE means "stop looping". */
-    public static long loopDelay(Context ctx, long baseMs) {
+    /** ViewPropertyAnimator already applies the system animator scale. */
+    public static synchronized long duration(Context ctx, long baseMs) {
+        return enabled(ctx) ? Math.max(1L, baseMs) : 0L;
+    }
+
+    /** Scale manual callback delays; platform animators already scale their duration. */
+    public static synchronized long loopDelay(Context ctx, long baseMs) {
         if (!enabled(ctx)) return Long.MAX_VALUE;
-        return duration(ctx, baseMs);
+        return Math.max(1L, (long) (baseMs * animatorScale));
     }
 
     private static float globalFloat(Context ctx, String key) {

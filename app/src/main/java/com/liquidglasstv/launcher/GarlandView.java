@@ -19,6 +19,7 @@ public class GarlandView extends View {
     private static final int BULBS = 28;
     private static final int ANCHORS = 7;
 
+    private final Path wirePath = new Path();
     private final Paint wirePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bulbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -106,14 +107,14 @@ public class GarlandView extends View {
         float bulbY = top + sag * 0.55f;
 
         
-        Path path = new Path();
-        path.moveTo(0, top);
+        wirePath.reset();
+        wirePath.moveTo(0, top);
         for (int a = 0; a < ANCHORS - 1; a++) {
             float x0 = a * stepX;
             float x1 = (a + 1) * stepX;
-            path.quadTo((x0 + x1) / 2f, top + sag * 2f, x1, top);
+            wirePath.quadTo((x0 + x1) / 2f, top + sag * 2f, x1, top);
         }
-        canvas.drawPath(path, wirePaint);
+        canvas.drawPath(wirePath, wirePaint);
 
         float radius = 4.6f * density;
         float glowSize = 34f * density;

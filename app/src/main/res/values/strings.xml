@@ -480,4 +480,7 @@
     <string name="di_permission_later">Позже</string>
     <string name="di_permission_on">Доступ включён</string>
     <string name="di_permission_off">Нужно разрешение</string>
+    <string name="performance_title">Графика и производительность</string>
+    <string name="performance_mode">Режим графики</string>
+    <string name="performance_auto">Авто</string>
 </resources>

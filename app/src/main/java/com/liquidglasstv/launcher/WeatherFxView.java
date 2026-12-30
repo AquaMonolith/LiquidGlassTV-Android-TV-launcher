@@ -12,6 +12,7 @@ import android.view.Choreographer;
 import android.view.View;
 
 import com.liquidglasstv.launcher.perf.DeviceProfile;
+import com.liquidglasstv.launcher.perf.FramePacer;
 import com.liquidglasstv.launcher.ui.AnimPolicy;
 
 import java.util.Random;
@@ -46,6 +47,7 @@ public class WeatherFxView extends View {
     private boolean running;
     private float t = 0f;
     private long lastNanos = 0L;
+    private final FramePacer framePacer = new FramePacer();
 
     private int sunW = -1, sunH = -1;
     private int thunderCycle = -1, thunderW = -1, thunderH = -1;
@@ -63,6 +65,10 @@ public class WeatherFxView extends View {
                 running = false;
                 Choreographer.getInstance().removeFrameCallback(this);
                 invalidate();
+                return;
+            }
+            if (!framePacer.shouldDraw(nanos, DeviceProfile.get(getContext()).targetFps())) {
+                Choreographer.getInstance().postFrameCallback(this);
                 return;
             }
             float dt = lastNanos == 0L ? 0.016f : Math.min(0.05f, (nanos - lastNanos) / 1e9f);
@@ -91,16 +97,17 @@ public class WeatherFxView extends View {
     }
 
     public void setMode(int m) {
-        if (m == mode) return;
+        int desired = (m == CLOUD) ? 11 : (m == FOG) ? 8 : (m == SUN) ? 44
+                : (m == THUNDER) ? 80 : (m == RAIN) ? 74 : m == CLEAR ? 0 : 66;
+        int newCount = DeviceProfile.get(getContext()).weatherParticles(desired);
+        if (m == mode && count == newCount) return;
         mode = m;
+        count = newCount;
         stop();
         if (m == CLEAR) {
             invalidate();
             return;
         }
-        int desired = (m == CLOUD) ? 11 : (m == FOG) ? 8 : (m == SUN) ? 44
-                : (m == THUNDER) ? 80 : (m == RAIN) ? 74 : 66;
-        count = DeviceProfile.get(getContext()).weatherParticles(desired);
         for (int i = 0; i < count; i++) {
             xs[i] = rnd.nextFloat();
             ys[i] = rnd.nextFloat();
@@ -129,12 +136,19 @@ public class WeatherFxView extends View {
         }
         running = true;
         lastNanos = 0L;
+        framePacer.reset();
         Choreographer.getInstance().postFrameCallback(frame);
     }
 
     public void stop() {
         running = false;
+        framePacer.reset();
         Choreographer.getInstance().removeFrameCallback(frame);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        stop();
+        super.onDetachedFromWindow();
     }
 
     private void step(float k) {

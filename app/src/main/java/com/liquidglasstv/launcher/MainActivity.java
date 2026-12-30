@@ -5,10 +5,12 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.database.ContentObserver;
@@ -62,7 +64,8 @@ import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
-import android.widget.GridLayout;
+import android.widget.GridView;
+import android.widget.BaseAdapter;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -112,14 +115,16 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.10";
-    private static final int APP_VERSION_CODE = 188;
+    private static final String APP_VERSION = "0.11";
+    private static final int APP_VERSION_CODE = 189;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -154,6 +159,7 @@ public class MainActivity extends Activity {
     private static final String RECEIVER_PKG = "top.jast.miracastreceiver";
     private static final long UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;
     private static final String KEY_BG_TYPE = "bg_type";
+    private static final String KEY_PERFORMANCE_MODE = "performance_mode";
     private static final String KEY_WALLPAPER = "wallpaper";
     private static final String KEY_CUSTOM_WP_APPLIED = "custom_wp_applied";
     private static final String KEY_COLOR = "color";
@@ -255,6 +261,8 @@ public class MainActivity extends Activity {
     private DynamicIslandView dynamicIsland;
     private TextureView animatedWallpaper;
     private MediaPlayer animPlayer;
+    private boolean animPrepared;
+    private boolean activityResumed;
     private Surface animSurface;
     private int animPending = -1;
     private int animPos = 0;
@@ -280,6 +288,7 @@ public class MainActivity extends Activity {
     private WeatherData lastWeather;
     private long lastWeatherFetchMs = 0L;
     private WallpaperLoader wallpaperLoader;
+    private WallpaperLoader wallpaperPreviewLoader;
     private int bgGeneration = 0;
     private ConnectivityManager.NetworkCallback netCallback;
     private final Runnable weatherRefreshTick = new Runnable() {
@@ -332,6 +341,19 @@ public class MainActivity extends Activity {
 
     private List<AppInfo> apps = new ArrayList<AppInfo>();
     private boolean appsLoading = false;
+    private boolean appsReloadPending;
+    private boolean appsLoaded;
+    private boolean packagesChanged = true;
+    private boolean packagesReceiverRegistered;
+    private final List<Runnable> appsCallbacks = new ArrayList<>();
+    private final ExecutorService appsExecutor = Executors.newSingleThreadExecutor();
+    private final BroadcastReceiver packageChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            packagesChanged = true;
+            iconCache.evictAll();
+            if (activityResumed) loadAppsAsync(null);
+        }
+    };
     private final android.util.LruCache<String, Drawable> iconCache =
             new android.util.LruCache<String, Drawable>(2048) {
                 @Override protected int sizeOf(String key, Drawable value) {
@@ -339,6 +361,11 @@ public class MainActivity extends Activity {
                     if (value instanceof BitmapDrawable) {
                         Bitmap bitmap = ((BitmapDrawable) value).getBitmap();
                         if (bitmap != null) bytes = bitmap.getByteCount();
+                    }
+                    if (bytes == 0) {
+                        int w = Math.max(48, Math.min(256, value.getIntrinsicWidth()));
+                        int h = Math.max(48, Math.min(256, value.getIntrinsicHeight()));
+                        bytes = w * h * 4;
                     }
                     return Math.max(1, (bytes + 1023) / 1024);
                 }
@@ -481,6 +508,8 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         DeviceQuirks.applyImmersive(getWindow());
+        prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        DeviceProfile.get(this).selectMode(prefs.getString(KEY_PERFORMANCE_MODE, "auto"));
         wallpaperLoader = new WallpaperLoader(this);
         animatedWallpaper = (TextureView) findViewById(R.id.animatedWallpaper);
         animatedWallpaper.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
@@ -502,8 +531,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         migrateLegacyPrefs();
+        registerPackageChanges();
         ensureReceiverInstalled();
         
         String staleSleep = prefs.getString(KEY_SLEEP_STATUS, "");
@@ -653,6 +682,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
+        if (packagesChanged && !appsLoading) loadAppsAsync(null);
         handler.removeCallbacks(clockTick);
         handler.post(clockTick);
         startVolumeObserver();
@@ -666,20 +697,12 @@ public class MainActivity extends Activity {
         scheduleAmbient();
         checkReceiverInstallResult();
         MediaIslandListener.refreshNow(this);
-        resumeWeatherFx();
-        applyGarland();
-        applyTree();
-        if (animPending >= 0) {
-            if (animPlayer != null) {
-                try { if (!animPlayer.isPlaying()) animPlayer.start(); } catch (Exception ignored) {}
-            } else {
-                attachAnimPlayer(animPending);
-            }
-        }
+        resumeHomeEffects();
     }
 
     @Override
     protected void onPause() {
+        activityResumed = false;
         super.onPause();
         handler.removeCallbacks(clockTick);
         stopVolumeObserver();
@@ -687,37 +710,46 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(ambientIdle);
         handler.removeCallbacks(sleepRunnable);
         stopWeatherRefresh();
-        if (weatherFx != null) {
-            weatherFx.stop();
-            weatherFx = null;
-        }
-        if (garlandView != null) garlandView.stop();
-        if (treeView != null) treeView.stop();
-        pauseAnimPlayer();
+        pauseHomeEffects();
     }
 
     
     private boolean effectsPausedForDialog = false;
 
-    private void pauseEffectsForDialog() {
-        if (effectsPausedForDialog) return;
-        effectsPausedForDialog = true;
+    private boolean canRunHomeEffects() {
+        return activityResumed && !effectsPausedForDialog && !isSleeping()
+                && (ambientView == null || ambientView.getVisibility() != View.VISIBLE);
+    }
+
+    private void pauseHomeEffects() {
         if (weatherFx != null) weatherFx.stop();
         if (garlandView != null) garlandView.stop();
         if (treeView != null) treeView.stop();
         pauseAnimPlayer();
+    }
+
+    private void resumeHomeEffects() {
+        if (!canRunHomeEffects()) return;
+        resumeWeatherFx();
+        applyGarland();
+        applyTree();
+        if (animPending >= 0) {
+            if (animPlayer == null) attachAnimPlayer(animPending);
+            else if (animPrepared) {
+                try { if (!animPlayer.isPlaying()) animPlayer.start(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private void pauseEffectsForDialog() {
+        effectsPausedForDialog = true;
+        pauseHomeEffects();
         applyDockNeighborWave(-1);
     }
 
     private void resumeEffectsAfterDialog() {
-        if (!effectsPausedForDialog) return;
         effectsPausedForDialog = false;
-        resumeWeatherFx();
-        applyGarland();
-        applyTree();
-        if (animPending >= 0 && animPlayer != null) {
-            try { if (!animPlayer.isPlaying()) animPlayer.start(); } catch (Exception ignored) {}
-        }
+        resumeHomeEffects();
     }
 
     private void resumeWeatherFx() {
@@ -791,6 +823,8 @@ public class MainActivity extends Activity {
     private void applyWeatherFx() {
         if (weatherFx == null) return;
         weatherFx.setMode(weatherFxEffectiveMode());
+        if (!canRunHomeEffects()) weatherFx.stop();
+        else weatherFx.resume();
     }
 
     
@@ -809,7 +843,7 @@ public class MainActivity extends Activity {
         if (garlandView == null) return;
         boolean on = prefs.getBoolean(KEY_GARLAND, true);
         garlandView.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on) garlandView.start();
+        if (on && canRunHomeEffects()) garlandView.start();
         else garlandView.stop();
     }
 
@@ -829,7 +863,7 @@ public class MainActivity extends Activity {
         if (treeView == null) return;
         boolean on = prefs.getBoolean(KEY_TREE, true);
         treeView.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on) treeView.start();
+        if (on && canRunHomeEffects()) treeView.start();
         else treeView.stop();
     }
 
@@ -1203,6 +1237,15 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        activityResumed = false;
+        if (packagesReceiverRegistered) {
+            unregisterReceiver(packageChanges);
+            packagesReceiverRegistered = false;
+        }
+        appsExecutor.shutdownNow();
+        appsCallbacks.clear();
+        if (wallpaperLoader != null) wallpaperLoader.close();
+        if (wallpaperPreviewLoader != null) wallpaperPreviewLoader.close();
         super.onDestroy();
         handler.removeCallbacks(ambientIdle);
         handler.removeCallbacks(sleepRunnable);
@@ -1379,6 +1422,8 @@ public class MainActivity extends Activity {
         ambientClock.setText(clockView.getText());
         updateAmbientWeather();
         ambientView.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(slideshowTick);
+        pauseHomeEffects();
         ambientView.setAlpha(0f);
         ambientView.animate().alpha(1f).setDuration(AnimPolicy.duration(this, 450L)).start();
     }
@@ -1386,7 +1431,11 @@ public class MainActivity extends Activity {
     private void hideAmbient() {
         if (ambientView == null || ambientView.getVisibility() != View.VISIBLE) return;
         ambientView.animate().alpha(0f).setDuration(AnimPolicy.duration(this, 300L)).withEndAction(new Runnable() {
-            @Override public void run() { ambientView.setVisibility(View.GONE); }
+            @Override public void run() {
+                ambientView.setVisibility(View.GONE);
+                scheduleSlideshow();
+                resumeHomeEffects();
+            }
         }).start();
         scheduleAmbient();
     }
@@ -1829,6 +1878,7 @@ public class MainActivity extends Activity {
     }
 
     private void stopAnimPlayer() {
+        animPrepared = false;
         if (animPlayer != null) {
             try { animPlayer.release(); } catch (Exception ignored) {}
             animPlayer = null;
@@ -1854,9 +1904,10 @@ public class MainActivity extends Activity {
 
     private void attachAnimPlayer(int idx) {
         stopAnimPlayer();
-        if (animSurface == null || idx < 0 || idx >= ANIM_COUNT) return;
+        if (!canRunHomeEffects() || animSurface == null || idx < 0 || idx >= ANIM_COUNT) return;
         try {
             MediaPlayer mp = new MediaPlayer();
+            animPlayer = mp;
             Uri uri = Uri.parse("android.resource://" + getPackageName() + "/" + ANIM_RAW[idx]);
             mp.setDataSource(this, uri);
             mp.setLooping(true);
@@ -1866,14 +1917,17 @@ public class MainActivity extends Activity {
             mp.setVolume(0f, 0f);
             mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 @Override public void onPrepared(MediaPlayer m) {
+                    if (m != animPlayer) return;
+                    animPrepared = true;
                     try {
                         if (animPos > 0) m.seekTo(animPos);
-                        m.start();
+                        if (canRunHomeEffects()) m.start();
                     } catch (Exception ignored) {}
                 }
             });
             mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 @Override public boolean onError(MediaPlayer m, int what, int extra) {
+                    if (m != animPlayer) return true;
                     final int brokenIdx = animPending;
                     stopAnimPlayer();
                     if (brokenIdx >= 0 && brokenIdx < ANIM_COUNT) {
@@ -1886,7 +1940,6 @@ public class MainActivity extends Activity {
                 }
             });
             mp.prepareAsync();
-            animPlayer = mp;
         } catch (Exception ignored) {
             stopAnimPlayer();
         }
@@ -1894,24 +1947,32 @@ public class MainActivity extends Activity {
 
     private void startAnimatedWallpaper(int idx) {
         if (animatedWallpaper == null || idx < 0 || idx >= ANIM_COUNT) return;
-        if (prefs.getBoolean(KEY_ANIM_BROKEN_PREFIX + idx, false)) {
+        if (!DeviceProfile.get(this).allowLiveWallpaper()
+                || prefs.getBoolean(KEY_ANIM_BROKEN_PREFIX + idx, false)) {
             // Этот ролик уже не проигрался на устройстве: показываем статичный кадр.
             stopAnimatedWallpaper();
             setWallpaperResource(ANIM_PREVIEW[idx]);
             applyWeatherContrast();
             return;
         }
-        if (animPending != idx) animPos = 0;
+        if (animPending != idx) {
+            stopAnimPlayer();
+            animPos = 0;
+        }
         animPending = idx;
         setWallpaperResource(ANIM_PREVIEW[idx]);
         animatedWallpaper.setVisibility(View.VISIBLE);
-        if (animatedWallpaper.isAvailable()) {
+        if (canRunHomeEffects() && animatedWallpaper.isAvailable()) {
             if (animSurface == null) animSurface = new Surface(animatedWallpaper.getSurfaceTexture());
-            attachAnimPlayer(idx);
+            if (animPlayer == null) attachAnimPlayer(idx);
+            else if (animPrepared) {
+                try { if (!animPlayer.isPlaying()) animPlayer.start(); } catch (Exception ignored) {}
+            }
         }
     }
 
     private void applyBackground() {
+        wallpaperLoader.cancel();
         String type = prefs.getString(KEY_BG_TYPE, "wallpaper");
         if ("color".equals(type)) {
             stopAnimatedWallpaper();
@@ -2070,52 +2131,104 @@ public class MainActivity extends Activity {
         if (cp != null) cp.setBackgroundResource(pillRes);
     }
 
+    private void registerPackageChanges() {
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_PACKAGE_ADDED);
+        filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        filter.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        filter.addDataScheme("package");
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(packageChanges, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(packageChanges, filter);
+        }
+        packagesReceiverRegistered = true;
+    }
+
     private void loadAppsAsync(final Runnable onDone) {
-        if (appsLoading) return;
+        if (isFinishing() || isDestroyed() || appsExecutor.isShutdown()) return;
+        if (onDone != null) appsCallbacks.add(onDone);
+        if (appsLoading) {
+            appsReloadPending = true;
+            return;
+        }
+        if (packagesChanged) iconCache.evictAll();
+        packagesChanged = false;
         appsLoading = true;
-        new Thread(new Runnable() {
-            @Override public void run() {
-                final List<AppInfo> loaded = loadApps();
-                handler.post(new Runnable() {
-                    @Override public void run() {
-                        appsLoading = false;
-                        apps = loaded;
-                        if (!prefs.getBoolean(KEY_SEEDED, false) || favorites.isEmpty()) {
-                            for (AppInfo app : apps) {
-                                if (favorites.size() >= 6) break;
-                                favorites.add(app.key);
-                            }
+        appsExecutor.execute(() -> {
+            List<AppInfo> loaded = null;
+            try {
+                loaded = loadApps();
+            } catch (RuntimeException e) {
+                android.util.Log.w("LiquidGlassTV", "Could not refresh apps", e);
+            }
+            final List<AppInfo> result = loaded;
+            handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                appsLoading = false;
+                if (appsReloadPending || packagesChanged) {
+                    appsReloadPending = false;
+                    loadAppsAsync(null);
+                    return;
+                }
+                if (result != null) {
+                    apps = result;
+                    appsLoaded = true;
+                    if (!prefs.getBoolean(KEY_SEEDED, false)) {
+                        for (AppInfo app : apps) {
+                            if (favorites.size() >= 6) break;
+                            favorites.add(app.key);
+                        }
+                        if (!apps.isEmpty()) {
                             saveFavorites();
                             prefs.edit().putBoolean(KEY_SEEDED, true).apply();
                         }
-                        renderFavorites();
-                        if (onDone != null) onDone.run();
                     }
-                });
-            }
-        }).start();
+                    renderFavorites();
+                } else {
+                    packagesChanged = true;
+                }
+                List<Runnable> callbacks = new ArrayList<>(appsCallbacks);
+                appsCallbacks.clear();
+                for (Runnable callback : callbacks) callback.run();
+            });
+        });
     }
 
     private List<AppInfo> loadApps() {
         List<AppInfo> result = new ArrayList<AppInfo>();
         PackageManager pm = getPackageManager();
-        Intent mainIntent = new Intent(Intent.ACTION_MAIN);
-        mainIntent.addCategory(Intent.CATEGORY_LAUNCHER);
-        for (ResolveInfo info : pm.queryIntentActivities(mainIntent, 0)) {
+        Map<String, ResolveInfo> activities = new java.util.LinkedHashMap<>();
+        Map<String, String> categories = new HashMap<>();
+        for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
+            for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
+                if (info.activityInfo == null) continue;
+                String key = info.activityInfo.packageName + "/" + info.activityInfo.name;
+                if (!activities.containsKey(key)) {
+                    activities.put(key, info);
+                    categories.put(key, category);
+                }
+            }
+        }
+        for (ResolveInfo info : activities.values()) {
             if (info.activityInfo == null || info.activityInfo.packageName.equals(getPackageName())) continue;
             if (prefs.getBoolean(KEY_HIDE_BLOAT, true)
                     && SystemOptimizer.isBloat(info.activityInfo.packageName)) continue;
             AppInfo app = new AppInfo();
-            app.label = info.loadLabel(pm).toString();
+            CharSequence label = info.loadLabel(pm);
+            app.label = label == null ? info.activityInfo.packageName : label.toString();
             app.key = info.activityInfo.packageName + "/" + info.activityInfo.name;
             Drawable cachedIcon = iconCache.get(app.key);
             if (cachedIcon == null) {
                 cachedIcon = info.loadIcon(pm);
+                if (cachedIcon == null) cachedIcon = pm.getDefaultActivityIcon();
                 if (cachedIcon != null) iconCache.put(app.key, cachedIcon);
             }
             app.icon = cachedIcon;
             Intent launch = new Intent(Intent.ACTION_MAIN);
-            launch.addCategory(Intent.CATEGORY_LAUNCHER);
+            launch.addCategory(categories.get(app.key));
             launch.setComponent(new ComponentName(info.activityInfo.packageName, info.activityInfo.name));
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             app.launchIntent = launch;
@@ -2177,11 +2290,12 @@ public class MainActivity extends Activity {
                 .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         prefs.edit().putString(KEY_APP_SORT, keys[which]).apply();
-                        apps = loadApps();
                         dialog.dismiss();
                         Toast.makeText(MainActivity.this,
                                 getString(R.string.sort_applied, labels[which]), Toast.LENGTH_SHORT).show();
-                        showAppsGrid();
+                        loadAppsAsync(() -> {
+                            if (activityResumed) showAppsGrid();
+                        });
                     }
                 })
                 .setNegativeButton(R.string.cancel, null)
@@ -2352,7 +2466,8 @@ public class MainActivity extends Activity {
                                 });
                             }
                         }
-                        if (hasFocus && animOn && favoritesContainer != null) {
+                        if (hasFocus && animOn && favoritesContainer != null
+                                && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW) {
                             int idx = favoritesContainer.indexOfChild(v);
                             int total = Math.max(1, favoritesContainer.getChildCount() - 1);
                             float norm = (idx / (float) total) - 0.5f;
@@ -2376,8 +2491,9 @@ public class MainActivity extends Activity {
     private void applyDockNeighborWave(int focusedIndex) {
         if (favoritesContainer == null) return;
         boolean animOn = AnimPolicy.enabled(this);
+        boolean neighbors = DeviceProfile.get(this).tier() != DeviceProfile.Tier.LOW;
         float density = getResources().getDisplayMetrics().density;
-        long dur = animOn ? AnimPolicy.duration(this, 220L) : 0L;
+        long dur = animOn && neighbors ? AnimPolicy.duration(this, 220L) : 0L;
 
         for (int i = 0; i < favoritesContainer.getChildCount(); i++) {
             if (i == focusedIndex) continue;
@@ -2388,7 +2504,7 @@ public class MainActivity extends Activity {
             int dist = i - focusedIndex;
             float targetScale = 1.0f;
             float shiftX = 0f;
-            if (focusedIndex >= 0) {
+            if (focusedIndex >= 0 && neighbors) {
                 if (Math.abs(dist) == 1) {
                     targetScale = 1.05f;
                     shiftX = (dist < 0 ? -4.5f : 4.5f) * density;
@@ -2429,6 +2545,10 @@ public class MainActivity extends Activity {
     }
 
     private void renderFavorites() {
+        View previous = favoritesContainer.findFocus();
+        String previousKey = previous != null && previous.getTag() instanceof AppInfo
+                ? ((AppInfo) previous.getTag()).key : null;
+        boolean hadDockFocus = previous != null;
         float density = getResources().getDisplayMetrics().density;
         int dock = dockSizeDp();
         float ratio = dock / 66f;
@@ -2480,6 +2600,17 @@ public class MainActivity extends Activity {
                 slp.height = want;
                 favoritesScroll.setLayoutParams(slp);
             }
+        }
+        if (hadDockFocus) {
+            View restore = allAppsTile;
+            for (int i = 0; i < favoritesContainer.getChildCount(); i++) {
+                View child = favoritesContainer.getChildAt(i);
+                if (child.getTag() instanceof AppInfo && ((AppInfo) child.getTag()).key.equals(previousKey)) {
+                    restore = child;
+                    break;
+                }
+            }
+            restore.requestFocus();
         }
         favoritesScroll.post(new Runnable() {
             @Override public void run() { centerDockScroll(); }
@@ -2537,7 +2668,6 @@ public class MainActivity extends Activity {
         bindDockFocus(view);
         view.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                pauseEffectsForDialog();
                 showAppsGrid();
             }
         });
@@ -2621,6 +2751,7 @@ public class MainActivity extends Activity {
 
     private void scheduleSlideshow() {
         handler.removeCallbacks(slideshowTick);
+        if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) return;
         if (!prefs.getBoolean(KEY_SLIDESHOW, false)) return;
         int intervalIndex = prefs.getInt(KEY_SLIDESHOW_INTERVAL, 1);
         if (intervalIndex < 0 || intervalIndex >= SLIDESHOW_MS.length) intervalIndex = 1;
@@ -2634,7 +2765,7 @@ public class MainActivity extends Activity {
         Button prev = (Button) view.findViewById(R.id.previewPrev);
         Button next = (Button) view.findViewById(R.id.previewNext);
         Button choose = (Button) view.findViewById(R.id.previewChoose);
-        final int[] index = {prefs.getInt(KEY_WALLPAPER, 0)};
+        final int[] index = {Math.max(0, Math.min(TOTAL_WALLPAPERS - 1, prefs.getInt(KEY_WALLPAPER, 0)))};
         final CharSequence[] names = getResources().getStringArray(R.array.wallpaper_names);
 
         final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -2675,6 +2806,14 @@ public class MainActivity extends Activity {
 
         final AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
         lastModalDialog = dialog;
+        if (wallpaperPreviewLoader != null) wallpaperPreviewLoader.close();
+        final WallpaperLoader previewLoader = new WallpaperLoader(this, true);
+        wallpaperPreviewLoader = previewLoader;
+        final View previewWallpaper = mini.findViewById(R.id.staticWallpaperView);
+        dialog.setOnDismissListener(d -> {
+            previewLoader.close();
+            if (wallpaperPreviewLoader == previewLoader) wallpaperPreviewLoader = null;
+        });
 
         final Runnable[] render = new Runnable[1];
         render[0] = new Runnable() {
@@ -2685,10 +2824,11 @@ public class MainActivity extends Activity {
                     if (ai < 0 || ai >= ANIM_COUNT) ai = 0;
                     id = ANIM_PREVIEW[ai];
                 } else {
-                    id = getResources().getIdentifier(
-                            String.format(Locale.ROOT, "wp%02d", index[0] + 1), "drawable", getPackageName());
+                    id = WALLPAPERS[index[0]];
                 }
-                mini.setBackgroundResource(id);
+                previewLoader.load(id, (drawable, resId) -> {
+                    if (drawable != null && previewWallpaper != null) previewWallpaper.setBackground(drawable);
+                });
                 if (index[0] >= 0 && index[0] < names.length) name.setText(names[index[0]]);
             }
         };
@@ -3533,6 +3673,21 @@ public class MainActivity extends Activity {
                             getString(R.string.lgt_090)
                     });
 
+            LinearLayout performance = settingsGroup(content, getString(R.string.performance_title));
+            settingsStringChooser(performance, getString(R.string.performance_mode), KEY_PERFORMANCE_MODE,
+                    "auto", new String[]{"auto", "lite", "balanced", "ultra"},
+                    new String[]{getString(R.string.performance_auto), "Lite", "Balanced", "Ultra"},
+                    () -> {
+                        DeviceProfile.get(this).selectMode(prefs.getString(KEY_PERFORMANCE_MODE, "auto"));
+                        staticWallpaperView.animate().cancel();
+                        staticWallpaperView.setTranslationX(0f);
+                        animatedWallpaper.animate().cancel();
+                        animatedWallpaper.setTranslationX(0f);
+                        applyDockNeighborWave(-1);
+                        applyBackground();
+                        applyWeatherFx();
+                    });
+
             LinearLayout gf = settingsGroup(content, getString(R.string.lgt_091));
             settingsSwitch(gf, getString(R.string.lgt_092), R.drawable.ic_tab_home, KEY_GARLAND, true);
             settingsSwitch(gf, getString(R.string.lgt_093), R.drawable.ic_tab_home, KEY_TREE, true);
@@ -3800,8 +3955,7 @@ public class MainActivity extends Activity {
                         @Override public void onClick(DialogInterface dialog, int which) {
                             prefs.edit().putBoolean(KEY_HIDE_BLOAT, true).apply();
                             boolean animOk = SystemOptimizer.applyAnimations(MainActivity.this);
-                            apps = loadApps();
-                            renderFavorites();
+                            loadAppsAsync(null);
                             Toast.makeText(MainActivity.this,
                                     getString(R.string.lgt_127), Toast.LENGTH_SHORT).show();
                             if (!animOk) {
@@ -3812,8 +3966,7 @@ public class MainActivity extends Activity {
                     .setNeutralButton(getString(R.string.lgt_129), new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface dialog, int which) {
                             prefs.edit().putBoolean(KEY_HIDE_BLOAT, false).apply();
-                            apps = loadApps();
-                            renderFavorites();
+                            loadAppsAsync(null);
                             Toast.makeText(MainActivity.this, getString(R.string.lgt_130),
                                     Toast.LENGTH_SHORT).show();
                         }
@@ -3871,8 +4024,7 @@ public class MainActivity extends Activity {
                                         if (!animOk) {
                                             Toast.makeText(MainActivity.this, getString(R.string.lgt_128), Toast.LENGTH_LONG).show();
                                                     }
-                                        apps = loadApps();
-                                        renderFavorites();
+                                        loadAppsAsync(null);
                                     }
                                 });
                             }
@@ -3889,8 +4041,7 @@ public class MainActivity extends Activity {
                                         Toast.makeText(MainActivity.this, res == SystemOptimizer.Result.OK
                                                 ? getString(R.string.lgt_139)
                                                 : getString(R.string.lgt_140), Toast.LENGTH_LONG).show();
-                                        apps = loadApps();
-                                        renderFavorites();
+                                        loadAppsAsync(null);
                                     }
                                 });
                             }
@@ -4642,7 +4793,7 @@ public class MainActivity extends Activity {
                 ((ViewGroup) sleepOverlay.getParent()).removeView(sleepOverlay);
             }
         }
-        if (effectsPausedForDialog) resumeEffectsAfterDialog();
+        resumeHomeEffects();
         scheduleAmbient();
     }
 
@@ -4668,7 +4819,7 @@ public class MainActivity extends Activity {
             sleepOverlay.bringToFront();
             sleepOverlay.setVisibility(View.VISIBLE);
         }
-        pauseEffectsForDialog();
+        pauseHomeEffects();
         if (RootShell.isRootUsable()) {
             RootShell.run("input keyevent 223");
         }
@@ -5538,55 +5689,48 @@ public class MainActivity extends Activity {
     }
 
     private void showAppsGrid() {
+        if (!appsLoaded && appsLoading) {
+            appsCallbacks.add(() -> {
+                if (activityResumed) showAppsGrid();
+            });
+            return;
+        }
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_apps_grid, null);
-        GridLayout grid = (GridLayout) view.findViewById(R.id.appsGrid);
-        TextView count = (TextView) view.findViewById(R.id.appsCount);
-        List<AppInfo> visible = new ArrayList<AppInfo>();
+        GridView grid = view.findViewById(R.id.appsGrid);
+        TextView count = view.findViewById(R.id.appsCount);
+        List<AppInfo> visible = new ArrayList<>();
         for (AppInfo app : apps) {
             if (!hidden.contains(app.key)) visible.add(app);
         }
         count.setText(visible.size() + getString(R.string.lgt_187));
         int maxW = getResources().getDisplayMetrics().widthPixels - dpToPx(48);
-        int dialogW = Math.min(maxW, dpToPx(440));
-        int tileW = Math.max(dpToPx(76), (dialogW - dpToPx(24) - dpToPx(24)) / 5);
-        for (final AppInfo app : visible) {
-            View tile = LayoutInflater.from(this).inflate(R.layout.app_tile, null);
-            ((ImageView) tile.findViewById(R.id.appTileIcon)).setImageDrawable(app.icon);
-            ((TextView) tile.findViewById(R.id.appTileLabel)).setText(app.label);
-            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-            lp.width = tileW;
-            lp.height = GridLayout.LayoutParams.WRAP_CONTENT;
-            lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED);
-            lp.setMargins(dpToPx(3), dpToPx(3), dpToPx(3), dpToPx(3));
-            tile.setLayoutParams(lp);
-            tile.setId(View.generateViewId());
-            tile.setClickable(true);
-            tile.setFocusable(true);
-            tile.setContentDescription(getString(R.string.lgt_245, app.label));
-            bindFocusTextColors(tile, true);
-            tile.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { launch(app); }
-            });
-            grid.addView(tile);
-        }
-        final int columns = 5;
-        for (int i = 0; i < grid.getChildCount(); i++) {
-            View tile = grid.getChildAt(i);
-            int col = i % columns;
-            if (col > 0) tile.setNextFocusLeftId(grid.getChildAt(i - 1).getId());
-            if (col < columns - 1 && i + 1 < grid.getChildCount()) {
-                tile.setNextFocusRightId(grid.getChildAt(i + 1).getId());
+        int dialogW = Math.min(maxW, dpToPx(620));
+        int columns = Math.max(2, Math.min(5, (dialogW - dpToPx(44)) / dpToPx(104)));
+        grid.setNumColumns(columns);
+        grid.setAdapter(new BaseAdapter() {
+            @Override public int getCount() { return visible.size(); }
+            @Override public Object getItem(int position) { return visible.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                View tile = convertView != null ? convertView
+                        : LayoutInflater.from(MainActivity.this).inflate(R.layout.app_tile, parent, false);
+                AppInfo app = visible.get(position);
+                ((ImageView) tile.findViewById(R.id.appTileIcon)).setImageDrawable(app.icon);
+                ((TextView) tile.findViewById(R.id.appTileLabel)).setText(app.label);
+                tile.setContentDescription(getString(R.string.lgt_245, app.label));
+                return tile;
             }
-            if (i >= columns) tile.setNextFocusUpId(grid.getChildAt(i - columns).getId());
-            if (i + columns < grid.getChildCount()) {
-                tile.setNextFocusDownId(grid.getChildAt(i + columns).getId());
-            }
-        }
-        AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface d) { resumeEffectsAfterDialog(); }
         });
+        grid.setOnItemClickListener((parent, tile, position, id) -> launch(visible.get(position)));
+        int maxHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.64f);
+        int rows = Math.max(1, (visible.size() + columns - 1) / columns);
+        grid.getLayoutParams().height = Math.min(maxHeight, rows * dpToPx(100) + dpToPx(8));
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(view).create();
+        dialog.setOnDismissListener(d -> resumeEffectsAfterDialog());
         dialog.show();
+        pauseEffectsForDialog();
+        grid.requestFocus();
+        if (!visible.isEmpty()) grid.setSelection(0);
         android.view.Window w = dialog.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
