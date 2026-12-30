@@ -127,8 +127,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.13.11";
-    private static final int APP_VERSION_CODE = 202;
+    private static final String APP_VERSION = "0.13.12";
+    private static final int APP_VERSION_CODE = 203;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -3197,9 +3197,13 @@ public class MainActivity extends Activity {
             if (wlp instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams wflp = (FrameLayout.LayoutParams) wlp;
                 wflp.width = Math.round(dpToPx("line".equals(style) ? 340 : 280) * f);
-                int off = Math.max(-66, Math.min(434, prefs.getInt(KEY_WEATHER_OFFSET, 34)));
-                wflp.leftMargin = dpToPx(off);
-                wflp.setMarginStart(dpToPx(off));
+                int off = Math.max(-366, Math.min(434, prefs.getInt(KEY_WEATHER_OFFSET, 34)));
+                int previewWidth = mini.getWidth() > 0 ? mini.getWidth() : dpToPx(420);
+                int previewPanelWidth = Math.round(dpToPx("line".equals(style) ? 340 : 280) * f);
+                int previewMaxLeft = Math.max(0, previewWidth - previewPanelWidth);
+                int previewLeft = dpToPx(34) + dpToPx((off - 34) / 4);
+                wflp.leftMargin = Math.max(0, Math.min(previewMaxLeft, previewLeft));
+                wflp.setMarginStart(wflp.leftMargin);
                 wPanel.setLayoutParams(wflp);
             }
         }
@@ -4019,7 +4023,7 @@ public class MainActivity extends Activity {
             settingsStepper(gw, getString(R.string.lgt_071), "%",
                     KEY_WEATHER_SIZE, 100, 75, 150, 5, () -> syncWeatherPanelBelowClock());
             settingsStepper(gw, getString(R.string.lgt_072), " dp",
-                    KEY_WEATHER_OFFSET, 34, -66, 434, 20, () -> requestHomeLayout());
+                    KEY_WEATHER_OFFSET, 34, -366, 434, 20, () -> requestHomeLayout());
             settingsStepper(gw, getString(R.string.lgt_073), " dp",
                     KEY_WEATHER_Y, 0, -300, 300, 10, new Runnable() {
                         @Override public void run() { applyWeatherYOffset(); }
@@ -5146,12 +5150,15 @@ public class MainActivity extends Activity {
         android.view.Window w = dialog.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                w.setBackgroundBlurRadius(dpToPx(30));
+            }
             WindowManager.LayoutParams wlp = w.getAttributes();
             wlp.gravity = Gravity.TOP | Gravity.END;
             wlp.x = dpToPx(20);
             wlp.y = dpToPx(20);
-            wlp.width = Math.min(dpToPx(458), getResources().getDisplayMetrics().widthPixels - dpToPx(40));
-            wlp.height = Math.min(dpToPx(416), getResources().getDisplayMetrics().heightPixels - dpToPx(40));
+            wlp.width = Math.min(dpToPx(440), getResources().getDisplayMetrics().widthPixels - dpToPx(40));
+            wlp.height = Math.min(dpToPx(460), getResources().getDisplayMetrics().heightPixels - dpToPx(40));
             wlp.dimAmount = 0f;
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             ((ViewGroup) view).setClipChildren(false);

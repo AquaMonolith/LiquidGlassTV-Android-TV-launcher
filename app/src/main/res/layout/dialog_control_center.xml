@@ -31,7 +31,7 @@
         <LinearLayout
             android:id="@+id/ccBluetooth"
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="64dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:background="@drawable/cc_tile_glass"
@@ -55,7 +55,7 @@
                     android:layout_gravity="center"
                     android:id="@+id/ccGlyphBluetooth"
                     android:src="@drawable/ic_cc_bluetooth"
-                    android:tint="#FF64B5F6" />
+                    android:tint="#FFE9F2FF" />
             </FrameLayout>
 
             <LinearLayout
@@ -89,7 +89,7 @@
         <LinearLayout
             android:id="@+id/ccSound"
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="64dp"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:background="@drawable/cc_tile_glass"
@@ -113,7 +113,7 @@
                     android:layout_gravity="center"
                     android:id="@+id/ccGlyphSound"
                     android:src="@drawable/avd_cc_sound"
-                    android:tint="#FFFF6B8A" />
+                    android:tint="#FFE9F2FF" />
             </FrameLayout>
 
             <LinearLayout
@@ -155,7 +155,7 @@
         <LinearLayout
             android:id="@+id/ccMemory"
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="64dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:background="@drawable/cc_tile_glass"
@@ -179,7 +179,7 @@
                     android:layout_gravity="center"
                     android:id="@+id/ccGlyphMemory"
                     android:src="@drawable/ic_cc_memory"
-                    android:tint="#FF4CE07A" />
+                    android:tint="#FFE9F2FF" />
             </FrameLayout>
 
             <LinearLayout
@@ -213,7 +213,7 @@
         <LinearLayout
             android:id="@+id/ccChannels"
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="64dp"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:background="@drawable/cc_tile_glass"
@@ -237,7 +237,7 @@
                     android:layout_gravity="center"
                     android:id="@+id/ccGlyphChannels"
                     android:src="@drawable/ic_cc_inputs"
-                    android:tint="#FFDDA0FF" />
+                    android:tint="#FFE9F2FF" />
             </FrameLayout>
 
             <LinearLayout
@@ -279,7 +279,7 @@
         <LinearLayout
             android:id="@+id/ccLauncher"
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="64dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:background="@drawable/cc_tile_glass"
@@ -303,7 +303,7 @@
                     android:layout_gravity="center"
                     android:id="@+id/ccGlyphLauncher"
                     android:src="@drawable/ic_cc_launcher"
-                    android:tint="#FF8CE0FF" />
+                    android:tint="#FFE9F2FF" />
             </FrameLayout>
 
             <LinearLayout
@@ -337,7 +337,7 @@
         <FrameLayout
             android:id="@+id/ccUpdates"
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="64dp"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:background="@drawable/cc_tile_glass"
@@ -365,7 +365,7 @@
                         android:layout_gravity="center"
                         android:id="@+id/ccGlyphUpdates"
                     android:src="@drawable/ic_cc_updates"
-                        android:tint="#FFFFC554" />
+                        android:tint="#FFE9F2FF" />
                 </FrameLayout>
 
                 <LinearLayout
@@ -423,7 +423,7 @@
         <LinearLayout
             android:id="@+id/ccSystem"
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="64dp"
             android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:background="@drawable/cc_tile_glass"
@@ -447,7 +447,7 @@
                     android:layout_gravity="center"
                     android:id="@+id/ccGlyphSystem"
                     android:src="@drawable/ic_cc_settings"
-                    android:tint="#FFD8DBE2" />
+                    android:tint="#FFE9F2FF" />
             </FrameLayout>
 
             <LinearLayout
@@ -481,7 +481,7 @@
         <LinearLayout
             android:id="@+id/ccSleep"
             android:layout_width="0dp"
-            android:layout_height="60dp"
+            android:layout_height="64dp"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:background="@drawable/cc_tile_glass"
@@ -505,7 +505,7 @@
                     android:layout_gravity="center"
                     android:id="@+id/ccGlyphSleep"
                     android:src="@drawable/ic_cc_sleep"
-                    android:tint="#FF9A98FF" />
+                    android:tint="#FFE9F2FF" />
             </FrameLayout>
 
             <LinearLayout
@@ -541,7 +541,7 @@
     <LinearLayout
         android:id="@+id/ccAirPlay"
         android:layout_width="match_parent"
-        android:layout_height="60dp"
+        android:layout_height="64dp"
         android:layout_marginTop="8dp"
         android:background="@drawable/cc_tile_glass"
         android:clickable="true"
@@ -564,7 +564,7 @@
                 android:layout_gravity="center"
                 android:id="@+id/ccGlyphAirPlay"
                     android:src="@drawable/ic_cc_airplay"
-                android:tint="#FF4CE07A" />
+                android:tint="#FFE9F2FF" />
         </FrameLayout>
 
         <LinearLayout
