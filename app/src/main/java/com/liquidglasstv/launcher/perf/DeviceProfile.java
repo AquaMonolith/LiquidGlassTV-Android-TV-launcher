@@ -91,10 +91,6 @@ public final class DeviceProfile {
         return tier() == Tier.LOW ? 30 : 60;
     }
 
-    public boolean allowLiveWallpaper() {
-        return tier() != Tier.LOW;
-    }
-
     public boolean allowBlur() {
         return Build.VERSION.SDK_INT >= 31 && tier() != Tier.LOW;
     }

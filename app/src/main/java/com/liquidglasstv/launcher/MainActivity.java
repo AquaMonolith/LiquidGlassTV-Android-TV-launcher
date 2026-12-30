@@ -29,10 +29,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
-import android.graphics.SurfaceTexture;
-import android.media.AudioAttributes;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
 import android.media.MediaRouter;
 import android.net.ConnectivityManager;
 import android.net.Uri;
@@ -53,8 +50,6 @@ import android.util.Xml;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
-import android.view.Surface;
-import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -200,7 +195,6 @@ public class MainActivity extends Activity {
     private static final String KEY_SHOW_CONTROL_PANEL = "show_control_panel";
     private static final String KEY_GARLAND = "new_year_garland";
     private static final String KEY_TREE = "new_year_tree";
-    private static final String KEY_ANIM_BROKEN_PREFIX = "anim_broken_";
     private static final String KEY_LANG = "app_lang";
     private static final String KEY_DOCK_LABELS = "dock_labels";
     private static final String KEY_DOCK_SIZE = "dock_size_dp";
@@ -219,17 +213,10 @@ public class MainActivity extends Activity {
     private static final int[] TILE_W = {1, 3, 3, 5};
     private static final int[] TILE_H = {1, 2, 3, 1};
 
-    private static final int ORIGINAL_WALLPAPER_COUNT = 34;
-    private static final int WALLPAPER_COUNT = 38;
-    private static final int[] WALLPAPERS = {R.drawable.wp01, R.drawable.wp02, R.drawable.wp03, R.drawable.wp04, R.drawable.wp05, R.drawable.wp06, R.drawable.wp07, R.drawable.wp08, R.drawable.wp09, R.drawable.wp10, R.drawable.wp11, R.drawable.wp12, R.drawable.wp13, R.drawable.wp14, R.drawable.wp15, R.drawable.wp16, R.drawable.wp17, R.drawable.wp18, R.drawable.wp19, R.drawable.wp20, R.drawable.wp21, R.drawable.wp22, R.drawable.wp23, R.drawable.wp24, R.drawable.wp25, R.drawable.wp26, R.drawable.wp27, R.drawable.wp28, R.drawable.wp29, R.drawable.wp30, R.drawable.wp31, R.drawable.wp32, R.drawable.wp33, R.drawable.wp34, R.drawable.wp35, R.drawable.wp36, R.drawable.wp37, R.drawable.wp38};
-    private static final int ANIM_COUNT = 4;
-    private static final int TOTAL_WALLPAPERS = WALLPAPER_COUNT + ANIM_COUNT;
-    private static final int[] ANIM_RAW = {
-            R.raw.wp_anim_01, R.raw.wp_anim_02, R.raw.wp_anim_03, R.raw.wp_anim_04
-    };
-    private static final int[] ANIM_PREVIEW = {
-            R.drawable.wp_anim_01, R.drawable.wp_anim_02, R.drawable.wp_anim_03, R.drawable.wp_anim_04
-    };
+    private static final int FEATURED_START = 24;
+    private static final int FEATURED_END = 28;
+    private static final int[] WALLPAPERS = {R.drawable.wp02, R.drawable.wp03, R.drawable.wp04, R.drawable.wp05, R.drawable.wp06, R.drawable.wp07, R.drawable.wp08, R.drawable.wp09, R.drawable.wp10, R.drawable.wp11, R.drawable.wp12, R.drawable.wp13, R.drawable.wp14, R.drawable.wp15, R.drawable.wp16, R.drawable.wp17, R.drawable.wp18, R.drawable.wp19, R.drawable.wp20, R.drawable.wp21, R.drawable.wp22, R.drawable.wp23, R.drawable.wp33, R.drawable.wp34, R.drawable.wp35, R.drawable.wp36, R.drawable.wp37, R.drawable.wp38};
+    private static final int WALLPAPER_COUNT = WALLPAPERS.length;
     private static final int[] COLORS = {
             R.drawable.bg_dark, R.drawable.bg_blue, R.drawable.bg_green, R.drawable.bg_purple
     };
@@ -281,13 +268,7 @@ public class MainActivity extends Activity {
     private View uiSafeContainer;
     private View sleepOverlay;
     private DynamicIslandView dynamicIsland;
-    private TextureView animatedWallpaper;
-    private MediaPlayer animPlayer;
-    private boolean animPrepared;
     private boolean activityResumed;
-    private Surface animSurface;
-    private int animPending = -1;
-    private int animPos = 0;
 
     private TextView greetingView;
     private TextView clockView;
@@ -563,26 +544,6 @@ public class MainActivity extends Activity {
         }
         DeviceProfile.get(this).selectMode(prefs.getString(KEY_PERFORMANCE_MODE, "auto"));
         wallpaperLoader = new WallpaperLoader(this);
-        animatedWallpaper = (TextureView) findViewById(R.id.animatedWallpaper);
-        animatedWallpaper.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-            @Override public void onSurfaceTextureAvailable(SurfaceTexture texture, int w, int h) {
-                animSurface = new Surface(texture);
-                if (animPending >= 0) attachAnimPlayer(animPending);
-            }
-            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {
-            }
-            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
-                stopAnimPlayer();
-                if (animSurface != null) {
-                    animSurface.release();
-                    animSurface = null;
-                }
-                return true;
-            }
-            @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
-            }
-        });
-
         migrateLegacyPrefs();
         migrateWallpaperSelection();
         registerPackageChanges();
@@ -615,7 +576,7 @@ public class MainActivity extends Activity {
         if (!prefs.getBoolean(KEY_MIGRATED_V8_1, false)) {
             SharedPreferences.Editor e = prefs.edit();
             e.putString(KEY_BG_TYPE, "wallpaper")
-                    .putInt(KEY_WALLPAPER, WALLPAPER_COUNT - 1)
+                    .putInt(KEY_WALLPAPER, FEATURED_END - 1)
                     .putBoolean(KEY_MIGRATED_V8_1, true);
             for (String key : PANEL_KEYS) {
                 e.remove(CELL_PREFIX + key);
@@ -628,10 +589,6 @@ public class MainActivity extends Activity {
         if (staticWallpaperView != null) {
             staticWallpaperView.setScaleX(1.03f);
             staticWallpaperView.setScaleY(1.03f);
-        }
-        if (animatedWallpaper != null) {
-            animatedWallpaper.setScaleX(1.03f);
-            animatedWallpaper.setScaleY(1.03f);
         }
         iconCache.resize(DeviceProfile.get(this).iconCacheKb());
         appArtwork = new AppArtworkLoader(this,
@@ -823,7 +780,6 @@ public class MainActivity extends Activity {
         if (weatherFx != null) weatherFx.stop();
         if (garlandView != null) garlandView.stop();
         if (treeView != null) treeView.stop();
-        pauseAnimPlayer();
     }
 
     private void resumeHomeEffects() {
@@ -831,12 +787,6 @@ public class MainActivity extends Activity {
         resumeWeatherFx();
         applyGarland();
         applyTree();
-        if (animPending >= 0) {
-            if (animPlayer == null) attachAnimPlayer(animPending);
-            else if (animPrepared) {
-                try { if (!animPlayer.isPlaying()) animPlayer.start(); } catch (Exception ignored) {}
-            }
-        }
     }
 
     private void pauseEffectsForDialog() {
@@ -1378,7 +1328,6 @@ public class MainActivity extends Activity {
         if (garlandView != null) garlandView.stop();
         if (treeView != null) treeView.stop();
         if (dynamicIsland != null) dynamicIsland.detach();
-        stopAnimatedWallpaper();
     }
 
     @Override
@@ -2030,143 +1979,37 @@ public class MainActivity extends Activity {
         prefs.edit().putString(KEY_HIDDEN_APPS, sb.toString()).apply();
     }
 
-    private void stopAnimPlayer() {
-        animPrepared = false;
-        if (animPlayer != null) {
-            try { animPlayer.release(); } catch (Exception ignored) {}
-            animPlayer = null;
-        }
-    }
-
-    private void pauseAnimPlayer() {
-        if (animPlayer == null) return;
-        try {
-            if (animPlayer.isPlaying()) {
-                animPos = animPlayer.getCurrentPosition();
-                animPlayer.pause();
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void stopAnimatedWallpaper() {
-        stopAnimPlayer();
-        animPending = -1;
-        animPos = 0;
-        if (animatedWallpaper != null) animatedWallpaper.setVisibility(View.GONE);
-    }
-
-    private void attachAnimPlayer(int idx) {
-        stopAnimPlayer();
-        if (!canRunHomeEffects() || animSurface == null || idx < 0 || idx >= ANIM_COUNT) return;
-        try {
-            MediaPlayer mp = new MediaPlayer();
-            animPlayer = mp;
-            Uri uri = Uri.parse("android.resource://" + getPackageName() + "/" + ANIM_RAW[idx]);
-            mp.setDataSource(this, uri);
-            mp.setLooping(true);
-            mp.setSurface(animSurface);
-            mp.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA).build());
-            mp.setVolume(0f, 0f);
-            mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-                @Override public void onPrepared(MediaPlayer m) {
-                    if (m != animPlayer) return;
-                    animPrepared = true;
-                    try {
-                        if (animPos > 0) m.seekTo(animPos);
-                        if (canRunHomeEffects()) m.start();
-                    } catch (Exception ignored) {}
-                }
-            });
-            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
-                @Override public boolean onError(MediaPlayer m, int what, int extra) {
-                    if (m != animPlayer) return true;
-                    final int brokenIdx = animPending;
-                    stopAnimPlayer();
-                    if (brokenIdx >= 0 && brokenIdx < ANIM_COUNT) {
-                        prefs.edit().putBoolean(KEY_ANIM_BROKEN_PREFIX + brokenIdx, true).apply();
-                        animPending = -1;
-                        if (animatedWallpaper != null) animatedWallpaper.setVisibility(View.GONE);
-                        setWallpaperResource(ANIM_PREVIEW[brokenIdx]);
-                    }
-                    return true;
-                }
-            });
-            mp.prepareAsync();
-        } catch (Exception ignored) {
-            stopAnimPlayer();
-        }
-    }
-
-    private void startAnimatedWallpaper(int idx) {
-        if (animatedWallpaper == null || idx < 0 || idx >= ANIM_COUNT) return;
-        if (!DeviceProfile.get(this).allowLiveWallpaper()
-                || prefs.getBoolean(KEY_ANIM_BROKEN_PREFIX + idx, false)) {
-            // Этот ролик уже не проигрался на устройстве: показываем статичный кадр.
-            stopAnimatedWallpaper();
-            setWallpaperResource(ANIM_PREVIEW[idx]);
-            applyWeatherContrast();
-            return;
-        }
-        if (animPending != idx) {
-            stopAnimPlayer();
-            animPos = 0;
-        }
-        animPending = idx;
-        setWallpaperResource(ANIM_PREVIEW[idx]);
-        animatedWallpaper.setVisibility(View.VISIBLE);
-        if (canRunHomeEffects() && animatedWallpaper.isAvailable()) {
-            if (animSurface == null) animSurface = new Surface(animatedWallpaper.getSurfaceTexture());
-            if (animPlayer == null) attachAnimPlayer(idx);
-            else if (animPrepared) {
-                try { if (!animPlayer.isPlaying()) animPlayer.start(); } catch (Exception ignored) {}
-            }
-        }
-    }
-
     private void applyBackground() {
         wallpaperLoader.cancel();
+        final int gen = ++bgGeneration;
         String type = prefs.getString(KEY_BG_TYPE, "wallpaper");
         if ("color".equals(type)) {
-            stopAnimatedWallpaper();
             int index = prefs.getInt(KEY_COLOR, 0);
             if (index < 0 || index >= COLORS.length) index = 0;
             setWallpaperResource(COLORS[index]);
-        } else {
-            int index = prefs.getInt(KEY_WALLPAPER, 0);
-            if (index < 0 || index >= TOTAL_WALLPAPERS) index = 0;
-            if (index >= WALLPAPER_COUNT) {
-                int ai = index - WALLPAPER_COUNT;
-                if (ai >= ANIM_COUNT) ai = 0;
-                startAnimatedWallpaper(ai);
-            } else {
-                stopAnimatedWallpaper();
-                final int id = WALLPAPERS[index];
-                final int gen = ++bgGeneration;
-                wallpaperLoader.load(id, new WallpaperLoader.Callback() {
-                    @Override public void onWallpaper(BitmapDrawable drawable, int resId) {
-                        if (gen != bgGeneration) return;
-                        if (drawable != null) {
-                            if (AnimPolicy.enabled(MainActivity.this)) {
-                                GlassUiHelper.setBackgroundSmooth(wallpaperView(), drawable,
-                                        (int) AnimPolicy.duration(MainActivity.this, 380L));
-                            } else {
-                                wallpaperView().setBackground(drawable);
-                            }
-                        } else {
-                            setWallpaperResource(id);
-                        }
-                        applyWeatherContrast();
-                    }
-                });
-                return;
-            }
+            applyWeatherContrast();
+            return;
         }
-        bgGeneration++;
-        applyWeatherContrast();
+        int index = WallpaperSelection.validIndex(prefs.getInt(KEY_WALLPAPER, 0));
+        final int id = WALLPAPERS[index];
+        wallpaperLoader.load(id, new WallpaperLoader.Callback() {
+            @Override public void onWallpaper(BitmapDrawable drawable, int resId) {
+                if (gen != bgGeneration) return;
+                if (drawable != null) {
+                    if (AnimPolicy.enabled(MainActivity.this)) {
+                        GlassUiHelper.setBackgroundSmooth(wallpaperView(), drawable,
+                                (int) AnimPolicy.duration(MainActivity.this, 380L));
+                    } else {
+                        wallpaperView().setBackground(drawable);
+                    }
+                } else {
+                    setWallpaperResource(id);
+                }
+                applyWeatherContrast();
+            }
+        });
     }
 
-    
     private Drawable applyBackgroundDrawable() {
         String type = prefs.getString(KEY_BG_TYPE, "wallpaper");
         int id;
@@ -2176,14 +2019,7 @@ public class MainActivity extends Activity {
             id = COLORS[index];
         } else {
             int index = prefs.getInt(KEY_WALLPAPER, 0);
-            if (index < 0 || index >= TOTAL_WALLPAPERS) index = 0;
-            if (index >= WALLPAPER_COUNT) {
-                int ai = index - WALLPAPER_COUNT;
-                if (ai >= ANIM_COUNT) ai = 0;
-                id = ANIM_PREVIEW[ai];
-            } else {
-                id = WALLPAPERS[index];
-            }
+            id = WALLPAPERS[WallpaperSelection.validIndex(index)];
         }
         BitmapDrawable thumb = WallpaperLoader.decodeThumb(this, id);
         if (thumb != null) return thumb;
@@ -2585,8 +2421,7 @@ public class MainActivity extends Activity {
                     @Override public void onFocus(View v, boolean hasFocus) {
                         boolean animOn = AnimPolicy.enabled(MainActivity.this);
                         edge.setAlpha(hasFocus ? 255 : 0);
-                        boolean rich = DeviceProfile.get(MainActivity.this).tier() == DeviceProfile.Tier.HIGH
-                                && animatedWallpaper.getVisibility() != View.VISIBLE;
+                        boolean rich = DeviceProfile.get(MainActivity.this).tier() == DeviceProfile.Tier.HIGH;
                         edge.setAmbientGlow(accent, hasFocus ? 0.65f : 0f, false);
                         if (hasFocus && animOn && rich) edge.triggerSweep();
                         if (hasFocus) frame.setTranslationX(0f);
@@ -2617,15 +2452,12 @@ public class MainActivity extends Activity {
                             }
                         }
                         if (hasFocus && animOn && favoritesContainer != null
-                                && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW
-                                && animatedWallpaper.getVisibility() != View.VISIBLE) {
+                                && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW) {
                             int idx = favoritesContainer.indexOfChild(v);
                             int total = Math.max(1, favoritesContainer.getChildCount() - 1);
                             float norm = (idx / (float) total) - 0.5f;
                             float shiftPx = -norm * dpToPx(8);
-                            View bgTarget = (animatedWallpaper != null
-                                    && animatedWallpaper.getVisibility() == View.VISIBLE)
-                                    ? animatedWallpaper : staticWallpaperView;
+                            View bgTarget = staticWallpaperView;
                             if (bgTarget != null) {
                                 bgTarget.animate().cancel();
                                 bgTarget.animate().translationX(shiftPx)
@@ -2881,30 +2713,19 @@ public class MainActivity extends Activity {
     }
 
     private void migrateWallpaperSelection() {
-        String key = "wallpaper_collection_38";
+        String key = "wallpaper_static_28";
         if (prefs.getBoolean(key, false)) return;
+        boolean expanded = prefs.getBoolean("wallpaper_collection_38", false);
         SharedPreferences.Editor edit = prefs.edit();
-        int old = prefs.getInt(KEY_WALLPAPER, -1);
-        if (old >= ORIGINAL_WALLPAPER_COUNT && old < ORIGINAL_WALLPAPER_COUNT + ANIM_COUNT) {
-            edit.putInt(KEY_WALLPAPER, old + WALLPAPER_COUNT - ORIGINAL_WALLPAPER_COUNT);
+        if (prefs.contains(KEY_WALLPAPER)) {
+            edit.putInt(KEY_WALLPAPER, WallpaperSelection.migrateIndex(
+                    prefs.getInt(KEY_WALLPAPER, -1), expanded));
         }
-        String raw = prefs.getString(KEY_SLIDESHOW_SET, "");
-        if (!raw.isEmpty()) {
-            StringBuilder updated = new StringBuilder();
-            for (String part : raw.split(",")) {
-                try {
-                    int index = Integer.parseInt(part.trim());
-                    if (index >= ORIGINAL_WALLPAPER_COUNT && index < ORIGINAL_WALLPAPER_COUNT + ANIM_COUNT) {
-                        index += WALLPAPER_COUNT - ORIGINAL_WALLPAPER_COUNT;
-                    }
-                    if (index < 0 || index >= TOTAL_WALLPAPERS) continue;
-                    if (updated.length() > 0) updated.append(",");
-                    updated.append(index);
-                } catch (NumberFormatException ignored) {}
-            }
-            edit.putString(KEY_SLIDESHOW_SET, updated.toString());
+        if (prefs.contains(KEY_SLIDESHOW_SET)) {
+            edit.putString(KEY_SLIDESHOW_SET, WallpaperSelection.migrateSlideshow(
+                    prefs.getString(KEY_SLIDESHOW_SET, ""), expanded));
         }
-        edit.putBoolean(key, true).apply();
+        edit.putBoolean("wallpaper_collection_38", true).putBoolean(key, true).apply();
     }
 
     private List<Integer> slideshowSelection() {
@@ -2917,7 +2738,7 @@ public class MainActivity extends Activity {
         for (String part : raw.split(",")) {
             try {
                 int idx = Integer.parseInt(part.trim());
-                if (idx >= 0 && idx < TOTAL_WALLPAPERS && !result.contains(idx)) result.add(idx);
+                if (idx >= 0 && idx < WALLPAPER_COUNT && !result.contains(idx)) result.add(idx);
             } catch (Exception ignored) {}
         }
         return result;
@@ -2957,11 +2778,11 @@ public class MainActivity extends Activity {
         AlertDialog gallery = new AlertDialog.Builder(this)
                 .setTitle(R.string.wallpaper_collection).setView(content).create();
         CharSequence[] names = getResources().getStringArray(R.array.wallpaper_names);
-        View[] tiles = new View[WALLPAPER_COUNT - ORIGINAL_WALLPAPER_COUNT];
+        View[] tiles = new View[FEATURED_END - FEATURED_START];
         int current = "wallpaper".equals(prefs.getString(KEY_BG_TYPE, "wallpaper"))
                 ? prefs.getInt(KEY_WALLPAPER, -1) : -1;
-        int selectedPosition = current >= ORIGINAL_WALLPAPER_COUNT && current < WALLPAPER_COUNT
-                ? current - ORIGINAL_WALLPAPER_COUNT : 0;
+        int selectedPosition = current >= FEATURED_START && current < FEATURED_END
+                ? current - FEATURED_START : 0;
         for (int i = 0; i < tiles.length; i += 2) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -2971,7 +2792,7 @@ public class MainActivity extends Activity {
             if (i > 0) rowLp.topMargin = gap;
             content.addView(row, rowLp);
             for (int j = i; j < Math.min(i + 2, tiles.length); j++) {
-                final int index = ORIGINAL_WALLPAPER_COUNT + j;
+                final int index = FEATURED_START + j;
                 LinearLayout tile = new LinearLayout(this);
                 tile.setId(View.generateViewId());
                 tile.setOrientation(LinearLayout.VERTICAL);
@@ -3051,7 +2872,7 @@ public class MainActivity extends Activity {
         Button prev = (Button) view.findViewById(R.id.previewPrev);
         Button next = (Button) view.findViewById(R.id.previewNext);
         Button choose = (Button) view.findViewById(R.id.previewChoose);
-        final int[] index = {Math.max(0, Math.min(TOTAL_WALLPAPERS - 1, prefs.getInt(KEY_WALLPAPER, 0)))};
+        final int[] index = {Math.max(0, Math.min(WALLPAPER_COUNT - 1, prefs.getInt(KEY_WALLPAPER, 0)))};
         final CharSequence[] names = getResources().getStringArray(R.array.wallpaper_names);
 
         final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -3104,14 +2925,7 @@ public class MainActivity extends Activity {
         final Runnable[] render = new Runnable[1];
         render[0] = new Runnable() {
             @Override public void run() {
-                int id;
-                if (index[0] >= WALLPAPER_COUNT) {
-                    int ai = index[0] - WALLPAPER_COUNT;
-                    if (ai < 0 || ai >= ANIM_COUNT) ai = 0;
-                    id = ANIM_PREVIEW[ai];
-                } else {
-                    id = WALLPAPERS[index[0]];
-                }
+                int id = WALLPAPERS[index[0]];
                 previewLoader.load(id, (drawable, resId) -> {
                     if (drawable != null && previewWallpaper != null) previewWallpaper.setBackground(drawable);
                 });
@@ -3120,13 +2934,13 @@ public class MainActivity extends Activity {
         };
         final Runnable stepPrev = new Runnable() {
             @Override public void run() {
-                index[0] = (index[0] - 1 + TOTAL_WALLPAPERS) % TOTAL_WALLPAPERS;
+                index[0] = (index[0] - 1 + WALLPAPER_COUNT) % WALLPAPER_COUNT;
                 render[0].run();
             }
         };
         final Runnable stepNext = new Runnable() {
             @Override public void run() {
-                index[0] = (index[0] + 1) % TOTAL_WALLPAPERS;
+                index[0] = (index[0] + 1) % WALLPAPER_COUNT;
                 render[0].run();
             }
         };
@@ -4125,8 +3939,6 @@ public class MainActivity extends Activity {
                         DeviceProfile.get(this).selectMode(prefs.getString(KEY_PERFORMANCE_MODE, "auto"));
                         staticWallpaperView.animate().cancel();
                         staticWallpaperView.setTranslationX(0f);
-                        animatedWallpaper.animate().cancel();
-                        animatedWallpaper.setTranslationX(0f);
                         applyDockNeighborWave(-1);
                         applyBackground();
                         applyWeatherFx();
@@ -4157,17 +3969,7 @@ public class MainActivity extends Activity {
             LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_099));
             settingsRow(g1, getString(R.string.wallpaper_collection), "", R.drawable.ic_tab_image, true,
                     dialog, () -> showWallpaperCollection(dialog));
-            final Runnable[] wpRefresh = new Runnable[2];
-            Runnable syncWallpaper = new Runnable() {
-                @Override public void run() {
-                    if (wpRefresh[0] != null) wpRefresh[0].run();
-                    if (wpRefresh[1] != null) wpRefresh[1].run();
-                }
-            };
-            wpRefresh[0] = settingsWallpaperStepper(g1, getString(R.string.lgt_100),
-                    0, WALLPAPER_COUNT, syncWallpaper);
-            wpRefresh[1] = settingsWallpaperStepper(g1, getString(R.string.lgt_101),
-                    WALLPAPER_COUNT, ANIM_COUNT, syncWallpaper);
+            settingsWallpaperStepper(g1, getString(R.string.lgt_100), 0, WALLPAPER_COUNT, null);
             LinearLayout g2 = settingsGroup(content, getString(R.string.lgt_102));
             settingsSwitch(g2, getString(R.string.lgt_103), R.drawable.ic_tab_image, KEY_SLIDESHOW, false);
             String[] intervals = getResources().getStringArray(R.array.slideshow_intervals);
@@ -4884,6 +4686,7 @@ public class MainActivity extends Activity {
             if (!editor.commit()) {
                 throw new IllegalStateException("Failed to persist restored settings");
             }
+            migrateWallpaperSelection();
             applyBackground();
             applyWeatherStyle();
             applyWeatherFx();
@@ -5322,12 +5125,12 @@ public class MainActivity extends Activity {
     private void showSlideshowPicker() {
         final List<Integer> selected = slideshowSelection();
         final CharSequence[] allNames = getResources().getStringArray(R.array.wallpaper_names);
-        final CharSequence[] names = new CharSequence[TOTAL_WALLPAPERS];
-        for (int i = 0; i < TOTAL_WALLPAPERS; i++) {
+        final CharSequence[] names = new CharSequence[WALLPAPER_COUNT];
+        for (int i = 0; i < WALLPAPER_COUNT; i++) {
             names[i] = i < allNames.length ? allNames[i] : ("Wallpaper " + (i + 1));
         }
-        final boolean[] checked = new boolean[TOTAL_WALLPAPERS];
-        for (int i = 0; i < TOTAL_WALLPAPERS; i++) checked[i] = selected.contains(i);
+        final boolean[] checked = new boolean[WALLPAPER_COUNT];
+        for (int i = 0; i < WALLPAPER_COUNT; i++) checked[i] = selected.contains(i);
         new AlertDialog.Builder(this).setTitle(R.string.slideshow_pick)
                 .setMultiChoiceItems(names, checked, new DialogInterface.OnMultiChoiceClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which, boolean isChecked) {

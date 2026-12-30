@@ -96,7 +96,6 @@
     </string-array>
 
     <string-array name="wallpaper_names">
-        <item>Cal Hampton</item>
         <item>Ice Age</item>
         <item>Groot with Headphones</item>
         <item>Chocolate Heart</item>
@@ -119,25 +118,12 @@
         <item>Sunset in the Mountains</item>
         <item>Moss and Stones</item>
         <item>Colorful Balloons</item>
-        <item>Jason and Lucia - 1</item>
-        <item>Brian Heather</item>
-        <item>Jason and Lucia - Rooftop</item>
-        <item>Jason and Lucia - Shootout</item>
-        <item>Jason and Lucia Beach</item>
-        <item>Jason and Lucia - 2</item>
-        <item>Vice City</item>
-        <item>Motel</item>
-        <item>Robbery</item>
         <item>Dunes (Glass Home)</item>
         <item>Forest at Sunset</item>
         <item>Northern Lights</item>
         <item>Alpine Lake</item>
         <item>Liquid Glass</item>
         <item>Twilight Dunes</item>
-        <item>Snowfall in Forest (video)</item>
-        <item>Light Waves (video)</item>
-        <item>Dark Profile (video)</item>
-        <item>Cat and Bird (video)</item>
     </string-array>
     <string name="settings_backup">Backup settings</string>
     <string name="settings_restore">Restore settings</string>
@@ -318,7 +304,6 @@
     <string name="lgt_098" formatted="false">Miracast channel (2.4 GHz)</string>
     <string name="lgt_099" formatted="false">Background</string>
     <string name="lgt_100" formatted="false">Static wallpapers</string>
-    <string name="lgt_101" formatted="false">Live wallpapers</string>
     <string name="lgt_102" formatted="false">Slideshow</string>
     <string name="lgt_103" formatted="false">Wallpaper slideshow</string>
     <string name="lgt_104" formatted="false">Slideshow interval</string>
