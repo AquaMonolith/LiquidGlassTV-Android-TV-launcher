@@ -641,7 +641,7 @@ public class MainActivity extends Activity {
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         dlp.topMargin = dpToPx(2);
         ((ViewGroup) (uiSafeContainer != null ? uiSafeContainer : rootView)).addView(dynamicIsland, dlp);
-        dynamicIsland.setNextFocusDownId(R.id.settingsButton);
+        dynamicIsland.setExitFocusId(R.id.settingsButton);
         dynamicIsland.attach();
         wifiButton = findViewById(R.id.wifiButton);
         wifiText = (TextView) findViewById(R.id.wifiText);
@@ -744,7 +744,7 @@ public class MainActivity extends Activity {
         scheduleAmbient();
         checkReceiverInstallResult();
         resumeReceiverInstallAfterPermission();
-        MediaIslandListener.refreshNow(this);
+        if (dynamicIsland != null) dynamicIsland.refresh();
         resumeHomeEffects();
     }
 
@@ -1454,6 +1454,7 @@ public class MainActivity extends Activity {
         
         
         dismissActiveDialogs();
+        if (dynamicIsland != null) dynamicIsland.refresh();
     }
 
     private void dismissActiveDialogs() {
@@ -2354,6 +2355,7 @@ public class MainActivity extends Activity {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             startActivity(intent);
+            if (dynamicIsland != null) dynamicIsland.rememberLaunched(intent.getComponent());
             overridePendingTransition(0, 0);
             int count = prefs.getInt(KEY_LAUNCH_PREFIX + app.key, 0);
             app.launchCount = count == Integer.MAX_VALUE ? count : count + 1;
@@ -2780,7 +2782,7 @@ public class MainActivity extends Activity {
                 cpBtn.setNextFocusDownId(firstId);
                 if (dynamicIsland != null) cpBtn.setNextFocusUpId(dynamicIsland.getId());
             }
-            if (dynamicIsland != null) dynamicIsland.setNextFocusDownId(firstId);
+            if (dynamicIsland != null) dynamicIsland.setExitFocusId(firstId);
         }
 
         requestHomeLayout();

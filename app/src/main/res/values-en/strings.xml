@@ -517,4 +517,10 @@
     <string name="home_layout_customize">Arrange home cards</string>
     <string name="home_quick_power">Sleep timer</string>
     <string name="wallpaper_collection">Liquid Glass Collection</string>
+    <string name="di_previous">Previous track</string>
+    <string name="di_play">Play</string>
+    <string name="di_pause">Pause</string>
+    <string name="di_next">Next track</string>
+    <string name="di_open">Open app</string>
+    <string name="di_resume_app">Continue in app</string>
 </resources>

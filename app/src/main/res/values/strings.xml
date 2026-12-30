@@ -520,4 +520,10 @@
     <string name="home_layout_customize">Настроить положение карточек</string>
     <string name="home_quick_power">Режим сна</string>
     <string name="wallpaper_collection">Коллекция Liquid Glass</string>
+    <string name="di_previous">Предыдущий трек</string>
+    <string name="di_play">Воспроизвести</string>
+    <string name="di_pause">Пауза</string>
+    <string name="di_next">Следующий трек</string>
+    <string name="di_open">Открыть приложение</string>
+    <string name="di_resume_app">Продолжить в приложении</string>
 </resources>
