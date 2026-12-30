@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="software_update_title">Software update</string>
+    <string name="software_update_current">Current version: %1$s</string>
+    <string name="software_update_ready">Ready for secure installation.</string>
+    <string name="software_update_auto">Checks automatically every hour while the launcher is open.</string>
+    <string name="software_update_check">Check for updates</string>
+    <string name="software_update_retry">Retry check</string>
+    <string name="software_update_unknown">Not checked yet</string>
+    <string name="software_update_error">Could not check for updates</string>
+    <string name="software_update_error_detail">Check your internet connection and try again.</string>
+    <string name="software_update_error_cached">Version %1$s was previously confirmed. Try checking again.</string>
+    <string name="software_update_cached">Version %1$s was previously confirmed.</string>
+    <string name="software_update_downloading_detail">Wait for the download and package verification to finish.</string>
+</resources>

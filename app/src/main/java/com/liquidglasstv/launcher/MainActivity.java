@@ -89,6 +89,8 @@ import com.liquidglasstv.launcher.ui.DockFocusLabelView;
 import com.liquidglasstv.launcher.ui.AmbientPosition;
 import com.liquidglasstv.launcher.ui.ControlCenterMotion;
 import com.liquidglasstv.launcher.ui.ControlCenterCaption;
+import com.liquidglasstv.launcher.ui.ControlCenterReveal;
+import com.liquidglasstv.launcher.ui.ControlCenterSsid;
 import com.liquidglasstv.launcher.ui.GlassToast;
 import com.liquidglasstv.launcher.ui.VisibleText;
 import com.liquidglasstv.launcher.ui.ControlCenterBackdrop;
@@ -98,9 +100,11 @@ import com.liquidglasstv.launcher.update.ApkInstallReceiver;
 import com.liquidglasstv.launcher.update.ApkInstaller;
 import com.liquidglasstv.launcher.update.BundledApk;
 import com.liquidglasstv.launcher.update.Updater;
-import com.liquidglasstv.launcher.update.Version;
+import com.liquidglasstv.launcher.update.UpdateCheckPolicy;
+import com.liquidglasstv.launcher.ui.SoftwareUpdateView;
 import com.liquidglasstv.launcher.web.RemoteSettings;
 import com.liquidglasstv.launcher.web.WebSettingsSession;
+import com.liquidglasstv.launcher.web.PhoneOptimizer;
 
 import org.xmlpull.v1.XmlPullParser;
 
@@ -143,8 +147,6 @@ public class MainActivity extends Activity {
     private static final int APP_VERSION_CODE = BuildConfig.VERSION_CODE;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
-    private static final String GITHUB_RELEASES_URL =
-            "https://api.github.com/repos/" + GITHUB_REPO + "/releases/latest";
 
     private static final String PREFS = "liquidglasstv_settings";
     private static final String KEY_RECEIVER_INSTALLED = "receiver_installed_v1";
@@ -169,14 +171,17 @@ public class MainActivity extends Activity {
     private static final String KEY_UPDATE_CHANGELOG = "update_changelog";
     private static final String KEY_UPDATE_APK_URL = "update_apk_url";
     private static final String KEY_UPDATE_SHA256 = "update_sha256";
+    private static final String KEY_UPDATE_SIZE = "update_size";
     private static final String KEY_UPDATE_LAST_CHECK = "update_last_check";
+    private static final String KEY_UPDATE_LAST_ATTEMPT = "update_last_attempt";
+    private static final String KEY_UPDATE_CHECK_RESULT = "update_check_result";
     private static final String KEY_RECEIVER_NAME = "receiver_name";
     private static final String KEY_OPTIMIZED = "system_optimized_v1";
     private static final String KEY_HIDE_BLOAT = "hide_bloat";
     private static final String KEY_VISUALLY_HIDDEN_PACKAGES = "visually_hidden_packages";
     private static final String DEFAULT_RECEIVER_NAME = "LiquidGlassTV";
     private static final String RECEIVER_PKG = "top.jast.miracastreceiver";
-    private static final long UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;
+
     private static final String KEY_BG_TYPE = "bg_type";
     private static final String KEY_PERFORMANCE_MODE = "performance_mode";
     private static final String KEY_WALLPAPER = "wallpaper";
@@ -235,8 +240,8 @@ public class MainActivity extends Activity {
     private static final String POS_PREFIX = "pos_";
     private static final String CELL_PREFIX = "cell_";
 
-    private static final int FEATURED_END = 28;
-    private static final int[] WALLPAPERS = {R.drawable.wp02, R.drawable.wp03, R.drawable.wp04, R.drawable.wp05, R.drawable.wp06, R.drawable.wp07, R.drawable.wp08, R.drawable.wp09, R.drawable.wp10, R.drawable.wp11, R.drawable.wp12, R.drawable.wp13, R.drawable.wp14, R.drawable.wp15, R.drawable.wp16, R.drawable.wp17, R.drawable.wp18, R.drawable.wp19, R.drawable.wp20, R.drawable.wp21, R.drawable.wp22, R.drawable.wp23, R.drawable.wp33, R.drawable.wp34, R.drawable.wp35, R.drawable.wp36, R.drawable.wp37, R.drawable.wp38};
+    private static final int FEATURED_END = WallpaperSelection.COUNT;
+    private static final int[] WALLPAPERS = {R.drawable.wp02, R.drawable.wp03, R.drawable.wp04, R.drawable.wp05, R.drawable.wp07, R.drawable.wp08, R.drawable.wp11, R.drawable.wp12, R.drawable.wp13, R.drawable.wp16, R.drawable.wp17, R.drawable.wp18, R.drawable.wp19, R.drawable.wp20, R.drawable.wp21, R.drawable.wp23, R.drawable.wp34, R.drawable.wp35, R.drawable.wp36, R.drawable.wp37, R.drawable.wp38};
     private static final int WALLPAPER_COUNT = WALLPAPERS.length;
     private static final int[] COLORS = {
             R.drawable.bg_dark, R.drawable.bg_blue, R.drawable.bg_green, R.drawable.bg_purple
@@ -301,6 +306,8 @@ public class MainActivity extends Activity {
     private TextView dateView;
     private LinearLayout favoritesContainer;
     private DockFocusLabelView dockFocusLabel;
+    private DockGeometry.Metrics renderedDockMetrics;
+    private boolean rebuildingDock;
     private View glassPreviewView;
     private View wifiButton;
     private View topButtons;
@@ -348,7 +355,12 @@ public class MainActivity extends Activity {
     private Button dimPill;
     private boolean settingsDialogOpen;
     private AlertDialog settingsPanelDialog;
-    private boolean updateInProgress = false;
+    // Process-wide gates also prevent duplicate requests during Activity recreation.
+    private static final java.util.concurrent.atomic.AtomicBoolean UPDATE_CHECK_RUNNING = new java.util.concurrent.atomic.AtomicBoolean();
+    private static final java.util.concurrent.atomic.AtomicBoolean UPDATE_DOWNLOAD_RUNNING = new java.util.concurrent.atomic.AtomicBoolean();
+    private AlertDialog updateScreenDialog;
+    private SoftwareUpdateView updateScreen;
+    private final Runnable updateCheckTick = this::maybeAutoCheckUpdates;
     private boolean receiverInstallInProgress = false;
     private AlertDialog lastModalDialog;
     private final LauncherDialogs launcherDialogs = new LauncherDialogs(this::dismissActiveDialogs);
@@ -385,6 +397,8 @@ public class MainActivity extends Activity {
     private long restoreUntil = 0;
     private boolean hubOpen;
     private AlertDialog hubDialog;
+    private ControlCenterReveal hubReveal;
+    private boolean hubReturnFocus, hubCloseHome;
 
     private List<AppInfo> apps = new ArrayList<AppInfo>();
     private boolean appsLoading = false;
@@ -657,6 +671,9 @@ public class MainActivity extends Activity {
         clockView = (TextView) findViewById(R.id.clock);
         dateView = (TextView) findViewById(R.id.date);
         favoritesContainer = (LinearLayout) findViewById(R.id.favoritesContainer);
+        favoritesScroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) alignDockViewport();
+        });
         // This is a separate, non-interactive drawing surface, not a label inside any tile.
         dockFocusLabel = new DockFocusLabelView(this);
         ((ViewGroup) homeContainer).addView(dockFocusLabel, new FrameLayout.LayoutParams(
@@ -708,11 +725,11 @@ public class MainActivity extends Activity {
             }
         });
         FocusScale.ScaleSource topScale = () -> GlassDesign.focusScale(DeviceProfile.get(this).tier() == DeviceProfile.Tier.LOW);
-        for (View chip : new View[]{wifiButton, settingsButton}) {
-            FocusScale.bind(chip, chip, topScale, 0f, 4f, 160L, 120L,
-                    new android.view.animation.DecelerateInterpolator(), null, false);
-            FocusScale.bindPressFeedback(chip, chip, topScale);
-        }
+        FocusScale.bind(wifiButton, wifiButton, topScale, 0f, 4f, 160L, 120L,
+                new android.view.animation.DecelerateInterpolator(), null, false);
+        FocusScale.bindPressFeedback(wifiButton, wifiButton, topScale);
+        ControlCenterMotion.bind(settingsButton, findViewById(R.id.ccTopGlyph),
+                ControlCenterMotion.Motion.CAPSULE, null);
         updateWifiChip();
 
         handler.post(clockTick);
@@ -722,8 +739,7 @@ public class MainActivity extends Activity {
         scheduleSlideshow();
         applyNightDim();
         scheduleAmbient();
-        applyUpdateBadge(prefs.getBoolean(KEY_UPDATE_AVAILABLE, false));
-        maybeAutoCheckUpdates();
+        applyUpdateBadge(confirmedUpdateAvailable());
         handler.post(this::maybePromptDisplayType);
     }
 
@@ -766,6 +782,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         activityResumed = true;
+        maybeAutoCheckUpdates();
+        PhoneOptimizer.reconcileOnResume(this);
         if (packagesChanged && !appsLoading) loadAppsAsync(null);
         handler.removeCallbacks(clockTick);
         handler.post(clockTick);
@@ -788,6 +806,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        handler.removeCallbacks(updateCheckTick);
+        // The home surface cannot complete a visual transition once Android backgrounds it.
+        if (hubDialog != null && hubDialog.isShowing()) hubDialog.dismiss();
         if (dynamicIsland != null) dynamicIsland.pauseTicker();
         finishHomePreview(false, false);
         if (dockContextDialog != null) dockContextDialog.dismiss();
@@ -893,10 +914,13 @@ public class MainActivity extends Activity {
         FrameLayout root = (FrameLayout) rootView;
         TreeView tv = new TreeView(this);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dpToPx(238), dpToPx(295));
-        lp.gravity = Gravity.BOTTOM | Gravity.END;
+        lp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
         lp.rightMargin = dpToPx(18);
         lp.bottomMargin = dpToPx(6);
-        root.addView(tv, lp);
+        // Keep the entire tree and its animated lights behind the dock and all UI.
+        int uiIndex = root.indexOfChild(uiSafeContainer);
+        int wallpaperIndex = root.indexOfChild(staticWallpaperView);
+        root.addView(tv, uiIndex >= 0 ? uiIndex : Math.max(0, wallpaperIndex + 1), lp);
         treeView = tv;
     }
 
@@ -1253,21 +1277,20 @@ public class MainActivity extends Activity {
         return Math.min(dockSizeMaxDp(), HomeComposition.defaultDockSizeDp(homeLayout()));
     }
 
-    private int dockSizeDp() {
+    private int dockItemCount() {
+        Set<String> available = dockAvailableKeys();
+        int count = 1; // The All Apps tile is part of the shelf, too.
+        for (String key : favorites) if (available.contains(key)) count++;
+        return count;
+    }
+
+    private DockGeometry.Metrics dockMetrics(int width, int count) {
         int max = dockSizeMaxDp();
-        return namedSizeValue(KEY_DOCK_SIZE, dockSizeDefaultDp(), Math.min(48, max), max);
-    }
-
-    private int dockCellWidthPx() {
-        return DockGeometry.cellExtent(dpToPx(dockSizeDp()));
-    }
-
-    private int dockCellHeightPx() {
-        return DockGeometry.cellExtent(dpToPx(dockSizeDp()));
-    }
-
-    private int dockGapPx() {
-        return Math.round(dpToPx("compact".equals(homeLayout()) ? 10 : 16) * dockSizeDp() / 66f);
+        int[] levels = com.liquidglasstv.launcher.ui.InlineEdit.sizeLevels(Math.min(48, max), max);
+        int level = com.liquidglasstv.launcher.ui.InlineEdit.nearestLevel(levels,
+                visualInt(KEY_DOCK_SIZE, dockSizeDefaultDp()));
+        return DockGeometry.responsive(width, count, dpToPx(levels[0]), dpToPx(levels[levels.length - 1]),
+                level, levels.length, getResources().getDisplayMetrics().density, "compact".equals(homeLayout()));
     }
 
     private Typeface clockTypeface() {
@@ -1454,6 +1477,7 @@ public class MainActivity extends Activity {
         if (homeControlPanel == null) return;
         View panel = homeControlPanel;
         TextView memoryStatus = panel.findViewById(R.id.ccMemoryStatus);
+        ControlCenterSsid.bind(panel.findViewById(R.id.ccWifiStatus));
         updateInlineControlCenter();
         bindControlCenterTile(panel, R.id.ccWifi, R.id.ccGlyphWifi, ControlCenterMotion.Motion.WIFI, null);
         bindControlCenterTile(panel, R.id.ccBluetooth, R.id.ccGlyphBluetooth, ControlCenterMotion.Motion.BLUETOOTH, null);
@@ -1493,9 +1517,9 @@ public class MainActivity extends Activity {
     private void updateInlineControlCenter() {
         if (homeControlPanel == null) return;
         TextView ccWifi = homeControlPanel.findViewById(R.id.ccWifiStatus);
-        if (wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText())
-                && !"Wi-Fi".contentEquals(wifiText.getText())) ccWifi.setText(wifiText.getText());
-        else ccWifi.setText(R.string.cc_wifi_settings);
+        ControlCenterSsid.set(ccWifi, wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText())
+                && !"Wi-Fi".contentEquals(wifiText.getText()) ? wifiText.getText()
+                : getString(R.string.cc_wifi_settings));
         TextView memoryStatus = homeControlPanel.findViewById(R.id.ccMemoryStatus);
         ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
         if (am != null) {
@@ -1554,6 +1578,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         activityResumed = false;
+        handler.removeCallbacks(updateCheckTick);
         weatherFetchGeneration.incrementAndGet();
         finishHomePreview(false, false);
         webSessionGeneration++;
@@ -1674,6 +1699,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (homePreview != null) finishHomePreview(false, true);
+        else closeControlCenter(false);
     }
 
     @Override
@@ -1683,12 +1709,14 @@ public class MainActivity extends Activity {
         
         dismissActiveDialogs();
         if (dynamicIsland != null) dynamicIsland.refresh();
+        maybeAutoCheckUpdates();
     }
 
     private void dismissActiveDialogs() {
         finishHomePreview(false, false);
         homeGeneration++;
         appsCallbacks.clear();
+        if (closeControlCenter(true)) return;
         launcherDialogs.dismissAll();
         if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) hideAmbient();
     }
@@ -2224,9 +2252,8 @@ public class MainActivity extends Activity {
         }
         int pillRes = weatherDarkText ? R.drawable.pill_bg_dark : R.drawable.pill_bg;
         View wifi = findViewById(R.id.wifiButton);
-        View cp = findViewById(R.id.settingsButton);
         if (wifi != null) wifi.setBackgroundResource(pillRes);
-        if (cp != null) cp.setBackgroundResource(pillRes);
+        // The Control Center shortcut keeps its own compact translucent switch capsule.
     }
 
     private void registerPackageChanges() {
@@ -2727,10 +2754,16 @@ public class MainActivity extends Activity {
                 new FocusScale.ExtraListener() {
                     @Override public void onFocus(View v, boolean hasFocus) {
                         boolean animOn = AnimPolicy.enabled(MainActivity.this);
+                        if (!hasFocus) edge.cancelSweep();
                         edge.setAlpha(hasFocus ? 255 : 0);
-                        boolean rich = DeviceProfile.get(MainActivity.this).tier() == DeviceProfile.Tier.HIGH;
                         edge.setAmbientGlow(accent, hasFocus ? 0.65f : 0f, false);
-                        if (hasFocus && animOn && rich) edge.triggerSweep();
+                        // One inexpensive rounded-icon reflection on a genuine home focus
+                        // acquisition, not on every settings-preview rebuild. It runs in
+                        // all graphics modes, but not when reduced motion disables animation.
+                        if (DockGeometry.startFocusReflection(hasFocus, animOn, rebuildingDock,
+                                homePreview != null, hasWindowFocus(), v.getParent() == favoritesContainer)) {
+                            edge.triggerSweep();
+                        }
                         if (hasFocus) frame.setTranslationX(0f);
                         if (hasFocus) scrollDockToFocused(v);
                         if (v.getParent() == favoritesContainer) updateFocusedDockLabel();
@@ -2791,8 +2824,11 @@ public class MainActivity extends Activity {
     /** Spring bounce of the whole dock when hitting its left or right edge. */
     private void bounceDockEdge(boolean leftEdge) {
         if (favoritesContainer == null || !AnimPolicy.enabled(this)
-                || DeviceProfile.get(this).tier() == DeviceProfile.Tier.LOW) return;
-        float shift = (leftEdge ? 12f : -12f) * getResources().getDisplayMetrics().density;
+                || DeviceProfile.get(this).tier() == DeviceProfile.Tier.LOW
+                || renderedDockMetrics == null || renderedDockMetrics.scrolling) return;
+        // Never translate a full tile outside the finite viewport.
+        float shift = (leftEdge ? 1f : -1f) * Math.min(dpToPx(8),
+                renderedDockMetrics.horizontalPadding * .5f);
         favoritesContainer.animate().cancel();
         favoritesContainer.animate()
                 .translationX(shift)
@@ -2814,14 +2850,15 @@ public class MainActivity extends Activity {
         String previousKey = previous != null && previous.getTag() instanceof AppInfo
                 ? ((AppInfo) previous.getTag()).key : null;
         boolean hadDockFocus = previous != null;
-        float density = getResources().getDisplayMetrics().density;
-        int dock = dockSizeDp();
-        float ratio = dock / 66f;
-        int pad = dockPaddingPx();
+        DockGeometry.Metrics metrics = dockMetrics(contentWidthPx(), dockItemCount());
+        renderedDockMetrics = metrics;
+        rebuildingDock = true;
         if (dockFocusLabel != null) dockFocusLabel.clearLabel();
         favoritesContainer.setBackground(glassSurface(26, visualInt(KEY_GLASS_OPACITY, 78)));
         favoritesContainer.setForeground(null);
-        favoritesContainer.setPadding(pad, pad, pad, pad);
+        favoritesContainer.setPadding(metrics.horizontalPadding, metrics.verticalPadding,
+                metrics.horizontalPadding, metrics.verticalPadding);
+        ((android.widget.HorizontalScrollView) favoritesScroll).setSmoothScrollingEnabled(false);
         favoritesContainer.removeAllViews();
         Map<String, AppInfo> byKey = new HashMap<String, AppInfo>();
         for (AppInfo app : apps) byKey.put(app.key, app);
@@ -2830,23 +2867,23 @@ public class MainActivity extends Activity {
         for (String key : order) {
             AppInfo app = byKey.get(key);
             if (app == null) continue;
-            View item = makeDockView(app);
+            View item = makeDockView(app, metrics.icon);
             if (previewOrder && key.equals(dockOrderEdit.selected())) {
                 // Keep the selected item identifiable even though focus is in the popup.
                 GradientDrawable outline = new GradientDrawable();
                 outline.setColor(Color.TRANSPARENT);
-                outline.setCornerRadius(AppleIcons.cornerRadius(dpToPx(dock)));
+                outline.setCornerRadius(AppleIcons.cornerRadius(metrics.icon));
                 outline.setStroke(dpToPx(3), 0xFFF7FCFF);
                 item.findViewById(R.id.dockIconFrame).setForeground(outline);
             }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dockCellWidthPx(), dockCellHeightPx());
-            lp.setMargins(0, 0, dockGapPx(), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(metrics.icon, metrics.icon);
+            lp.setMargins(0, 0, metrics.gap, 0);
             item.setLayoutParams(lp);
             if (item.getId() == View.NO_ID) item.setId(View.generateViewId());
             favoritesContainer.addView(item);
         }
-        View allAppsTile = makeAllAppsTile(dpToPx(dock), ratio);
-        LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(dockCellWidthPx(), dockCellHeightPx());
+        View allAppsTile = makeAllAppsTile(metrics.icon);
+        LinearLayout.LayoutParams allLp = new LinearLayout.LayoutParams(metrics.icon, metrics.icon);
         allLp.setMargins(0, 0, 0, 0);
         allAppsTile.setLayoutParams(allLp);
         favoritesContainer.addView(allAppsTile);
@@ -2871,11 +2908,10 @@ public class MainActivity extends Activity {
             }
             restore.requestFocus();
         }
-        favoritesScroll.post(new Runnable() {
-            @Override public void run() {
-                centerDockScroll();
-                if (dockEditIsCurrent()) focusDockItem(dockOrderEdit.selected(), 0, false);
-            }
+        rebuildingDock = false;
+        favoritesScroll.post(() -> {
+            centerDockScroll();
+            alignDockViewport();
         });
     }
 
@@ -2884,7 +2920,7 @@ public class MainActivity extends Activity {
         if (favoritesScroll != null && favoritesContainer != null) requestHomeLayout();
     }
 
-    private View makeAllAppsTile(final int dockPx, final float ratio) {
+    private View makeAllAppsTile(final int dockPx) {
         View view = LayoutInflater.from(this).inflate(R.layout.dock_item, null);
         view.setId(View.generateViewId());
         FrameLayout frame = view.findViewById(R.id.dockIconFrame);
@@ -2911,23 +2947,41 @@ public class MainActivity extends Activity {
         return view;
     }
 
-    private void scrollDockToFocused(View v) {
-        if (favoritesScroll == null || v == null) return;
-        int[] childLoc = new int[2];
-        int[] scrollLoc = new int[2];
-        v.getLocationInWindow(childLoc);
-        favoritesScroll.getLocationInWindow(scrollLoc);
-        int targetX = favoritesScroll.getScrollX() + childLoc[0] - scrollLoc[0] + v.getWidth() / 2 - favoritesScroll.getWidth() / 2;
-        android.widget.HorizontalScrollView dock = (android.widget.HorizontalScrollView) favoritesScroll;
-        if (AnimPolicy.enabled(this)) dock.smoothScrollTo(Math.max(0, targetX), 0);
-        else dock.scrollTo(Math.max(0, targetX), 0);
+    private void alignDockViewport() {
+        if (favoritesScroll == null || favoritesContainer == null) return;
+        if (dockEditIsCurrent()) {
+            focusDockItem(dockOrderEdit.selected(), 0, false);
+            return;
+        }
+        View focused = favoritesContainer.findFocus();
+        if (focused != null && focused.getParent() == favoritesContainer) {
+            scrollDockToFocused(focused);
+        } else if (renderedDockMetrics != null && !renderedDockMetrics.scrolling) {
+            favoritesScroll.scrollTo(0, 0);
+        }
     }
 
-    private View makeDockView(final AppInfo app) {
+    private void scrollDockToFocused(View v) {
+        if (favoritesScroll == null || v == null || favoritesContainer == null
+                || v.getParent() != favoritesContainer || renderedDockMetrics == null) return;
+        DockGeometry.Metrics metrics = renderedDockMetrics;
+        int index = favoritesContainer.indexOfChild(v);
+        if (index < 0) return;
+        int targetX = metrics.scrollForFocus(index);
+        // Overflow is a whole-cell viewport: move atomically by the stride so the
+        // remote never parks the shelf with a clipped half icon at either edge.
+        favoritesScroll.scrollTo(targetX, 0);
+        favoritesScroll.post(() -> {
+            if (renderedDockMetrics == metrics && v.getParent() == favoritesContainer
+                    && (v.hasFocus() || (dockEditIsCurrent() && v.getTag() instanceof AppInfo
+                    && dockOrderEdit.selected().equals(((AppInfo) v.getTag()).key)))) {
+                favoritesScroll.scrollTo(targetX, 0);
+            }
+        });
+    }
+
+    private View makeDockView(final AppInfo app, final int dockPx) {
         View view = LayoutInflater.from(this).inflate(R.layout.dock_item, null);
-        int dock = dockSizeDp();
-        int dockPx = dpToPx(dock);
-        float ratio = dock / 66f;
         View frame = view.findViewById(R.id.dockIconFrame);
         frame.setLayoutParams(new FrameLayout.LayoutParams(dockPx, dockPx, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         frame.setForeground(new GlassEdgeDrawable(getResources().getDisplayMetrics().density, 1, 80, 0));
@@ -2975,23 +3029,33 @@ public class MainActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && favoritesContainer != null) {
+            for (int i = 0; i < favoritesContainer.getChildCount(); i++) {
+                View frame = favoritesContainer.getChildAt(i).findViewById(R.id.dockIconFrame);
+                if (frame != null && frame.getForeground() instanceof GlassEdgeDrawable) {
+                    ((GlassEdgeDrawable) frame.getForeground()).cancelSweep();
+                }
+            }
+        }
         updateFocusedDockLabel();
     }
 
     private void migrateWallpaperSelection() {
-        String key = "wallpaper_static_28";
+        String key = "wallpaper_static_21";
         if (prefs.getBoolean(key, false)) return;
+        boolean previous28 = prefs.getBoolean("wallpaper_static_28", false);
         boolean expanded = prefs.getBoolean("wallpaper_collection_38", false);
         SharedPreferences.Editor edit = prefs.edit();
         if (prefs.contains(KEY_WALLPAPER)) {
-            edit.putInt(KEY_WALLPAPER, WallpaperSelection.migrateIndex(
-                    prefs.getInt(KEY_WALLPAPER, -1), expanded));
+            edit.putInt(KEY_WALLPAPER, WallpaperSelection.migrateCatalogIndex(
+                    prefs.getInt(KEY_WALLPAPER, -1), previous28, expanded));
         }
         if (prefs.contains(KEY_SLIDESHOW_SET)) {
-            edit.putString(KEY_SLIDESHOW_SET, WallpaperSelection.migrateSlideshow(
-                    prefs.getString(KEY_SLIDESHOW_SET, ""), expanded));
+            edit.putString(KEY_SLIDESHOW_SET, WallpaperSelection.migrateCatalogSlideshow(
+                    prefs.getString(KEY_SLIDESHOW_SET, ""), previous28, expanded));
         }
-        edit.putBoolean("wallpaper_collection_38", true).putBoolean(key, true).apply();
+        edit.putBoolean("wallpaper_collection_38", true)
+                .putBoolean("wallpaper_static_28", true).putBoolean(key, true).apply();
     }
 
     private List<Integer> slideshowSelection() {
@@ -3239,28 +3303,23 @@ public class MainActivity extends Activity {
             dock.removeAllViews();
             Map<String, AppInfo> byKey = new HashMap<String, AppInfo>();
             for (AppInfo app : apps) byKey.put(app.key, app);
-            int n = 0;
+            DockGeometry.Metrics metrics = dockMetrics(previewW, dockItemCount());
             for (String key : favorites) {
                 AppInfo app = byKey.get(key);
                 if (app == null) continue;
-                View item = makeDockView(app);
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dockCellWidthPx(), dockCellHeightPx());
-                ilp.setMargins(0, 0, dockGapPx(), 0);
+                View item = makeDockView(app, metrics.icon);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(metrics.icon, metrics.icon);
+                ilp.setMargins(0, 0, metrics.gap, 0);
                 item.setLayoutParams(ilp);
                 dock.addView(item);
-                if (++n >= 8) break;
             }
-            View all = makeAllAppsTile(dpToPx(dockSizeDp()), dockSizeDp() / 66f);
-            dock.addView(all, new LinearLayout.LayoutParams(dockCellWidthPx(), dockCellHeightPx()));
-            int pad = dockPaddingPx();
-            dock.setPadding(pad, pad, pad, pad);
-            dock.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            View all = makeAllAppsTile(metrics.icon);
+            dock.addView(all, new LinearLayout.LayoutParams(metrics.icon, metrics.icon));
+            dock.setPadding(metrics.horizontalPadding, metrics.verticalPadding,
+                    metrics.horizontalPadding, metrics.verticalPadding);
             View previewDock = mini.findViewById(R.id.favoritesScroll);
-            int viewport = DockGeometry.viewportWidth(previewW, dock.getMeasuredWidth(),
-                    dockCellWidthPx() + 2 * pad, HomeComposition.dockWidthFraction(homeLayout()));
             if (previewDock != null) placeHome(previewDock, DockGeometry.place(previewW, previewH,
-                    viewport, dockCellHeightPx() + 2 * pad,
+                    metrics.viewport, metrics.height(),
                     homePosition(KEY_DOCK_X), homePosition(KEY_DOCK_Y),
                     dockLabelClearancePx(), dockBottomMarginPx()), false);
         }
@@ -4408,8 +4467,8 @@ public class MainActivity extends Activity {
                     "balanced", new String[]{"lite", "balanced", "ultra"},
                     remoteStrings(R.string.performance_lite, R.string.performance_balanced, R.string.performance_ultra),
                     this::applyGraphicsMode);
-            settingsRow(performance, getString(R.string.lgt_112), null, R.drawable.ic_cc_memory, true, dialog,
-                    () -> showOptimizerDialog(dialog));
+            settingsRow(performance, getString(R.string.phone_optimizer_title), null, R.drawable.ic_cc_memory, true, dialog,
+                    () -> showOptimizerGuide(0));
 
         } else {
             LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_105));
@@ -4446,99 +4505,61 @@ public class MainActivity extends Activity {
 
     
 
-    private boolean optimizerLoading;
-
-    private void showOptimizerDialog(final AlertDialog owner) {
-        if (optimizerLoading) {
-            GlassToast.makeText(this, R.string.optimizer_busy, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        optimizerLoading = true;
-        new Thread(() -> {
-            try {
-                List<SystemOptimizer.Candidate> visual = SystemOptimizer.visualPlan(getApplicationContext());
-                List<SystemOptimizer.Candidate> restore = SystemOptimizer.restorePlan(getApplicationContext());
-                handler.post(() -> {
-                    optimizerLoading = false;
-                    if (!optimizerOwnerVisible(owner)) return;
-                    LinearLayout shell = optimizerShell(getString(R.string.lgt_112));
-                    LinearLayout actions = optimizerContent(shell);
-                    AlertDialog d = launcherDialogs.builder(this).setView(shell).create();
-                    optimizerAction(actions, R.string.optimizer_visual_mode, R.string.optimizer_visual_help,
-                            () -> { d.dismiss(); showVisualOptimizerDialog(visual); });
-                    optimizerAction(actions, R.string.optimizer_disable_mode, R.string.optimizer_disable_help,
-                            () -> { d.dismiss(); checkSystemOptimizer(owner); });
-                    optimizerAction(actions, R.string.optimizer_restore_mode, R.string.optimizer_restore_help,
-                            () -> { d.dismiss(); showRecordedRestoreDialog(restore); });
-                    showOptimizerGlass(d);
-                });
-            } catch (RuntimeException error) {
-                handler.post(() -> optimizerCheckFailed(owner));
-            }
-        }, "optimizer-list").start();
-    }
-
-    private boolean optimizerOwnerVisible(AlertDialog owner) {
-        return !isFinishing() && !isDestroyed() && activityResumed && owner != null && owner.isShowing();
-    }
-
-    private void optimizerCheckFailed(AlertDialog owner) {
-        optimizerLoading = false;
-        if (optimizerOwnerVisible(owner)) {
-            GlassToast.makeText(this, R.string.optimizer_check_failed, Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private LinearLayout optimizerShell(String title) {
+    /**
+     * TV-side optimizer is a compact guide, never a package selection or a root command.
+     * Each optional ADB instruction is one step; the QR-based manual mode works without ADB.
+     */
+    private void showOptimizerGuide(int step) {
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackgroundResource(R.drawable.home_settings_panel);
         shell.setPadding(dpToPx(18), dpToPx(14), dpToPx(18), dpToPx(16));
+        int[] titles = {R.string.phone_optimizer_title, R.string.phone_optimizer_developer_title,
+                R.string.phone_optimizer_wireless_title, R.string.phone_optimizer_pair_title};
+        int[] messages = {R.string.phone_optimizer_intro, R.string.phone_optimizer_developer_text,
+                R.string.phone_optimizer_wireless_text, R.string.phone_optimizer_pair_text};
+        step = Math.max(0, Math.min(3, step));
+        final int current = step;
         TextView heading = new TextView(this);
-        heading.setText(title);
+        heading.setText(titles[step]);
         heading.setTextSize(22);
         heading.setTextColor(Color.WHITE);
         heading.setTypeface(null, Typeface.BOLD);
         heading.setPadding(dpToPx(8), dpToPx(4), dpToPx(8), dpToPx(12));
         shell.addView(heading);
-        return shell;
-    }
-
-    private LinearLayout optimizerContent(LinearLayout shell) {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setFocusable(false);
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(body);
-        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        return body;
-    }
-
-    private void optimizerAction(LinearLayout body, int title, int help, Runnable action) {
-        LinearLayout row = settingsRowBase(body, getString(title), null, 0, true);
-        row.setOnClickListener(v -> action.run());
-        if (help != 0) settingsNote(body, getString(help));
-    }
-
-    private void showOptimizerGlass(AlertDialog dialog) {
-        lastModalDialog = dialog;
-        dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.getWindow().setLayout(Math.min(dpToPx(640), getResources().getDisplayMetrics().widthPixels - dpToPx(32)),
-                    Math.min(dpToPx(440), getResources().getDisplayMetrics().heightPixels - dpToPx(32)));
+        if (step > 0) settingsNote(shell, getString(R.string.phone_optimizer_step, step));
+        settingsNote(shell, getString(messages[step]));
+        if (step == 0) settingsNote(shell, getString(R.string.phone_optimizer_no_adb));
+        AlertDialog guide = launcherDialogs.builder(this).setView(shell).create();
+        LinearLayout next = settingsRowBase(shell, getString(step == 0 || step == 3
+                        ? R.string.phone_optimizer_qr : R.string.phone_optimizer_next),
+                null, R.drawable.ic_tab_home, true);
+        next.setOnClickListener(v -> {
+            guide.dismiss();
+            if (current == 0 || current == 3) showWebSettings();
+            else showOptimizerGuide(current + 1);
+        });
+        if (step == 0) {
+            LinearLayout optional = settingsRowBase(shell, getString(R.string.phone_optimizer_adb_guide), null,
+                    R.drawable.ic_cc_settings, true);
+            optional.setOnClickListener(v -> { guide.dismiss(); showOptimizerGuide(1); });
+        } else {
+            // Back returns to the preceding instruction instead of opening any technical list.
+            guide.setOnKeyListener((d, key, event) -> {
+                if (key == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_DOWN) {
+                    guide.dismiss(); showOptimizerGuide(current - 1); return true;
+                }
+                return false;
+            });
         }
-    }
-
-    private void showVisualOptimizerDialog(List<SystemOptimizer.Candidate> visual) {
-        Set<String> existing = visualHiddenPackages();
-        boolean legacy = prefs.getBoolean(KEY_HIDE_BLOAT, false);
-        boolean[] checked = new boolean[visual.size()];
-        for (int i = 0; i < checked.length; i++) {
-            checked[i] = existing != null ? existing.contains(visual.get(i).pkg) : legacy;
+        lastModalDialog = guide;
+        guide.show();
+        if (guide.getWindow() != null) {
+            guide.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            guide.getWindow().setLayout(Math.min(dpToPx(640), getResources().getDisplayMetrics().widthPixels - dpToPx(32)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
         }
-        showOptimizerSelection(visual, checked, true, false);
+        next.requestFocus();
     }
 
     private Set<String> visualHiddenPackages() {
@@ -4551,125 +4572,6 @@ public class MainActivity extends Activity {
         } catch (ClassCastException invalidBackup) {
             return new HashSet<>();
         }
-    }
-
-    private void saveVisualHidden(Set<String> selected) {
-        prefs.edit().putStringSet(KEY_VISUALLY_HIDDEN_PACKAGES, new HashSet<>(selected))
-                .putBoolean(KEY_HIDE_BLOAT, false).apply();
-        loadAppsAsync(null);
-        GlassToast.makeText(this, R.string.optimizer_visual_saved, Toast.LENGTH_LONG).show();
-    }
-
-    private void checkSystemOptimizer(final AlertDialog owner) {
-        if (optimizerLoading) return;
-        optimizerLoading = true;
-        GlassToast.makeText(this, R.string.lgt_131, Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            try {
-                boolean full = SystemOptimizer.canDisableSystemApps(getApplicationContext());
-                List<SystemOptimizer.Candidate> plan = full
-                        ? SystemOptimizer.plan(getApplicationContext()) : new ArrayList<>();
-                handler.post(() -> {
-                    optimizerLoading = false;
-                    if (!optimizerOwnerVisible(owner)) return;
-                    if (full) showOptimizerPlanDialog(plan);
-                    else {
-                        LinearLayout shell = optimizerShell(getString(R.string.optimizer_disable_mode));
-                        LinearLayout info = optimizerContent(shell);
-                        settingsNote(info, getString(R.string.optimizer_no_privilege));
-                        AlertDialog d = launcherDialogs.builder(this).setView(shell).create();
-                        settingsNote(info, getString(R.string.dialog_back_hint));
-                        showOptimizerGlass(d);
-                    }
-                });
-            } catch (RuntimeException error) {
-                handler.post(() -> optimizerCheckFailed(owner));
-            }
-        }, "optimizer-capability").start();
-    }
-
-    private void showOptimizerPlanDialog(List<SystemOptimizer.Candidate> plan) {
-        showSystemOptimizerSelection(plan, false);
-    }
-
-    private void showRecordedRestoreDialog(List<SystemOptimizer.Candidate> plan) {
-        showSystemOptimizerSelection(plan, true);
-    }
-
-    private void showSystemOptimizerSelection(List<SystemOptimizer.Candidate> plan, boolean restore) {
-        boolean[] checked = new boolean[plan.size()];
-        if (restore) java.util.Arrays.fill(checked, true);
-        showOptimizerSelection(plan, checked, false, restore);
-    }
-
-    private void showOptimizerSelection(List<SystemOptimizer.Candidate> plan, boolean[] checked,
-                                        boolean visual, boolean restore) {
-        int title = visual ? R.string.optimizer_visual_title :
-                restore ? R.string.optimizer_restore_title : R.string.optimizer_disable_title;
-        LinearLayout shell = optimizerShell(getString(title));
-        settingsNote(shell, getString(visual ? R.string.optimizer_visual_help :
-                restore ? R.string.optimizer_restore_help : R.string.optimizer_disable_help));
-        LinearLayout content = optimizerContent(shell);
-        AlertDialog d = launcherDialogs.builder(this).setView(shell).create();
-        if (plan.isEmpty()) settingsNote(content, getString(visual ? R.string.optimizer_no_visual :
-                restore ? R.string.optimizer_no_records : R.string.lgt_132));
-        for (int i = 0; i < plan.size(); i++) {
-            final int idx = i;
-            LinearLayout row = settingsRowBase(content, plan.get(i).toString(), null, 0, false);
-            android.widget.CheckBox box = new android.widget.CheckBox(this);
-            box.setFocusable(false);
-            box.setClickable(false);
-            box.setChecked(checked[i]);
-            row.addView(box, new LinearLayout.LayoutParams(-2,-2));
-            row.setOnClickListener(v -> {
-                checked[idx] = !checked[idx];
-                box.setChecked(checked[idx]);
-                if (visual) {
-                    Set<String> selected = new HashSet<>();
-                    for (int j = 0; j < checked.length; j++) if (checked[j]) selected.add(plan.get(j).pkg);
-                    saveVisualHidden(selected);
-                }
-            });
-        }
-        if (visual) optimizerAction(shell, R.string.optimizer_visual_clear, 0,
-                () -> { d.dismiss(); saveVisualHidden(new HashSet<>()); });
-        if (!visual && !plan.isEmpty()) optimizerAction(shell,
-                restore ? R.string.optimizer_restore_apply : R.string.optimizer_disable_apply,
-                0, () -> {
-                    List<SystemOptimizer.Candidate> selected = new ArrayList<>();
-                    for (int i = 0; i < checked.length; i++) if (checked[i]) selected.add(plan.get(i));
-                    if (selected.isEmpty()) {
-                        GlassToast.makeText(this, R.string.optimizer_select_one, Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    d.dismiss();
-                    applySystemOptimizer(selected, restore);
-                });
-        showOptimizerGlass(d);
-    }
-
-    private void applySystemOptimizer(List<SystemOptimizer.Candidate> selected, boolean restore) {
-        if (optimizerLoading) return;
-        optimizerLoading = true;
-        GlassToast.makeText(this, R.string.optimizer_busy, Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            SystemOptimizer.Result result;
-            try {
-                result = restore ? SystemOptimizer.restore(getApplicationContext(), selected)
-                        : SystemOptimizer.disable(getApplicationContext(), selected);
-            } catch (RuntimeException error) { result = SystemOptimizer.Result.FAILED; }
-            final SystemOptimizer.Result outcome = result;
-            handler.post(() -> {
-                optimizerLoading = false;
-                if (isFinishing() || isDestroyed()) return;
-                int message = outcome == SystemOptimizer.Result.OK
-                        ? (restore ? R.string.lgt_139 : R.string.lgt_136)
-                        : outcome == SystemOptimizer.Result.NO_PRIVILEGE
-                        ? R.string.optimizer_no_privilege : (restore ? R.string.lgt_140 : R.string.lgt_138);
-                GlassToast.makeText(this, message, Toast.LENGTH_LONG).show();
-                loadAppsAsync(null);
-            });
-        }, "optimizer-apply").start();
     }
 
     private String receiverName() {
@@ -4780,6 +4682,10 @@ public class MainActivity extends Activity {
     private void applyUpdateBadge(boolean available) {
         int vis = available ? View.VISIBLE : View.GONE;
         if (settingsBadge != null) settingsBadge.setVisibility(vis);
+        View shortcut = findViewById(R.id.settingsButton);
+        if (shortcut != null) shortcut.setContentDescription(available
+                ? getString(R.string.control_center) + " — " + getString(R.string.lgt_191)
+                : getString(R.string.control_center));
         if (ccUpdatesBadge != null) ccUpdatesBadge.setVisibility(vis);
         if (homeControlPanel != null) {
             View badge = homeControlPanel.findViewById(R.id.ccUpdatesBadge);
@@ -4787,135 +4693,102 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static int[] versionParts(String s) {
-        if (s == null) return new int[0];
-        String t = s.trim().replaceAll("^v", "").replaceAll("[^0-9.]", "");
-        if (t.isEmpty()) return new int[0];
-        String[] p = t.split("\\.");
-        int[] out = new int[p.length];
-        for (int i = 0; i < p.length; i++) {
-            try { out[i] = Integer.parseInt(p[i]); } catch (Exception ignored) { out[i] = 0; }
+    private boolean confirmedUpdateAvailable() {
+        return prefs.getBoolean(KEY_UPDATE_AVAILABLE, false)
+                && UpdateCheckPolicy.isNewer(prefs.getString(KEY_UPDATE_VERSION, ""),
+                    prefs.getInt(KEY_UPDATE_CODE, -1), APP_VERSION, APP_VERSION_CODE)
+                && UpdateCheckPolicy.validDownload(prefs.getString(KEY_UPDATE_APK_URL, ""),
+                    prefs.getString(KEY_UPDATE_SHA256, ""));
+    }
+
+    private SharedPreferences.Editor removeConfirmedUpdate(SharedPreferences.Editor edit) {
+        return edit.putBoolean(KEY_UPDATE_AVAILABLE, false).remove(KEY_UPDATE_VERSION)
+                .remove(KEY_UPDATE_CODE).remove(KEY_UPDATE_CHANGELOG)
+                .remove(KEY_UPDATE_APK_URL).remove(KEY_UPDATE_SHA256).remove(KEY_UPDATE_SIZE);
+    }
+
+    private UpdateCheckPolicy.Status currentUpdateStatus() {
+        if (UPDATE_DOWNLOAD_RUNNING.get()) return UpdateCheckPolicy.Status.DOWNLOADING;
+        if (UPDATE_CHECK_RUNNING.get()) return UpdateCheckPolicy.Status.CHECKING;
+        String result = prefs.getString(KEY_UPDATE_CHECK_RESULT, "");
+        if (UpdateCheckPolicy.Status.ERROR.name().equals(result)) return UpdateCheckPolicy.Status.ERROR;
+        if (confirmedUpdateAvailable()) return UpdateCheckPolicy.Status.AVAILABLE;
+        if (UpdateCheckPolicy.Status.LATEST.name().equals(result)) return UpdateCheckPolicy.Status.LATEST;
+        return UpdateCheckPolicy.Status.UNKNOWN;
+    }
+
+    private void refreshSoftwareUpdateScreen() {
+        boolean confirmed = confirmedUpdateAvailable();
+        applyUpdateBadge(confirmed);
+        if (updateScreen != null && updateScreenDialog != null && updateScreenDialog.isShowing()) {
+            updateScreen.render(currentUpdateStatus(),
+                    confirmed ? prefs.getString(KEY_UPDATE_VERSION, "") : null);
         }
-        return out;
     }
 
-    private boolean versionNewer(String remote, String local) {
-        return Version.parse(remote).isNewerThan(Version.parse(local));
-    }
-
-    private JSONObject fetchLatestRelease() throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(GITHUB_RELEASES_URL).openConnection();
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(15000);
-        conn.setRequestProperty("User-Agent", "LiquidGlassTV");
-        conn.setRequestProperty("Accept", "application/vnd.github+json");
-        int code = conn.getResponseCode();
-        if (code != 200) throw new Exception("HTTP " + code);
-        BufferedReader r = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = r.readLine()) != null) sb.append(line);
-        r.close();
-        conn.disconnect();
-        return new JSONObject(sb.toString());
-    }
-
+    /** Foreground-only schedule; every hour from last attempted request, success or failure. */
     private void maybeAutoCheckUpdates() {
-        if (prefs.getBoolean(KEY_UPDATE_AVAILABLE, false)) {
-            int code = prefs.getInt(KEY_UPDATE_CODE, -1);
-            boolean stillNewer = code > 0
-                    ? code > APP_VERSION_CODE
-                    : versionNewer(prefs.getString(KEY_UPDATE_VERSION, ""), APP_VERSION);
-            if (stillNewer) return;
-            prefs.edit().putBoolean(KEY_UPDATE_AVAILABLE, false)
-                    .putLong(KEY_UPDATE_LAST_CHECK, 0L).apply();
-            applyUpdateBadge(false);
+        handler.removeCallbacks(updateCheckTick);
+        if (!activityResumed || isFinishing() || isDestroyed()) return;
+        // A prior release may now be installed after the package was restarted.
+        if (prefs.getBoolean(KEY_UPDATE_AVAILABLE, false) && !confirmedUpdateAvailable()) {
+            removeConfirmedUpdate(prefs.edit()).putLong(KEY_UPDATE_LAST_CHECK, 0L)
+                    .putLong(KEY_UPDATE_LAST_ATTEMPT, 0L).remove(KEY_UPDATE_CHECK_RESULT).apply();
         }
-        long last = prefs.getLong(KEY_UPDATE_LAST_CHECK, 0L);
-        if (System.currentTimeMillis() - last < UPDATE_CHECK_INTERVAL_MS) return;
-        checkForUpdates(false, null);
+        refreshSoftwareUpdateScreen();
+        if (UPDATE_CHECK_RUNNING.get() || UPDATE_DOWNLOAD_RUNNING.get()) {
+            // Another Activity instance owns the request. Never duplicate it; reobserve the result.
+            handler.postDelayed(updateCheckTick, 1000L);
+            return;
+        }
+        long last = prefs.getLong(KEY_UPDATE_LAST_ATTEMPT, prefs.getLong(KEY_UPDATE_LAST_CHECK, 0L));
+        // Upgrade from older check formats: get one authoritative status if no cached verified release.
+        if (!prefs.contains(KEY_UPDATE_CHECK_RESULT) && !confirmedUpdateAvailable()) last = 0L;
+        long delay = UpdateCheckPolicy.delayUntilDue(System.currentTimeMillis(), last);
+        if (delay == 0L) checkForUpdates();
+        else handler.postDelayed(updateCheckTick, delay);
     }
 
-    private void checkForUpdates(final boolean manual, final Runnable onDone) {
-        final long request = homeGeneration;
-        if (manual) GlassToast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
-        new Thread(new Runnable() {
-            @Override public void run() {
-                boolean available = false;
-                String error = null;
-                try {
-                    JSONObject rel = fetchLatestRelease();
-                    String vname = rel.optString("tag_name", "").replaceAll("^v", "").trim();
-                    if (vname.isEmpty()) vname = rel.optString("name", "").replaceAll("^v", "").trim();
-                    String notes = rel.optString("body", "");
-                    String apkUrl = "";
-                    String sha = "";
-                    JSONArray assets = rel.optJSONArray("assets");
-                    if (assets != null) {
-                        for (int i = 0; i < assets.length(); i++) {
-                            JSONObject a = assets.optJSONObject(i);
-                            if (a == null) continue;
-                            if (!a.optString("name", "").toLowerCase(Locale.ROOT).endsWith(".apk")) continue;
-                            apkUrl = a.optString("browser_download_url", "");
-                            String digest = a.optString("digest", "");
-                            if (digest.toLowerCase(Locale.ROOT).startsWith("sha256:")) {
-                                sha = digest.substring(7);
-                            }
-                            break;
-                        }
-                    }
-                    Version latest = Version.parse(vname);
-                    int remoteCode = Updater.parseVersionCode(notes);
-                    boolean newer = remoteCode > 0
-                            ? remoteCode > APP_VERSION_CODE
-                            : (latest.isValid() && latest.isNewerThan(Version.parse(APP_VERSION)));
-                    available = newer && apkUrl.startsWith("https://") && sha.length() == 64;
-                    if (newer && sha.length() != 64) {
-                        error = getString(R.string.lgt_143);
-                    } else if (!vname.isEmpty() && !newer && apkUrl.isEmpty()) {
-                        error = getString(R.string.lgt_144);
-                    }
-                    SharedPreferences.Editor e = prefs.edit();
-                    e.putBoolean(KEY_UPDATE_AVAILABLE, available);
-                    e.putLong(KEY_UPDATE_LAST_CHECK, System.currentTimeMillis());
-                    if (available) {
-                        e.putString(KEY_UPDATE_VERSION, vname);
-                        e.putInt(KEY_UPDATE_CODE, remoteCode);
-                        e.putString(KEY_UPDATE_CHANGELOG, notes);
-                        e.putString(KEY_UPDATE_APK_URL, apkUrl);
-                        e.putString(KEY_UPDATE_SHA256, sha);
-                    } else {
-                        e.remove(KEY_UPDATE_VERSION).remove(KEY_UPDATE_CODE)
-                                .remove(KEY_UPDATE_CHANGELOG)
-                                .remove(KEY_UPDATE_APK_URL).remove(KEY_UPDATE_SHA256);
-                    }
-                    e.apply();
-                } catch (Exception ex) {
-                    error = ex.getMessage();
+    private void checkForUpdates() {
+        if (UPDATE_DOWNLOAD_RUNNING.get() || !UPDATE_CHECK_RUNNING.compareAndSet(false,true)) {
+            maybeAutoCheckUpdates();
+            return;
+        }
+        prefs.edit().putLong(KEY_UPDATE_LAST_ATTEMPT,System.currentTimeMillis()).apply();
+        refreshSoftwareUpdateScreen();
+        final SharedPreferences updatePrefs = prefs;
+        new Thread(() -> {
+            try {
+                Updater.ReleaseInfo release = new Updater(getApplicationContext(),GITHUB_REPO).checkLatestRelease();
+                UpdateCheckPolicy.Status status = UpdateCheckPolicy.classify(release.versionName,
+                        release.versionCode, APP_VERSION, APP_VERSION_CODE, release.apkUrl, release.sha256);
+                SharedPreferences.Editor edit = updatePrefs.edit().putString(KEY_UPDATE_CHECK_RESULT,status.name())
+                        .putBoolean(KEY_UPDATE_AVAILABLE, UpdateCheckPolicy.badgeAfter(status,
+                                updatePrefs.getBoolean(KEY_UPDATE_AVAILABLE,false)));
+                if (status == UpdateCheckPolicy.Status.AVAILABLE) {
+                    edit.putBoolean(KEY_UPDATE_AVAILABLE,true)
+                            .putString(KEY_UPDATE_VERSION,release.versionName)
+                            .putInt(KEY_UPDATE_CODE,release.versionCode)
+                            .putString(KEY_UPDATE_APK_URL,release.apkUrl)
+                            .putString(KEY_UPDATE_SHA256,release.sha256)
+                            .putLong(KEY_UPDATE_SIZE,release.sizeBytes)
+                            .putLong(KEY_UPDATE_LAST_CHECK,System.currentTimeMillis());
+                } else if (status == UpdateCheckPolicy.Status.LATEST) {
+                    removeConfirmedUpdate(edit).putLong(KEY_UPDATE_LAST_CHECK,System.currentTimeMillis());
                 }
-                final boolean found = available;
-                final String err = error;
-                handler.post(new Runnable() {
-                    @Override public void run() {
-                        applyUpdateBadge(found);
-                        if (onDone != null) onDone.run();
-                        if (manual && request == homeGeneration && activityResumed) {
-                            String msg = found
-                                    ? getString(R.string.update_available, prefs.getString(KEY_UPDATE_VERSION, ""))
-                                      + (prefs.getString(KEY_UPDATE_CHANGELOG, "").trim().isEmpty()
-                                         ? "" : "\n\n" + prefs.getString(KEY_UPDATE_CHANGELOG, "").trim())
-                                    : (err != null && !err.isEmpty()
-                                        ? err : getString(R.string.update_up_to_date, APP_VERSION));
-                            AlertDialog.Builder result = launcherDialogs.builder(MainActivity.this)
-                                    .setTitle(R.string.check_update).setMessage(msg);
-                            if (found) result.setPositiveButton(R.string.update_install,
-                                    (d, which) -> downloadAndInstallUpdate());
-                            result.show();
-                        }
-                    }
-                });
+                // Failed/unusable release metadata must not erase a previously verified update.
+                edit.apply();
+            } catch (Exception networkOrInvalidResponse) {
+                updatePrefs.edit().putString(KEY_UPDATE_CHECK_RESULT,UpdateCheckPolicy.Status.ERROR.name()).apply();
+            } finally {
+                UPDATE_CHECK_RUNNING.set(false);
             }
-        }).start();
+            handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                refreshSoftwareUpdateScreen();
+                maybeAutoCheckUpdates();
+            });
+        },"software-update-check").start();
     }
 
     /** Starts only after explicit TV interaction. No ADB state is ever changed. */
@@ -5229,36 +5102,54 @@ public class MainActivity extends Activity {
     }
 
     private void showUpdateCheck() {
-        boolean found = prefs.getBoolean(KEY_UPDATE_AVAILABLE, false);
-        String msg = getString(R.string.version_installed, APP_VERSION)
-                + "\n\n" + getString(R.string.update_manual_info, APP_VERSION);
-        if (found) {
-            msg = getString(R.string.update_available, prefs.getString(KEY_UPDATE_VERSION, "")) + "\n" + msg;
+        if (updateScreenDialog != null && updateScreenDialog.isShowing()) {
+            refreshSoftwareUpdateScreen();
+            return;
         }
-        final AlertDialog d = launcherDialogs.builder(this)
-                .setTitle(R.string.check_update)
-                .setMessage(msg)
-                .setPositiveButton(found ? getString(R.string.update_install) : getString(R.string.lgt_148),
-                        new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface dialog, int which) {
-                                if (prefs.getBoolean(KEY_UPDATE_AVAILABLE, false)) downloadAndInstallUpdate();
-                                else checkForUpdates(true, null);
-                            }
-                        })
-                .create();
-        lastModalDialog = d;
-        d.show();
+        SoftwareUpdateView screen = new SoftwareUpdateView(this, APP_VERSION, () -> {
+            UpdateCheckPolicy.Status status = currentUpdateStatus();
+            if (status == UpdateCheckPolicy.Status.AVAILABLE && confirmedUpdateAvailable()) {
+                if (updateScreenDialog != null) updateScreenDialog.dismiss();
+                downloadAndInstallUpdate();
+            } else if (status != UpdateCheckPolicy.Status.CHECKING && status != UpdateCheckPolicy.Status.DOWNLOADING) {
+                checkForUpdates();
+            }
+        });
+        AlertDialog dialog = launcherDialogs.builder(this).setView(screen).create();
+        updateScreen = screen;
+        updateScreenDialog = dialog;
+        lastModalDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (updateScreenDialog == dialog) {
+                updateScreenDialog = null;
+                updateScreen = null;
+            }
+            if (lastModalDialog == dialog) lastModalDialog = null;
+        });
+        if (dialog.getWindow() != null) dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(Math.min(dpToPx(480),
+                    getResources().getDisplayMetrics().widthPixels - dpToPx(32)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        refreshSoftwareUpdateScreen();
+        screen.focusAction();
+        maybeAutoCheckUpdates();
     }
 
     private void downloadAndInstallUpdate() {
-        if (updateInProgress) return;
-        updateInProgress = true;
+        if (!confirmedUpdateAvailable() || !UPDATE_DOWNLOAD_RUNNING.compareAndSet(false,true)) return;
+        // Snapshot the verified version shown to the user. Do not fetch a different release at install time.
+        final String version = prefs.getString(KEY_UPDATE_VERSION, "");
+        final int versionCode = prefs.getInt(KEY_UPDATE_CODE, -1);
+        final String url = prefs.getString(KEY_UPDATE_APK_URL, "");
+        final String sha256 = prefs.getString(KEY_UPDATE_SHA256, "");
+        final long sizeBytes = prefs.getLong(KEY_UPDATE_SIZE,-1L);
         final com.liquidglasstv.launcher.ui.GlassProgress box = new com.liquidglasstv.launcher.ui.GlassProgress(
                 this, R.string.update_download_title, R.drawable.ic_cc_updates);
         final AlertDialog progress = launcherDialogs.builder(this).setView(box).setCancelable(true).create();
-        if (progress.getWindow() != null) {
-            progress.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        }
+        if (progress.getWindow() != null) progress.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         final Updater updater = new Updater(this, GITHUB_REPO);
         final java.util.concurrent.atomic.AtomicBoolean updateFinished = new java.util.concurrent.atomic.AtomicBoolean(false);
         progress.setOnCancelListener(d -> updater.cancel());
@@ -5266,46 +5157,44 @@ public class MainActivity extends Activity {
         lastModalDialog = progress;
         progress.show();
 
-        new Thread(new Runnable() {
-            @Override public void run() {
-                final Updater.Outcome outcome = updater
-                        .update(new Updater.Progress() {
-                            @Override public void onPercent(final int percent) {
-                                handler.post(new Runnable() {
-                                    @Override public void run() {
-                                        box.setPercent(percent);
-                                    }
-                                });
-                            }
-                        });
-                updateFinished.set(true);
-                handler.post(new Runnable() {
-                    @Override public void run() {
-                        try { progress.dismiss(); } catch (Exception ignored) {}
-                        lastModalDialog = null;
-                        updateInProgress = false;
-                        if (outcome == Updater.Outcome.INSTALL_STARTED) {
-                            prefs.edit().putBoolean(KEY_UPDATE_AVAILABLE, false)
-                                    .putLong(KEY_UPDATE_LAST_CHECK, 0L).apply();
-                            applyUpdateBadge(false);
-                            GlassToast.makeText(MainActivity.this, getString(R.string.lgt_151), Toast.LENGTH_LONG).show();
-                        } else if (outcome == Updater.Outcome.UP_TO_DATE) {
-                            GlassToast.makeText(MainActivity.this, getString(R.string.update_up_to_date, APP_VERSION), Toast.LENGTH_LONG).show();
-                        } else if (outcome == Updater.Outcome.FAILED_NO_DIGEST) {
-                            GlassToast.makeText(MainActivity.this, getString(R.string.lgt_143), Toast.LENGTH_LONG).show();
-                        } else if (outcome == Updater.Outcome.FAILED_HASH) {
-                            GlassToast.makeText(MainActivity.this, R.string.update_hash_failed, Toast.LENGTH_LONG).show();
-                        } else if (outcome == Updater.Outcome.FAILED_SIGNATURE) {
-                            GlassToast.makeText(MainActivity.this, getString(R.string.lgt_152), Toast.LENGTH_LONG).show();
-                        } else if (outcome == Updater.Outcome.CANCELLED) {
-                            GlassToast.makeText(MainActivity.this, getString(R.string.update_cancelled), Toast.LENGTH_SHORT).show();
-                        } else {
-                            GlassToast.makeText(MainActivity.this, R.string.update_failed, Toast.LENGTH_LONG).show();
-                        }
-                    }
-                });
+        new Thread(() -> {
+            Updater.Outcome outcome;
+            try {
+                outcome = updater.updateConfirmed(version,versionCode,url,sha256,sizeBytes,percent ->
+                        handler.post(() -> { if (progress.isShowing()) box.setPercent(percent); }));
+            } catch (RuntimeException error) {
+                outcome = Updater.Outcome.FAILED_INSTALL;
             }
-        }).start();
+            final Updater.Outcome result = outcome;
+            updateFinished.set(true);
+            UPDATE_DOWNLOAD_RUNNING.set(false);
+            handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                try { progress.dismiss(); } catch (Exception ignored) {}
+                if (lastModalDialog == progress) lastModalDialog = null;
+                if (result == Updater.Outcome.INSTALL_STARTED) {
+                    // Android only opened its installer; the user may still cancel. Keep the badge
+                    // until the package's new version actually starts.
+                    GlassToast.makeText(this, R.string.lgt_151, Toast.LENGTH_LONG).show();
+                } else if (result == Updater.Outcome.UP_TO_DATE) {
+                    removeConfirmedUpdate(prefs.edit()).putString(KEY_UPDATE_CHECK_RESULT,
+                            UpdateCheckPolicy.Status.LATEST.name()).apply();
+                    GlassToast.makeText(this, getString(R.string.update_up_to_date, APP_VERSION), Toast.LENGTH_LONG).show();
+                } else if (result == Updater.Outcome.FAILED_NO_DIGEST) {
+                    GlassToast.makeText(this, R.string.lgt_143, Toast.LENGTH_LONG).show();
+                } else if (result == Updater.Outcome.FAILED_HASH) {
+                    GlassToast.makeText(this, R.string.update_hash_failed, Toast.LENGTH_LONG).show();
+                } else if (result == Updater.Outcome.FAILED_SIGNATURE) {
+                    GlassToast.makeText(this, R.string.lgt_152, Toast.LENGTH_LONG).show();
+                } else if (result == Updater.Outcome.CANCELLED) {
+                    GlassToast.makeText(this, R.string.update_cancelled, Toast.LENGTH_SHORT).show();
+                } else {
+                    GlassToast.makeText(this, R.string.update_failed, Toast.LENGTH_LONG).show();
+                }
+                refreshSoftwareUpdateScreen();
+                maybeAutoCheckUpdates();
+            });
+        },"software-update-download").start();
     }
 
     private File settingsBackupFile() {
@@ -5348,7 +5237,10 @@ public class MainActivity extends Activity {
                 || KEY_UPDATE_CHANGELOG.equals(key)
                 || KEY_UPDATE_APK_URL.equals(key)
                 || KEY_UPDATE_SHA256.equals(key)
+                || KEY_UPDATE_SIZE.equals(key)
                 || KEY_UPDATE_LAST_CHECK.equals(key)
+                || KEY_UPDATE_LAST_ATTEMPT.equals(key)
+                || KEY_UPDATE_CHECK_RESULT.equals(key)
                 || KEY_RECEIVER_NAME.equals(key)
                 || KEY_SEEDED.equals(key)
                 || KEY_SLEEP_STATUS.equals(key)
@@ -5551,20 +5443,36 @@ public class MainActivity extends Activity {
     }
 
     private void showControlCenter() {
+        if (hubDialog != null && hubDialog.isShowing()) return;
+        if (isFinishing() || isDestroyed()) return;
         hubOpen = true;
-        View view = LayoutInflater.from(this).inflate(R.layout.dialog_control_center, null);
+        hubReturnFocus = false;
+        hubCloseHome = false;
+        final View previousFocus = getCurrentFocus();
+        final View shortcut = findViewById(R.id.settingsButton);
+        // A full-window transparent host permits drawing between the real capsule and panel.
+        // A small popup-sized Window would clip the entire originating part of the animation.
+        FrameLayout host = new FrameLayout(this);
+        host.setBackgroundColor(Color.TRANSPARENT);
+        host.setClipChildren(false);
+        host.setClipToPadding(false);
+        host.setFocusable(false);
+        host.setOnClickListener(v -> closeControlCenter(false));
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_control_center, host, false);
+        view.setClickable(true);
         updateWifiChip();
         TextView ccWifiStatus = view.findViewById(R.id.ccWifiStatus);
-        if (wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText()) && !"Wi-Fi".contentEquals(wifiText.getText())) {
-            ccWifiStatus.setText(wifiText.getText());
-        }
+        ControlCenterSsid.bind(ccWifiStatus);
+        ControlCenterSsid.set(ccWifiStatus, wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText())
+                && !"Wi-Fi".contentEquals(wifiText.getText()) ? wifiText.getText()
+                : getString(R.string.cc_wifi_settings));
         if (!DeviceQuirks.hasWifiDirect(this)) {
             View castTile = view.findViewById(R.id.ccAirPlay);
             if (castTile != null) castTile.setVisibility(View.GONE);
         }
         TextView memoryStatus = (TextView) view.findViewById(R.id.ccMemoryStatus);
         ccUpdatesBadge = (TextView) view.findViewById(R.id.ccUpdatesBadge);
-        applyUpdateBadge(prefs.getBoolean(KEY_UPDATE_AVAILABLE, false));
+        applyUpdateBadge(confirmedUpdateAvailable());
 
         ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
         if (am != null) {
@@ -5573,22 +5481,40 @@ public class MainActivity extends Activity {
             memoryStatus.setText(getString(R.string.lgt_160) + formatBytes(mi.availMem) + " · "+ (int)(100L * mi.availMem / Math.max(1L, mi.totalMem)) + getString(R.string.lgt_161));
         }
 
-        final AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
+        final AlertDialog dialog = launcherDialogs.builder(this).setView(host).create();
+        dialog.setCanceledOnTouchOutside(false);
         hubDialog = dialog;
         lastModalDialog = dialog;
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface d) { hubOpen = false; resumeEffectsAfterDialog(); }
-        });
-        dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
-            @Override public boolean onKey(DialogInterface d, int code, KeyEvent event) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN
-                        && (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME)) {
-                    if (code == KeyEvent.KEYCODE_HOME) dismissActiveDialogs();
-                    else d.dismiss();
-                    return true;
-                }
-                return false;
+        dialog.setOnDismissListener(d -> {
+            if (hubDialog != dialog) return;
+            if (hubReveal != null) hubReveal.dispose();
+            boolean returnFocus = hubReturnFocus;
+            hubReveal = null;
+            hubDialog = null;
+            hubOpen = false;
+            hubCloseHome = false;
+            hubReturnFocus = false;
+            ccUpdatesBadge = null;
+            if (lastModalDialog == dialog) lastModalDialog = null;
+            if (!settingsDialogOpen) resumeEffectsAfterDialog();
+            if (returnFocus && activityResumed && rootView != null) {
+                rootView.post(() -> {
+                    if (hubDialog != null || settingsDialogOpen || !activityResumed) return;
+                    View target = previousFocus != null && previousFocus.isShown() ? previousFocus : shortcut;
+                    if (target != null && target.isShown()) target.requestFocus();
+                });
             }
+        });
+        dialog.setOnKeyListener((d, code, event) -> {
+            if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    if (code == KeyEvent.KEYCODE_HOME) dismissActiveDialogs();
+                    else closeControlCenter(false);
+                }
+                return true;
+            }
+            // Prevent starting an action from a held remote key while the popup is flowing shut.
+            return hubReveal != null && hubReveal.isClosing();
         });
 
         bindControlCenterTile(view, R.id.ccWifi, R.id.ccGlyphWifi, ControlCenterMotion.Motion.WIFI, ccWifiStatus.getText());
@@ -5657,32 +5583,37 @@ public class MainActivity extends Activity {
         view.measure(View.MeasureSpec.makeMeasureSpec(panelWidth, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(maxPanelHeight, View.MeasureSpec.AT_MOST));
         int panelHeight = Math.max(1, Math.min(maxPanelHeight, view.getMeasuredHeight()));
+        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(panelWidth, panelHeight,
+                Gravity.TOP | Gravity.END);
+        panelLp.topMargin = panelTop;
+        panelLp.setMarginEnd(dpToPx(16));
+        host.addView(view, panelLp);
+        hubReveal = new ControlCenterReveal(host, view, shortcut);
         android.view.Window w = dialog.getWindow();
         if (w != null) {
-            // Glass belongs to each tile, not a single opaque panel behind them.
+            // Keep each mosaic tile frosted and leave the rest of the TV completely transparent.
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            WindowManager.LayoutParams wlp = w.getAttributes();
-            wlp.gravity = Gravity.TOP | Gravity.END;
-            wlp.x = dpToPx(16);
-            wlp.y = panelTop;
-            wlp.width = panelWidth;
-            wlp.height = panelHeight;
-            wlp.dimAmount = 0f;
+            w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+            w.setWindowAnimations(0);
+            w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams wlp = w.getAttributes();
+            wlp.gravity = Gravity.TOP | Gravity.START;
+            wlp.x = 0;
+            wlp.y = 0;
+            wlp.width = visibleWidth;
+            wlp.height = visibleHeight;
+            wlp.dimAmount = 0f;
             ((ViewGroup) view).setClipChildren(false);
             ((ViewGroup) view).setClipToPadding(false);
             w.setAttributes(wlp);
         }
         dialog.show();
-        if (dialog.getWindow() != null) dialog.getWindow().setLayout(panelWidth, panelHeight);
+        if (dialog.getWindow() != null) dialog.getWindow().setLayout(visibleWidth, visibleHeight);
         ControlCenterBackdrop.attach(getWindow(), rootView, view,
                 new int[]{R.id.ccLauncher, R.id.ccWifi, R.id.ccBluetooth, R.id.ccSound, R.id.ccSleep},
                 new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay});
-        if (AnimPolicy.enabled(this)) {
-            view.setTranslationX(dpToPx(24));
-            view.setAlpha(0f);
-            view.animate().translationX(0f).alpha(1f).setDuration(180L).start();
-        }
+        hubReveal.open();
         android.view.Window shownWindow = dialog.getWindow();
         if (shownWindow != null && shownWindow.getDecorView() instanceof ViewGroup) {
             disableClippingRecursively((ViewGroup) shownWindow.getDecorView());
@@ -5692,9 +5623,34 @@ public class MainActivity extends Activity {
         if (first != null) {
             first.requestFocus();
             first.post(new Runnable() {
-                @Override public void run() { first.requestFocus(); }
+                @Override public void run() {
+                    if (hubDialog == dialog && (hubReveal == null || !hubReveal.isClosing())) first.requestFocus();
+                }
             });
         }
+    }
+
+    /**
+     * Back animates the popup into its capsule. Home also closes the entire dialog stack,
+     * but defers physical dismissal of this window until its reverse animation ends.
+     * Tile actions still dismiss immediately before launching another screen.
+     */
+    private boolean closeControlCenter(boolean home) {
+        final AlertDialog dialog = hubDialog;
+        if (dialog == null || !dialog.isShowing()) return false;
+        hubReturnFocus = true;
+        hubCloseHome |= home;
+        if (hubReveal != null && hubReveal.isClosing()) return true;
+        Runnable dismiss = () -> {
+            if (hubDialog != dialog) return;
+            if (hubCloseHome) {
+                launcherDialogs.dismissAll();
+                if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) hideAmbient();
+            } else dialog.dismiss();
+        };
+        if (hubReveal == null || !activityResumed || isFinishing() || isDestroyed()) dismiss.run();
+        else hubReveal.close(dismiss);
+        return true;
     }
 
     private void openBluetoothSettings(AlertDialog dialog) {
@@ -5768,11 +5724,10 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (Exception ignored) {}
-        wifiText.setText(label);
-        if (inlineControlCenterVisible()) {
-            TextView inlineWifi = homeControlPanel.findViewById(R.id.ccWifiStatus);
-            inlineWifi.setText("Wi-Fi".equals(label) ? getString(R.string.cc_wifi_settings) : label);
-        }
+        if (!android.text.TextUtils.equals(wifiText.getText(), label)) wifiText.setText(label);
+        CharSequence status = "Wi-Fi".equals(label) ? getString(R.string.cc_wifi_settings) : label;
+        if (inlineControlCenterVisible()) ControlCenterSsid.set(homeControlPanel.findViewById(R.id.ccWifiStatus), status);
+        if (hubDialog != null && hubDialog.isShowing()) ControlCenterSsid.set(hubDialog.findViewById(R.id.ccWifiStatus), status);
     }
 
     private String formatBytes(long bytes) {
@@ -6243,10 +6198,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private int dockPaddingPx() {
-        return Math.max(dpToPx(10), Math.round(dpToPx(14) * dockSizeDp() / 66f));
-    }
-
     private int measureHome(View view, int width, boolean exactWidth) {
         if (view == null || view.getVisibility() == View.GONE) return 0;
         view.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1, width),
@@ -6338,17 +6289,14 @@ public class MainActivity extends Activity {
         float actualWeatherScale = HomeComposition.scaleToFit(width, height, weatherW,
                 weatherH, preferredWeatherScale);
 
-        // A dock has its own viewport, sized to its actual content (and a preset-specific maximum).
-        int requestedDockH = dockCellHeightPx() + 2 * dockPaddingPx();
-        int dockContentW = 0;
-        if (favoritesContainer != null) {
-            favoritesContainer.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-            dockContentW = favoritesContainer.getMeasuredWidth();
+        // Recompute for the actual measured shelf width, including a display-size
+        // change after the initial fallback metrics from onCreate.
+        DockGeometry.Metrics measuredDock = dockMetrics(width, dockItemCount());
+        if (!measuredDock.sameLayout(renderedDockMetrics) && favoritesContainer != null) {
+            renderFavorites();
         }
-        int dockW = DockGeometry.viewportWidth(width, dockContentW,
-                dockCellWidthPx() + 2 * dockPaddingPx(), HomeComposition.dockWidthFraction(layout));
-        int dockH = Math.min(height, Math.max(1, requestedDockH));
+        int dockW = measuredDock.viewport;
+        int dockH = Math.min(height, Math.max(1, measuredDock.height()));
         int oldDockH = !prefs.getBoolean(KEY_DOCK_Y_BASELINE, false)
                 ? legacyDockHeightPx(height) : dockH;
 

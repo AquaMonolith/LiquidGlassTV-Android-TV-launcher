@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_optimizer_title">Ускорить Android</string>
+    <string name="phone_optimizer_intro">Откройте веб-панель на телефоне. Она проверит доступные системные приложения и откроет карточку выбранного приложения на ТВ. Каждое отключение, включение или удаление обновлений подтверждаете в Android сами.</string>
+    <string name="phone_optimizer_no_adb">Для безопасного режима ADB не нужен. Лаунчер не включает отладку и не исполняет удалённые команды.</string>
+    <string name="phone_optimizer_qr">Открыть QR-код</string>
+    <string name="phone_optimizer_adb_guide">Инструкция ADB (необязательно)</string>
+    <string name="phone_optimizer_next">Далее</string>
+    <string name="phone_optimizer_step">Шаг %1$d из 3</string>
+    <string name="phone_optimizer_developer_title">Параметры разработчика</string>
+    <string name="phone_optimizer_developer_text">В настройках Android откройте «Система → Об устройстве» и нажмите на номер сборки 7 раз. Названия пунктов зависят от прошивки.</string>
+    <string name="phone_optimizer_wireless_title">Беспроводная отладка</string>
+    <string name="phone_optimizer_wireless_text">Если прошивка поддерживает функцию, откройте «Параметры разработчика → Беспроводная отладка». Включайте её только в доверенной домашней сети и только если она действительно нужна для отдельного ADB-клиента. Не открывайте порт 5555.</string>
+    <string name="phone_optimizer_pair_title">Сопряжение ADB</string>
+    <string name="phone_optimizer_pair_text">Выберите «Сопряжение устройства с кодом» и введите адрес, порт и код в отдельном доверенном ADB-клиенте. Веб-панель лаунчера не является ADB-клиентом — QR ниже открывает обычный безопасный режим. После работы выключите беспроводную отладку.</string>
+</resources>

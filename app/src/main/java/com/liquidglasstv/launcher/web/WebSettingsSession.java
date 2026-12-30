@@ -77,6 +77,16 @@ public final class WebSettingsSession implements AutoCloseable {
                             return snapshot();
                         });
                     }
+                    @Override public byte[] optimization() throws Exception {
+                        if (!isOpen()) throw new IllegalStateException("Session ended");
+                        return PhoneOptimizer.snapshot(activity.getApplicationContext());
+                    }
+                    @Override public byte[] openOptimizationCard(String body) throws Exception {
+                        return runOnMain(() -> {
+                            if (!launcherVisible.get()) throw new IllegalStateException("Return to launcher");
+                            return PhoneOptimizer.openCard(activity, body);
+                        });
+                    }
                     @Override public byte[] frame() throws Exception {
                         return fullScreen ? ScreenProjectionService.running() ? ScreenProjectionService.frame() : null
                                 : launcherFrame();

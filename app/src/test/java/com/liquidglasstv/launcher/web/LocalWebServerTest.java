@@ -16,7 +16,7 @@ import static org.junit.Assert.*;
 public class LocalWebServerTest {
     private static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }
     private static class Host implements LocalWebServer.Host {
-        final AtomicInteger updates = new AtomicInteger(), frames = new AtomicInteger();
+        final AtomicInteger updates = new AtomicInteger(), frames = new AtomicInteger(), cards = new AtomicInteger();
         final CountDownLatch ended = new CountDownLatch(1);
         public byte[] settings() { return bytes("{}"); }
         public byte[] update(String body) {
@@ -25,6 +25,11 @@ public class LocalWebServerTest {
         }
         public byte[] frame() { frames.incrementAndGet(); return bytes("test-frame"); }
         public byte[] wallpaper(int i) { return i == 0 ? bytes("thumb") : null; }
+        public byte[] optimization() { return bytes("{}"); }
+        public byte[] openOptimizationCard(String body) {
+            if (!"confirmed-card".equals(body)) throw new IllegalArgumentException();
+            cards.incrementAndGet(); return bytes("{}");
+        }
         public void closed() { ended.countDown(); }
     }
     private static LocalWebServer server(Host host, long ms) throws Exception {
@@ -85,6 +90,24 @@ public class LocalWebServerTest {
             status(200, request(server, "POST", "/api/stop", token, origin, null, ""));
             assertTrue(host.ended.await(2, TimeUnit.SECONDS));
             assertFalse(server.isOpen());
+        }
+    }
+
+    @Test public void optimizationUsesSamePairingOriginAndExactPostEndpoint() throws Exception {
+        Host host = new Host();
+        try (LocalWebServer server = server(host, 60_000)) {
+            String origin = server.addressUrl(), token = URI.create(server.pairingUrl()).getFragment();
+            status(401, request(server, "GET", "/api/optimization", null, null, null, null));
+            status(401, request(server, "POST", "/api/optimization", null, origin, null, "confirmed-card"));
+            status(403, request(server, "POST", "/api/optimization", token, null, null, "confirmed-card"));
+            status(403, request(server, "POST", "/api/optimization", token, "http://evil.example", null, "confirmed-card"));
+            status(403, request(server, "POST", "/api/optimization", token, origin, "evil.example", "confirmed-card"));
+            assertEquals(0, host.cards.get());
+            status(200, request(server, "GET", "/api/optimization", token, null, null, null));
+            status(400, request(server, "POST", "/api/optimization", token, origin, null, "arbitrary"));
+            status(404, request(server, "POST", "/api/optimization/shell", token, origin, null, "confirmed-card"));
+            status(200, request(server, "POST", "/api/optimization", token, origin, null, "confirmed-card"));
+            assertEquals(1, host.cards.get());
         }
     }
 

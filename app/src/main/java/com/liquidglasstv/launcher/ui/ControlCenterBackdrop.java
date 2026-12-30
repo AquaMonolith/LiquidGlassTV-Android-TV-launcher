@@ -210,8 +210,16 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
                 paint.setShader(shader);
             }
             tile.getLocationOnScreen(tileScreenPosition);
-            float sx = Math.max(.01f, tile.getScaleX());
-            float sy = Math.max(.01f, tile.getScaleY());
+            // The popup itself grows and shrinks from the actual shortcut. Include all
+            // ancestor transforms, not only the independent focus animation on this tile.
+            float sx = 1f, sy = 1f;
+            for (View node = tile; node != null; ) {
+                sx *= node.getScaleX();
+                sy *= node.getScaleY();
+                node = node.getParent() instanceof View ? (View) node.getParent() : null;
+            }
+            sx = Math.max(.01f, sx);
+            sy = Math.max(.01f, sy);
             transform.setScale(sourceWidth / (float) sample.getWidth() / sx,
                     sourceHeight / (float) sample.getHeight() / sy);
             transform.postTranslate((homeScreenPosition[0] - tileScreenPosition[0]) / sx,

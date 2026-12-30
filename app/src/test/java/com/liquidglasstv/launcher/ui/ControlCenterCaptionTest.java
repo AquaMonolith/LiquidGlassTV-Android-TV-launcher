@@ -6,7 +6,7 @@ import static com.liquidglasstv.launcher.ui.ControlCenterMotion.Motion.*;
 
 public class ControlCenterCaptionTest {
     @Test public void visibleTextTilesNeverRepeatTheirDescription() {
-        for (ControlCenterMotion.Motion motion : new ControlCenterMotion.Motion[]{WIFI, BLUETOOTH, SOUND, LAUNCHER, SLEEP}) {
+        for (ControlCenterMotion.Motion motion : new ControlCenterMotion.Motion[]{CAPSULE, WIFI, BLUETOOTH, SOUND, LAUNCHER, SLEEP}) {
             assertFalse(motion.name(), ControlCenterCaption.showFor(motion));
         }
     }

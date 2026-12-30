@@ -100,25 +100,18 @@
         <item>Грут в наушниках</item>
         <item>Шоколадное сердце</item>
         <item>Пираты Карибского моря</item>
-        <item>Человек-паук</item>
         <item>Новогодняя ёлка</item>
         <item>Красный шар</item>
-        <item>Ночные фонтаны</item>
-        <item>Новогодний дом</item>
         <item>Новогодний камин</item>
         <item>Бокалы шампанского</item>
         <item>Золотистая игрушка</item>
-        <item>Новогодние свечи</item>
-        <item>Новогодняя улица</item>
         <item>Ёлочная гирлянда</item>
         <item>Жёлтый цветок</item>
         <item>Капли на листе</item>
         <item>Осенние капли</item>
         <item>Побережье</item>
         <item>Закат в горах</item>
-        <item>Мох и камни</item>
         <item>Цветные шарики</item>
-        <item>Дюны (Glass Home)</item>
         <item>Лес на закате</item>
         <item>Северное сияние</item>
         <item>Альпийское озеро</item>
@@ -136,7 +129,7 @@
     <string name="sleep_10">Через 10 минут</string>
     <string name="sleep_30">Через 30 минут</string>
     <string name="sleep_dimmed">Экран приглушён</string>
-    <string name="check_update">Проверить обновления</string>
+    <string name="check_update">Обновление ПО</string>
     <string name="airplay">AirPlay</string>
     <string name="airplay_started">AirPlay-приёмник запущен</string>
     <string name="airplay_missing">Установите AirPlay-приёмник из TV_OTA</string>
@@ -149,7 +142,7 @@
     <string name="receiver_mir_waiting">Ожидание</string>
     <string name="receiver_open">Открыть приёмник</string>
     <string name="miracast_receiver_missing">Приёмник Miracast не установлен. Установите Miracast Receiver (top.jast.miracastreceiver) из TV_OTA.</string>
-    <string name="update_manual_info">Текущая версия: %1$s. Проверка и установка обновлений выполняются через GitHub.</string>
+    <string name="update_manual_info">Текущая версия: %1$s. Обновления проверяются автоматически.</string>
     <string name="version_installed">%1$s · версия установлена</string>
     <string name="update_available">Доступна версия %1$s</string>
     <string name="update_up_to_date">Установлена последняя версия (%1$s)</string>

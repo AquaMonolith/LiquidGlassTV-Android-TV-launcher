@@ -32,39 +32,39 @@
         <LinearLayout android:id="@+id/ccWifi" android:clickable="true" android:focusable="true"
             android:defaultFocusHighlightEnabled="false" android:contentDescription="@string/cc_wifi_title"
              android:nextFocusDown="@id/ccBluetooth" android:nextFocusLeft="@id/ccLauncher"  android:layout_width="match_parent"
-            android:layout_height="68dp" android:orientation="horizontal" android:gravity="center_vertical"
-            android:background="@drawable/cc_mosaic_capsule" android:paddingStart="12dp" android:paddingEnd="10dp"
+            android:layout_height="68dp" android:orientation="horizontal" android:gravity="center"
+            android:background="@drawable/cc_mosaic_capsule" android:paddingStart="10dp" android:paddingEnd="10dp"
             android:clipChildren="false" android:clipToPadding="false">
             <ImageView android:id="@+id/ccGlyphWifi" android:layout_width="25dp" android:layout_height="25dp"
                 android:src="@drawable/ic_wifi" android:tint="#FF9EEBFF" android:contentDescription="@null" />
-            <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+            <LinearLayout android:layout_width="wrap_content"
                 android:layout_height="wrap_content" android:layout_marginStart="8dp" android:orientation="vertical">
-                <TextView  android:layout_width="match_parent"
+                <TextView android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="@string/cc_wifi_title" android:textSize="14sp"
                     android:textColor="#FFFFFFFF" android:maxLines="2"
                     android:ellipsize="end" android:includeFontPadding="false" />
-                <TextView android:id="@+id/ccWifiStatus" android:layout_width="match_parent"
+                <TextView android:id="@+id/ccWifiStatus" android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="@string/cc_wifi_settings" android:textSize="11sp"
-                    android:textColor="#CFFFFFFF" android:maxLines="2"
-                    android:ellipsize="end" android:includeFontPadding="false" />
+                    android:textColor="#CFFFFFFF" android:singleLine="true"
+                    android:ellipsize="marquee" android:marqueeRepeatLimit="marquee_forever" android:includeFontPadding="false" />
             </LinearLayout>
         </LinearLayout>
         <Space android:layout_width="match_parent" android:layout_height="8dp" />
         <LinearLayout android:id="@+id/ccBluetooth" android:clickable="true" android:focusable="true"
             android:defaultFocusHighlightEnabled="false" android:contentDescription="@string/cc_bluetooth"
             android:nextFocusUp="@id/ccWifi" android:nextFocusDown="@id/ccSleep" android:nextFocusLeft="@id/ccLauncher"  android:layout_width="match_parent"
-            android:layout_height="68dp" android:orientation="horizontal" android:gravity="center_vertical"
-            android:background="@drawable/cc_mosaic_capsule" android:paddingStart="12dp" android:paddingEnd="10dp"
+            android:layout_height="68dp" android:orientation="horizontal" android:gravity="center"
+            android:background="@drawable/cc_mosaic_capsule" android:paddingStart="10dp" android:paddingEnd="10dp"
             android:clipChildren="false" android:clipToPadding="false">
             <ImageView android:id="@+id/ccGlyphBluetooth" android:layout_width="25dp" android:layout_height="25dp"
                 android:src="@drawable/ic_cc_bluetooth" android:tint="#FF9EEBFF" android:contentDescription="@null" />
-            <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+            <LinearLayout android:layout_width="wrap_content"
                 android:layout_height="wrap_content" android:layout_marginStart="8dp" android:orientation="vertical">
-                <TextView  android:layout_width="match_parent"
+                <TextView android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="@string/cc_bluetooth" android:textSize="14sp"
                     android:textColor="#FFFFFFFF" android:maxLines="2"
                     android:ellipsize="end" android:includeFontPadding="false" />
-                <TextView  android:layout_width="match_parent"
+                <TextView android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="@string/cc_bluetooth_sub" android:textSize="11sp"
                     android:textColor="#CFFFFFFF" android:maxLines="2"
                     android:ellipsize="end" android:includeFontPadding="false" />
@@ -78,18 +78,18 @@
         <LinearLayout android:id="@+id/ccSound" android:clickable="true" android:focusable="true"
             android:defaultFocusHighlightEnabled="false" android:contentDescription="@string/cc_sound"
             android:nextFocusUp="@id/ccLauncher" android:nextFocusDown="@id/ccSystem"  android:nextFocusRight="@id/ccSleep" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="68dp" android:orientation="horizontal" android:gravity="center_vertical"
-            android:background="@drawable/cc_mosaic_capsule" android:paddingStart="12dp" android:paddingEnd="10dp"
+            android:layout_height="68dp" android:orientation="horizontal" android:gravity="center"
+            android:background="@drawable/cc_mosaic_capsule" android:paddingStart="10dp" android:paddingEnd="10dp"
             android:clipChildren="false" android:clipToPadding="false">
             <ImageView android:id="@+id/ccGlyphSound" android:layout_width="25dp" android:layout_height="25dp"
                 android:src="@drawable/ic_cc_sound" android:tint="#FFFFFFFF" android:contentDescription="@null" />
-            <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+            <LinearLayout android:layout_width="wrap_content"
                 android:layout_height="wrap_content" android:layout_marginStart="8dp" android:orientation="vertical">
-                <TextView  android:layout_width="match_parent"
+                <TextView android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="@string/cc_sound" android:textSize="14sp"
                     android:textColor="#FFFFFFFF" android:maxLines="2"
                     android:ellipsize="end" android:includeFontPadding="false" />
-                <TextView  android:layout_width="match_parent"
+                <TextView android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="@string/cc_sound_sub" android:textSize="11sp"
                     android:textColor="#CFFFFFFF" android:maxLines="2"
                     android:ellipsize="end" android:includeFontPadding="false" />
@@ -99,18 +99,18 @@
         <LinearLayout android:id="@+id/ccSleep" android:clickable="true" android:focusable="true"
             android:defaultFocusHighlightEnabled="false" android:contentDescription="@string/cc_screensaver"
             android:nextFocusUp="@id/ccBluetooth" android:nextFocusDown="@id/ccUpdates" android:nextFocusLeft="@id/ccSound"  android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="68dp" android:orientation="horizontal" android:gravity="center_vertical"
-            android:background="@drawable/cc_mosaic_capsule" android:paddingStart="12dp" android:paddingEnd="10dp"
+            android:layout_height="68dp" android:orientation="horizontal" android:gravity="center"
+            android:background="@drawable/cc_mosaic_capsule" android:paddingStart="10dp" android:paddingEnd="10dp"
             android:clipChildren="false" android:clipToPadding="false">
             <ImageView android:id="@+id/ccGlyphSleep" android:layout_width="25dp" android:layout_height="25dp"
                 android:src="@drawable/ic_cc_screensaver" android:tint="#FFFFFFFF" android:contentDescription="@null" />
-            <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+            <LinearLayout android:layout_width="wrap_content"
                 android:layout_height="wrap_content" android:layout_marginStart="8dp" android:orientation="vertical">
-                <TextView  android:layout_width="match_parent"
+                <TextView android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="@string/cc_screensaver" android:textSize="14sp"
                     android:textColor="#FFFFFFFF" android:maxLines="2"
                     android:ellipsize="end" android:includeFontPadding="false" />
-                <TextView android:id="@+id/ccSleepStatus" android:layout_width="match_parent"
+                <TextView android:id="@+id/ccSleepStatus" android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="@string/cc_screensaver_sub" android:textSize="11sp"
                     android:textColor="#CFFFFFFF" android:maxLines="2"
                     android:ellipsize="end" android:includeFontPadding="false" />

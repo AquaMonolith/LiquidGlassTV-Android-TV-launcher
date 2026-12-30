@@ -8,6 +8,16 @@
 <style>
 :root{color-scheme:dark;--text:#f5f8fc;--muted:#a9bbcb;--glass:#f1f7ff0e;--line:#c5dfff26;--accent:#8cc9ff}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding:14rem}body{margin:0;color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:radial-gradient(ellipse at 30% 0,#294e6f 0,transparent 35rem),#101922}main{max-width:740px;margin:auto;padding:max(16px,env(safe-area-inset-top)) 16px 48px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 16px}.brand{font-weight:730;font-size:23px;letter-spacing:-.05em;line-height:1.2}.brand small{display:block;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;margin-top:3px}.stop{background:#ff676719;color:#ffd2d2;border:1px solid #ff676744;border-radius:20px;padding:9px 16px;font:inherit;font-weight:650;cursor:pointer}.glass{background:linear-gradient(140deg,#daeaff14,#f4fbff06);border:1px solid var(--line);border-radius:24px;box-shadow:0 12px 30px #0000001c;backdrop-filter:blur(16px)}.screen{position:sticky;top:max(0px,env(safe-area-inset-top));padding:10px;z-index:5;box-shadow:0 12px 28px #0007;background:#1a2934f5}.frame{position:relative;display:grid;place-items:center;aspect-ratio:16/9;overflow:hidden;border-radius:15px;background:#05090e}.frame img{display:block;width:100%;height:100%;object-fit:contain}.frame span{position:absolute;text-align:center;padding:20px;color:var(--muted);font-size:13px}.frame img:not([src]){visibility:hidden}.legend{display:flex;align-items:center;gap:7px;padding:9px 4px 1px;color:var(--muted);font-size:12px}.light{width:7px;height:7px;border-radius:50%;background:#c69561;flex:none}.light.live{background:#79edbd;box-shadow:0 0 9px #79edbd99}.note{font-size:12px;color:var(--muted);margin:14px 5px}.status{background:#111c29dc;border:1px solid var(--line);border-radius:13px;padding:10px 12px;font-size:12px;color:#c3e6ff;margin:12px 0}.status.error{color:#ffd2d2;border-color:#ff838344}.group{margin:20px 0}.group h2{color:#c6d9eb;font-size:14px;letter-spacing:.035em;margin:0 5px 8px;font-weight:650}.controls{overflow:hidden}.row{display:flex;justify-content:space-between;align-items:center;padding:14px 15px;gap:14px;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row label{min-width:0;font-weight:560}.row input[type=checkbox]{appearance:none;flex:none;background:#a5bdd22b;border:1px solid #c8dfff29;width:47px;height:28px;border-radius:20px;margin:0;cursor:pointer;position:relative}.row input[type=checkbox]::before{content:"";position:absolute;width:20px;height:20px;border-radius:50%;top:3px;left:3px;background:#f4f8fc;transition:transform .18s}.row input:checked{background:#67a8e8}.row input:checked::before{transform:translateX(19px)}.range{flex-direction:column;align-items:stretch;gap:9px}.rangetop{display:flex;justify-content:space-between;gap:10px}.rangetop output{color:var(--accent);white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums} .rangecontrols{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:11px}.rangecontrols button{display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #cde7fb35;border-radius:14px;background:linear-gradient(145deg,#b3daff20,#486e8d12);color:var(--text);font:500 27px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}.rangecontrols button:active:not(:disabled){background:#79b9f53d}.rangecontrols button:disabled{opacity:.42;cursor:default}.rangecontrols input[type=range]{width:100%;min-width:0;accent-color:var(--accent);margin:0;height:30px}select{max-width:54%;width:auto;min-width:95px;background:#182b3b;color:var(--text);border:1px solid #cde7fb22;border-radius:11px;padding:9px 11px;font:inherit}button,input,select,summary{touch-action:manipulation}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.wallpaper{display:block}.wallpaper summary{cursor:pointer;display:flex;gap:10px;align-items:center;list-style:none}.wallpaper summary::after{content:"⌄";margin-left:auto;color:var(--muted)}.wallpaper summary::-webkit-details-marker{display:none}.wallpaper summary img{width:78px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#10171e}.wallpaper summary span{flex:1}.wallpaper summary small{display:block;color:var(--muted)}.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding-top:12px}.wall{display:block;min-width:0;border:1px solid var(--line);padding:4px;background:#111b26;border-radius:10px;color:#e8f4ff;font:inherit;font-size:11px;line-height:1.3;cursor:pointer;text-align:left}.wall>img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#202e3c}.wall span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;margin:5px 2px 2px}.wall[aria-pressed=true]{border:2px solid #91d4ff;padding:3px;background:#294e6f}.disabled{opacity:.5;pointer-events:none}.hidden{display:none!important}footer{text-align:center;color:#8397a7;font-size:11px;margin:35px 0 0}
+
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 16px;padding:5px;border-radius:20px}
+.tabs button,.opt-button{min-height:44px;padding:9px 13px;border:1px solid #c5dfff25;border-radius:14px;background:#d7eaff0b;color:var(--text);font:inherit;font-weight:650;cursor:pointer}
+.tabs button[aria-selected=true]{background:linear-gradient(140deg,#91c8ff35,#5d91d724);border-color:#9bd3ff75;color:#eaf6ff}
+.opt-button{width:100%;margin-top:5px}.opt-button.primary{background:#75b9f02c;border-color:#94ceff55}.opt-button.warn{background:#e8bc7830;border-color:#f1c47b45;color:#ffe1b1}.opt-button:disabled{opacity:.42;cursor:default}
+.opt-hero{padding:16px;margin:10px 0 14px}.opt-hero h2{margin:0 0 6px;font-size:20px;letter-spacing:-.03em}.opt-hero p{margin:7px 0;font-size:13px;color:var(--muted)}
+.opt-badge{display:inline-block;padding:4px 9px;border-radius:12px;background:#9bd3ff16;color:#b9dfff;font-size:11px;font-weight:700}
+.opt-group{margin:12px 0;overflow:hidden}.opt-group summary{padding:14px 15px;cursor:pointer;font-weight:700;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px}.opt-group summary::after{content:"⌄";color:var(--muted)}.opt-group summary::-webkit-details-marker{display:none}
+.opt-item{padding:14px 15px;border-top:1px solid var(--line);overflow-wrap:anywhere}.opt-item strong{display:block;font-weight:650}.opt-item small{display:block;color:var(--muted);font-size:11px;margin:3px 0 6px}.opt-item p{font-size:12px;color:#b8c9d8;margin:6px 0}.opt-empty{padding:14px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}.opt-status{font-size:12px;color:#d4e4f0;margin-top:8px}
+
 @media(min-width:640px){.gallery{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-height:650px) and (orientation:landscape){.screen{position:relative}.frame{max-height:42vh}.frame img{position:absolute}}
 </style>
@@ -17,7 +27,8 @@
 <section class="screen glass"><div class="frame"><img id="frame" alt=""><span id="frameMessage">Ожидаем изображение с телевизора…</span></div><div class="legend"><i class="light" id="light"></i><span id="previewLabel">Подключение</span></div></section>
 <p id="note" class="note">Сессия на 10 минут. Изменения сохраняются сразу, пока открыт лаунчер. Используйте только доверенную локальную сеть.</p>
 <div role="status" id="status" class="status">Подключение…</div>
-<div id="controls"></div><footer>Liquid Glass TV · by AquaMonolith</footer>
+<nav id="webTabs" class="tabs glass hidden" role="tablist"><button id="settingsTab" type="button" role="tab" aria-selected="true">Настройки</button><button id="optimizerTab" type="button" role="tab" aria-selected="false">Ускорить Android</button></nav>
+<div id="controls" role="tabpanel"></div><section id="optimizer" class="hidden" role="tabpanel"><div id="optimizerHero" class="glass opt-hero"></div><button id="optimizerRefresh" type="button" class="opt-button primary">Проверить состояние</button><div id="optimizerStatus" class="opt-status" role="status"></div><div id="optimizerGroups"></div></section><footer>Liquid Glass TV · by AquaMonolith</footer>
 </main>
 <script>
 'use strict';
@@ -37,6 +48,47 @@ const T = en ? {
  launcherNote:'Захватывается только реальное окно лаунчера, без сторонних приложений и системных окон.',unavailable:'Изображение недоступно. Вернитесь в лаунчер или проверьте трансляцию на ТВ.',
  error:'Телевизор недоступен. Проверьте локальную сеть.',lost:'Связь потеряна. Завершите сессию на телевизоре или снова отсканируйте QR-код.',stopFailed:'Не удалось завершить удалённо. Остановите сессию на телевизоре.',confirm:'Завершить сессию и трансляцию?'
 };
+const O=en?{
+ settings:'Settings',title:'Speed up Android',mode:'Android app info · ADB not connected',
+ intro:'Recommended packages are a narrow allowlist. Select an action to open Android app info on the TV. Confirm the real change on the TV; the launcher never disables or hides apps itself.',
+ caution:'No guaranteed speed increase. Do not clear data or remove system updates unless you understand the consequences. Some firmware will not offer Disable.',
+ refresh:'Check state',loading:'Checking installed system apps…',idle:'Select a recommended app or review protected packages.',
+ recommended:'Recommended',manual:'Manual review only',protected:'Protected · do not change',audit:'Action history',
+ empty:'No matching packages.',enabled:'Enabled',disabled:'Not enabled',review:'Read-only: no action is offered.',locked:'Protected or not safely verified.',
+ disable:'Open Disable card on TV',restore:'Open Enable card on TV',updates:'Open app card · remove updates manually',
+ pending:'Return from Android app info to the launcher, then check state. No change has been claimed yet.',
+ failed:'Could not open the card. Return to the launcher and check the package state.',
+ scanError:'Could not check the system packages. No changes were made by the panel.',
+ confirmDisable:'Open the Android app info to disable this optional package? Confirm Disable on the TV only if you accept losing its function. You can later enable it in the same card.',
+ confirmRestore:'Open the Android app info to enable this package? Confirm Enable on the TV.',
+ confirmUpdates:'Open app info for manual update removal? Factory versions may have security or compatibility issues and the previous version may not be recoverable. Only proceed on the TV if necessary.',
+ opened:'Android app info requested on the TV. The action is not yet confirmed.',
+ feedback:'Optional error-reporting component; disabling may stop feedback reports.',
+ analytics:'Optional manufacturer analytics component; disabling may stop analytics. No performance gain is guaranteed.',
+ stats:'Optional manufacturer statistics component; disabling may stop statistics. No performance gain is guaranteed.',
+ checksIncomplete:'System role checks could not be completed. Recommended actions are blocked.',
+ results:{waiting:'Waiting for return',disabled_observed:'Disabled state observed',restored_observed:'Enabled state observed',updates_changed_observed:'Update/version change observed',unchanged:'No state change observed',other_change_observed:'Other change observed',unknown:'State could not be verified',failed_to_open:'App info failed to open'}
+}:{
+ settings:'Настройки',title:'Ускорить Android',mode:'Системная карточка Android · ADB не подключён',
+ intro:'Рекомендуемые приложения — узкий список допустимых пакетов. Выберите действие, чтобы открыть карточку Android на ТВ. Реальное изменение подтверждаете на телевизоре; лаунчер не отключает и не скрывает приложения самостоятельно.',
+ caution:'Ускорение не гарантируется. Не очищайте данные и не удаляйте системные обновления без необходимости. На некоторых прошивках кнопка «Отключить» недоступна.',
+ refresh:'Проверить состояние',loading:'Проверяем установленные системные приложения…',idle:'Выберите рекомендуемое приложение или проверьте защищённые.',
+ recommended:'Рекомендуемые',manual:'Ручная проверка',protected:'Защищённые · не трогать',audit:'Журнал действий',
+ empty:'Подходящих пакетов нет.',enabled:'Включено',disabled:'Не включено',review:'Только сведения: действия не предлагаются.',locked:'Защищено или безопасность не подтверждена.',
+ disable:'Открыть карточку отключения на ТВ',restore:'Открыть карточку включения на ТВ',updates:'Карточка · удалить обновления вручную',
+ pending:'Вернитесь из карточки Android в лаунчер и проверьте состояние. Изменение пока не подтверждено.',
+ failed:'Не удалось открыть карточку. Вернитесь в лаунчер и проверьте состояние пакета.',
+ scanError:'Не удалось проверить системные пакеты. Панель не вносила изменений.',
+ confirmDisable:'Открыть системную карточку для отключения необязательного пакета? Подтвердите «Отключить» на ТВ, только если готовы потерять его функцию. Позже можно включить его в той же карточке.',
+ confirmRestore:'Открыть системную карточку для включения пакета? Подтвердите «Включить» на ТВ.',
+ confirmUpdates:'Открыть карточку для ручного удаления обновлений? Заводская версия может иметь проблемы безопасности или совместимости, а предыдущая версия может быть недоступна для восстановления. Продолжайте на ТВ только при необходимости.',
+ opened:'Запрошено открытие системной карточки на ТВ. Само действие ещё не подтверждено.',
+ feedback:'Необязательный компонент отчётов об ошибках. Отключение может остановить отправку отчётов.',
+ analytics:'Необязательная аналитика производителя. Отключение может прекратить её сбор. Ускорение не гарантировано.',
+ stats:'Необязательная статистика производителя. Отключение может прекратить её сбор. Ускорение не гарантировано.',
+ checksIncomplete:'Не удалось завершить проверку системных ролей. Действия с рекомендуемыми пакетами заблокированы.',
+ results:{waiting:'Ожидаем возврата',disabled_observed:'Обнаружено отключённое состояние',restored_observed:'Обнаружено включённое состояние',updates_changed_observed:'Обнаружена смена версии или обновлений',unchanged:'Изменений не обнаружено',other_change_observed:'Обнаружено другое изменение',unknown:'Состояние не удалось подтвердить',failed_to_open:'Карточка не открылась'}
+};
 const $=id=>document.getElementById(id);
 document.documentElement.lang=en?'en':'ru';
 $('subtitle').textContent=T.subtitle;$('stop').textContent=T.stop;$('note').textContent=T.note;$('frameMessage').textContent=T.wait;
@@ -49,7 +101,7 @@ let active=!!token, frameUrl='', saving=false, failures=0;
 const queued=new Map();
 const fields=new Map(), thumbs=new Map();
 function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);}
-function end(message){active=false;updateRangeAvailability();token='';try{sessionStorage.removeItem('tv-session');}catch(_){}status(message,true);$('controls').classList.add('disabled');$('stop').disabled=true;showNoFrame(message);}
+function end(message){active=false;updateRangeAvailability();$('optimizer').classList.add('disabled');$('optimizerRefresh').disabled=true;token='';try{sessionStorage.removeItem('tv-session');}catch(_){}status(message,true);$('controls').classList.add('disabled');$('stop').disabled=true;showNoFrame(message);}
 function showNoFrame(message){$('light').classList.remove('live');$('frameMessage').textContent=message;$('frameMessage').classList.remove('hidden');$('frame').removeAttribute('src');if(frameUrl){URL.revokeObjectURL(frameUrl);frameUrl='';}}
 async function api(path,method='GET',body){
  if(!active) throw Error(T.ended);
@@ -63,6 +115,7 @@ async function api(path,method='GET',body){
 }
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function render(snapshot){
+ if(active)$('webTabs').classList.remove('hidden');
  $('previewLabel').textContent=snapshot.preview==='screen'?T.screen:T.launcher;
  $('note').textContent=T.note+' '+(snapshot.preview==='screen'?T.screenNote:T.launcherNote);
  if(!fields.size){
@@ -151,6 +204,94 @@ async function send(id,value){
  try{render(await (await api('/api/settings','POST',{id,value})).json());status(T.saved);}
  catch(e){if(active){status(T.bad,true);try{render(await(await api('/api/settings')).json());}catch(_){}}}
  finally{saving=false;if(queued.size&&active){const [next,value]=queued.entries().next().value;queued.delete(next);send(next,value);}else updateRangeAvailability();}
+}
+let optimizerOpen=false,optimizerBusy=false,optimizerScan=false,optimizerPending=false,optimizerTimer=null;
+$('settingsTab').textContent=O.settings;$('optimizerTab').textContent=O.title;$('optimizerRefresh').textContent=O.refresh;
+const hero=$('optimizerHero');hero.append(el('span','opt-badge',O.mode),el('h2','',O.title),el('p','',O.intro),el('p','',O.caution));
+function optMessage(text){$('optimizerStatus').textContent=text;}
+function optAvailability(){
+ $('optimizerRefresh').disabled=!active||optimizerBusy||optimizerScan;
+ for(const btn of $('optimizerGroups').querySelectorAll('button[data-opt-action]'))
+  btn.disabled=!active||optimizerBusy||optimizerScan||optimizerPending;
+}
+function showOptimizerTab(show){
+ optimizerOpen=show;
+ $('settingsTab').setAttribute('aria-selected',String(!show));
+ $('optimizerTab').setAttribute('aria-selected',String(show));
+ $('controls').classList.toggle('hidden',show);
+ $('optimizer').classList.toggle('hidden',!show);
+ if(show&&active&&!optimizerScan&&!optimizerBusy)loadOptimizer();
+ if(!show&&optimizerTimer){clearTimeout(optimizerTimer);optimizerTimer=null;}
+}
+$('settingsTab').addEventListener('click',()=>showOptimizerTab(false));
+$('optimizerTab').addEventListener('click',()=>showOptimizerTab(true));
+$('optimizerRefresh').addEventListener('click',()=>loadOptimizer());
+function actionLabel(action){return action==='disable'?O.disable:action==='restore'?O.restore:O.updates;}
+function actionConfirm(action){return action==='disable'?O.confirmDisable:action==='restore'?O.confirmRestore:O.confirmUpdates;}
+function recommendation(pkg){return pkg==='com.google.android.feedback'?O.feedback:pkg==='com.miui.tv.analytics'?O.analytics:O.stats;}
+function optimizerGroup(title,items,kind,expanded){
+ const box=el('details','glass opt-group'),head=el('summary','',title+' · '+items.length);
+ if(expanded)box.open=true;
+ box.append(head);
+ if(!items.length)box.append(el('div','opt-empty',O.empty));
+ for(const item of items){
+  const row=el('div','opt-item');
+  row.append(el('strong','',item.label),el('small','',item.package+' · '+(item.enabled?O.enabled:O.disabled)));
+  row.append(el('p','',kind==='recommended'?recommendation(item.package):kind==='manual'?O.review:O.locked));
+  if(kind==='recommended')for(const action of item.actions){
+   const b=el('button','opt-button '+(action==='updates'?'warn':'primary'),actionLabel(action));
+   b.type='button';b.setAttribute('data-opt-action',action);
+   b.addEventListener('click',()=>openOptimizerCard(item,action));row.append(b);
+  }
+  box.append(row);
+ }
+ return box;
+}
+function optimizerHistory(events){
+ const box=el('details','glass opt-group'),head=el('summary','',O.audit+' · '+events.length);box.append(head);
+ if(!events.length)box.append(el('div','opt-empty',O.empty));
+ for(const event of events){
+  const row=el('div','opt-item');
+  row.append(el('strong','',event.label||event.package),
+    el('small','',event.package+' · '+new Date(event.time).toLocaleString()),
+    el('p','',actionLabel(event.action)+' — '+(O.results[event.result]||O.results.unknown)));
+  box.append(row);
+ }
+ return box;
+}
+async function loadOptimizer(){
+ if(!active||optimizerBusy||optimizerScan)return;
+ if(optimizerTimer){clearTimeout(optimizerTimer);optimizerTimer=null;}
+ optimizerScan=true;optAvailability();optMessage(O.loading);
+ try{
+  const data=await(await api('/api/optimization')).json();
+  optimizerPending=!!data.pending;
+  const groups=$('optimizerGroups');groups.replaceChildren(
+   optimizerGroup(O.recommended,data.recommended,'recommended',true),
+   optimizerGroup(O.manual,data.manual,'manual',false),
+   optimizerGroup(O.protected,data.protected,'protected',false),
+   optimizerHistory(data.history));
+  optMessage(optimizerPending?O.pending:!data.checksComplete?O.checksIncomplete:O.idle);
+ }catch(e){if(active)optMessage(O.scanError);}
+ finally{
+  optimizerScan=false;optAvailability();
+  if(active&&optimizerOpen&&optimizerPending)optimizerTimer=setTimeout(loadOptimizer,3500);
+ }
+}
+async function openOptimizerCard(item,action){
+ if(!active||optimizerBusy||optimizerScan||optimizerPending||!item.actions.includes(action))return;
+ if(!['disable','restore','updates'].includes(action))return;
+ if(!confirm(item.label+' ('+item.package+')\n\n'+actionConfirm(action)))return;
+ optimizerBusy=true;optAvailability();optMessage(O.loading);
+ try{
+  const result=await(await api('/api/optimization','POST',{package:item.package,action,confirm:true})).json();
+  if(result.status!=='opened')throw Error('Card not opened');
+  optimizerPending=true;optMessage(O.opened);
+ }catch(e){if(active)optMessage(O.failed);}
+ finally{
+  optimizerBusy=false;optAvailability();
+  if(active&&optimizerPending)loadOptimizer();
+ }
 }
 async function poll(){
  if(!active)return;
