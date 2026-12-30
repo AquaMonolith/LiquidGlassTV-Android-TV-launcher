@@ -6,7 +6,15 @@ English | [Русский](README.md)
   <img src="docs/project-card.jpg" alt="LiquidGlassTV Android TV launcher" width="100%">
 </p>
 
-An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static wallpapers, inline settings, and built-in update checks.
+## Your TV. Your atmosphere. One press of Home.
+
+The screen lights up, and the room settles into the evening you were waiting for. A living sky moves across your wallpaper. Time and weather stay close without covering the view. The glass dock catches focus from your remote and leads straight to your next film, game, or playlist.
+
+**LiquidGlassTV is made for a home screen you'll want to look at.** Choose one of six layouts, place each element to your taste, and set the mood with your wallpapers. Weather comes alive on screen, Control Center stays within reach, and the remote keeps navigation effortless.
+
+Lite mode reduces the load from visual effects. The dedicated Speed Up Android tool offers actions for system apps, shows what will change, and keeps a log of actual changes. Availability depends on your device and permissions. The launcher itself does not boost the TV processor or apps.
+
+**Install LiquidGlassTV. Let the Home button open your world every evening.**
 
 Current release: 0.13.22 (build 213).
 
