@@ -291,6 +291,7 @@ public class MainActivity extends Activity {
     private TextView clockView;
     private TextView dateView;
     private LinearLayout favoritesContainer;
+    private View glassPreviewView;
     private View wifiButton;
     private View topButtons;
     private View centerBlock;
@@ -1234,14 +1235,12 @@ public class MainActivity extends Activity {
 
     private int centerOffsetDp() {
         int off = prefs.getInt(KEY_CENTER_OFFSET, 0);
-        int max = Math.min(160, Math.max(60, screenHeightDp() / 4));
-        return Math.max(-max, Math.min(max, off));
+        return Math.max(-50, Math.min(50, off));
     }
 
     private int weatherYDp() {
         int off = prefs.getInt(KEY_WEATHER_Y, 0);
-        int max = Math.min(300, Math.max(100, screenHeightDp() / 3));
-        return Math.max(-max, Math.min(max, off));
+        return Math.max(-10, Math.min(10, off));
     }
 
     private void syncWeatherPanelBelowClock() {
@@ -2835,7 +2834,9 @@ public class MainActivity extends Activity {
             labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
             labelView.setTextColor(0xF2FFFFFF);
             labelView.setSingleLine(true);
-            labelView.setMaxWidth(dockPx + dpToPx(18));
+            labelView.setMaxWidth(dpToPx(180));
+            labelView.setMaxLines(2);
+            labelView.setGravity(Gravity.CENTER);
             labelView.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labelView.setIncludeFontPadding(false);
             labelView.setShadowLayer(4f, 1f, 1f, 0x99000000);
@@ -2843,7 +2844,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            lp.topMargin = -Math.round(dpToPx(28) * ratio);
+            lp.topMargin = -Math.round(dpToPx(46) * ratio);
             ((FrameLayout) view).addView(labelView, lp);
         }
         view.setDefaultFocusHighlightEnabled(false);
@@ -3240,7 +3241,7 @@ public class MainActivity extends Activity {
         View wPanel = mini.findViewById(R.id.weatherPanel);
         if (wPanel != null) {
             wPanel.setVisibility(prefs.getBoolean(KEY_SHOW_WEATHER, true) ? View.VISIBLE : View.GONE);
-            int pct = Math.max(75, Math.min(150, prefs.getInt(KEY_WEATHER_SIZE, 100)));
+            int pct = Math.max(75, Math.min(90, prefs.getInt(KEY_WEATHER_SIZE, 100)));
             float f = pct / 100f;
             wPanel.setPivotX(0f);
             wPanel.setPivotY(0f);
@@ -3250,7 +3251,7 @@ public class MainActivity extends Activity {
             if (wlp instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams wflp = (FrameLayout.LayoutParams) wlp;
                 wflp.width = Math.round(dpToPx("line".equals(style) ? 340 : 280) * f);
-                int off = Math.max(-366, Math.min(434, prefs.getInt(KEY_WEATHER_OFFSET, 34)));
+                int off = Math.max(34, Math.min(154, prefs.getInt(KEY_WEATHER_OFFSET, 34)));
                 int previewWidth = mini.getWidth() > 0 ? mini.getWidth() : dpToPx(420);
                 int previewPanelWidth = Math.round(dpToPx("line".equals(style) ? 340 : 280) * f);
                 int previewMaxLeft = Math.max(0, previewWidth - previewPanelWidth);
@@ -3639,9 +3640,21 @@ public class MainActivity extends Activity {
         val.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row.addView(val, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        if (KEY_GLASS_OPACITY.equals(prefKey)) {
+            View preview = new View(this);
+            preview.setContentDescription(getString(R.string.glass_opacity));
+            LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(dpToPx(64), dpToPx(34));
+            previewLp.setMargins(dpToPx(12), 0, dpToPx(4), 0);
+            row.addView(preview, previewLp);
+            glassPreviewView = preview;
+            preview.setBackground(glassSurface(10, prefs.getInt(KEY_GLASS_OPACITY, def)));
+        }
         final Runnable show = new Runnable() {
             @Override public void run() {
                 val.setText("\u2039  " + prefs.getInt(prefKey, def) + suffix + "  \u203A");
+                if (KEY_GLASS_OPACITY.equals(prefKey) && glassPreviewView != null) {
+                    glassPreviewView.setBackground(glassSurface(10, prefs.getInt(KEY_GLASS_OPACITY, def)));
+                }
             }
         };
         show.run();
@@ -4074,11 +4087,11 @@ public class MainActivity extends Activity {
                         @Override public void run() { applyWeatherStyle(); }
                     });
             settingsStepper(gw, getString(R.string.lgt_071), "%",
-                    KEY_WEATHER_SIZE, 100, 75, 150, 5, () -> syncWeatherPanelBelowClock());
+                    KEY_WEATHER_SIZE, 100, 75, 90, 5, () -> syncWeatherPanelBelowClock());
             settingsStepper(gw, getString(R.string.lgt_072), " dp",
-                    KEY_WEATHER_OFFSET, 34, -366, 434, 20, () -> requestHomeLayout());
+                    KEY_WEATHER_OFFSET, 34, 34, 154, 10, () -> requestHomeLayout());
             settingsStepper(gw, getString(R.string.lgt_073), " dp",
-                    KEY_WEATHER_Y, 0, -300, 300, 10, new Runnable() {
+                    KEY_WEATHER_Y, 0, -10, 10, 5, new Runnable() {
                         @Override public void run() { applyWeatherYOffset(); }
                     });
             settingsRow(gw, getString(R.string.lgt_074), weatherLocation.getText().toString(), R.drawable.ic_tab_clock, true, dialog, new Runnable() {
@@ -4110,7 +4123,7 @@ public class MainActivity extends Activity {
             settingsStepper(gc, getString(R.string.lgt_080), " sp",
                     KEY_CLOCK_SIZE, 96, 64, 144, 8, () -> syncWeatherPanelBelowClock());
             settingsStepper(gc, getString(R.string.lgt_081), " dp",
-                    KEY_CENTER_OFFSET, 0, -160, 160, 10, new Runnable() {
+                    KEY_CENTER_OFFSET, 0, -50, 50, 5, new Runnable() {
                         @Override public void run() {
                             applySinglePosition(1);
                         }
@@ -5963,7 +5976,8 @@ public class MainActivity extends Activity {
             favoritesScroll.setPadding(favoritesScroll.getPaddingLeft(), labelRoom,
                     favoritesScroll.getPaddingRight(), 0);
         }
-        int bottom = Math.max(top + 1, height - dockHeight - dockBottom - gap);
+        int layoutDockBottom = Math.min(dpToPx(36), Math.max(0, height - dockHeight - top - gap));
+        int bottom = Math.max(top + 1, height - dockHeight - layoutDockBottom - gap);
 
         if (customCards) {
             int[] controlsCell = getCell(0);
@@ -6015,7 +6029,7 @@ public class MainActivity extends Activity {
         int weatherW = dpToPx("line".equals(weatherStyle) ? 340 : 280);
         int weatherH = measureHome(weatherPanel, weatherW, true);
         if (weatherH == 0) weatherW = 0;
-        float weatherScale = Math.max(75, Math.min(150, prefs.getInt(KEY_WEATHER_SIZE, 100))) / 100f;
+        float weatherScale = Math.max(75, Math.min(90, prefs.getInt(KEY_WEATHER_SIZE, 100))) / 100f;
         int clockDx = 0;
         int clockDy = dpToPx(centerOffsetDp());
         int weatherDx = dpToPx(prefs.getInt(KEY_WEATHER_OFFSET, 34) - 34);
