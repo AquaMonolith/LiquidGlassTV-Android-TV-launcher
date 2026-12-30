@@ -18,7 +18,7 @@ public final class ControlCenterMotion {
 
     private ControlCenterMotion() {}
 
-    public static void bind(View tile, ImageView glyph, Motion motion, Runnable onFocused) {
+    public static void bind(View tile, ImageView glyph, Motion motion, FocusScale.ExtraListener onFocus) {
         if (tile == null) return;
         final boolean layered = motion == Motion.UPDATE || motion == Motion.AIRPLAY
                 || motion == Motion.WIFI || motion == Motion.SLEEP || motion == Motion.LAUNCHER
@@ -37,7 +37,7 @@ public final class ControlCenterMotion {
         FocusScale.bind(tile, tile, scale, 0f, 4f, 180L, 140L,
                 new DecelerateInterpolator(), new DecelerateInterpolator(), false,
                 (v, focused) -> {
-                    if (focused && onFocused != null) onFocused.run();
+                    if (onFocus != null) onFocus.onFocus(v, focused);
                     sync.run();
                 });
         FocusScale.bindPressFeedback(tile, tile, scale);
@@ -51,10 +51,12 @@ public final class ControlCenterMotion {
                 if (tile.getViewTreeObserver().isAlive()) tile.getViewTreeObserver().removeOnWindowFocusChangeListener(window);
                 if (glyph != null) animate(glyph, motion, custom, false);
                 tile.animate().cancel();
+                if (onFocus != null) onFocus.onFocus(tile, false);
             }
         });
         if (tile.isAttachedToWindow()) tile.getViewTreeObserver().addOnWindowFocusChangeListener(window);
         sync.run();
+        if (tile.isFocused() && onFocus != null) onFocus.onFocus(tile, true);
     }
 
     private static void animate(ImageView glyph, Motion motion, ControlCenterGlyph custom, boolean focused) {

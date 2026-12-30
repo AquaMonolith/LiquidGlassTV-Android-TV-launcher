@@ -179,8 +179,8 @@
 
         </FrameLayout>
     </LinearLayout>
-    <TextView android:id="@+id/ccContextLabel" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:minHeight="26dp" android:gravity="center" android:layout_marginTop="7dp" android:paddingStart="2dp"
+    <TextView android:id="@+id/ccContextLabel" android:layout_width="match_parent" android:layout_height="32dp"
+        android:visibility="invisible" android:gravity="center" android:layout_marginTop="7dp" android:paddingStart="2dp"
         android:paddingEnd="2dp" android:textColor="#E6FFFFFF" android:textSize="12sp" android:maxLines="2"
         android:ellipsize="end" android:shadowColor="#AA000000" android:shadowRadius="3"/>
     <TextView android:id="@+id/ccMemoryStatus" android:layout_width="wrap_content" android:layout_height="wrap_content"

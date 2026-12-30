@@ -8,6 +8,7 @@ Current release: 0.13.21 (build 212).
 
 ## New in 0.13.21
 
+- The Control Center caption is shown only for the five circular controls in the bottom row.
 - More lifelike pine trim with dimensional needles, five LED colors, a clearly visible smooth brightness chase, and colored reflections on the foliage.
 
 ## New in 0.13.20

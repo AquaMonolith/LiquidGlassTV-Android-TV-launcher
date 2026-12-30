@@ -88,6 +88,7 @@ import com.liquidglasstv.launcher.ui.DockGeometry;
 import com.liquidglasstv.launcher.ui.DockFocusLabelView;
 import com.liquidglasstv.launcher.ui.AmbientPosition;
 import com.liquidglasstv.launcher.ui.ControlCenterMotion;
+import com.liquidglasstv.launcher.ui.ControlCenterCaption;
 import com.liquidglasstv.launcher.ui.GlassToast;
 import com.liquidglasstv.launcher.ui.VisibleText;
 import com.liquidglasstv.launcher.ui.ControlCenterBackdrop;
@@ -2670,10 +2671,19 @@ public class MainActivity extends Activity {
         View tile = root.findViewById(tileId);
         ImageView glyph = root.findViewById(glyphId);
         TextView contextLabel = root.findViewById(R.id.ccContextLabel);
-        ControlCenterMotion.bind(tile, glyph, motion, () -> {
-            CharSequence label = tile.getContentDescription();
-            contextLabel.setText(detail == null || detail.length() == 0 ? label
-                    : label + " · " + detail);
+        ControlCenterMotion.bind(tile, glyph, motion, (focusedTile, focused) -> {
+            if (contextLabel == null) return;
+            if (focused && ControlCenterCaption.showFor(motion)) {
+                contextLabel.setTag(focusedTile);
+                contextLabel.setText(ControlCenterCaption.text(focusedTile.getContentDescription(), detail));
+                contextLabel.setVisibility(View.VISIBLE);
+            } else if (focused || contextLabel.getTag() == focusedTile) {
+                // A labelled tile never repeats its text below the round controls.
+                // Clear only the owning tile on blur, so focus order cannot hide a new caption.
+                contextLabel.setTag(null);
+                contextLabel.setText("");
+                contextLabel.setVisibility(View.INVISIBLE);
+            }
         });
     }
 
