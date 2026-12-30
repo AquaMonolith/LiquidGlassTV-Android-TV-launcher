@@ -127,8 +127,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.13.9";
-    private static final int APP_VERSION_CODE = 200;
+    private static final String APP_VERSION = "0.13.10";
+    private static final int APP_VERSION_CODE = 201;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -2408,33 +2408,113 @@ public class MainActivity extends Activity {
         return AnimPolicy.enabled(view.getContext()) && DeviceProfile.get(this).tier() != DeviceProfile.Tier.LOW;
     }
 
-    private void bindControlCenterFocus(final View tile, final View iconView, final boolean rotateGear) {
+    private enum ControlGlyphMotion {
+        BLUETOOTH, SOUND, MEMORY, CHANNELS, LAUNCHER, UPDATE, GEAR, SLEEP, AIRPLAY
+    }
+
+    private void bindControlCenterFocus(final View tile, final ImageView iconView,
+                                        final ControlGlyphMotion motion) {
         if (tile == null) return;
         FocusScale.bind(tile, tile, new FocusScale.ScaleSource() {
-            @Override public float focusedScale() { return GlassDesign.focusScale(DeviceProfile.get(MainActivity.this).tier() == DeviceProfile.Tier.LOW); }
+            @Override public float focusedScale() { return 1f; }
         }, -1f, 4f, 180L, 140L,
-                new android.view.animation.OvershootInterpolator(1.2f),
+                new android.view.animation.DecelerateInterpolator(),
                 new android.view.animation.DecelerateInterpolator(),
                 false,
                 new FocusScale.ExtraListener() {
                     @Override public void onFocus(View v, boolean hasFocus) {
                         if (iconView == null) return;
-                        long dur = AnimPolicy.duration(v.getContext(), hasFocus ? 200L : 140L);
-                        float iconScale = hasFocus && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW ? 1.16f : 1.0f;
-                        float rot = rotateGear && animOnForFocus(v) ? (hasFocus ? 12f : 0f) : 0f;
-                        float lift = hasFocus ? -dpToPx(4) : 0f;
-                        iconView.animate().cancel();
-                        iconView.animate()
-                                .scaleX(iconScale).scaleY(iconScale)
-                                .translationY(lift)
-                                .rotation(rot)
-                                .setDuration(dur)
-                                .setInterpolator(hasFocus
-                                        ? new android.view.animation.OvershootInterpolator(1.5f)
-                                        : new android.view.animation.DecelerateInterpolator())
-                                .start();
+                        long duration = AnimPolicy.duration(v.getContext(), hasFocus ? 180L : 120L);
+                        tile.animate().cancel();
+                        tile.animate().translationZ(hasFocus ? dpToPx(3) : 0f)
+                                .setDuration(duration).start();
+                        animateControlGlyph(iconView, motion, hasFocus);
                     }
                 });
+    }
+
+    private void animateControlGlyph(ImageView glyph, ControlGlyphMotion motion, boolean hasFocus) {
+        Object current = glyph.getTag();
+        if (current instanceof android.animation.Animator) {
+            ((android.animation.Animator) current).cancel();
+        }
+        glyph.setTag(null);
+        glyph.animate().cancel();
+        glyph.setRotation(0f);
+        glyph.setTranslationY(0f);
+        glyph.setAlpha(1f);
+
+        android.graphics.drawable.Drawable drawable = glyph.getDrawable();
+        if (drawable instanceof android.graphics.drawable.Animatable) {
+            ((android.graphics.drawable.Animatable) drawable).stop();
+        }
+        if (!hasFocus || !animOnForFocus(glyph)) {
+            if (motion == ControlGlyphMotion.SOUND) glyph.setImageResource(R.drawable.ic_cc_sound);
+            return;
+        }
+        if (motion == ControlGlyphMotion.SOUND) {
+            glyph.setImageResource(R.drawable.avd_cc_sound);
+            android.graphics.drawable.Drawable sound = glyph.getDrawable();
+            if (sound instanceof android.graphics.drawable.Animatable) {
+                ((android.graphics.drawable.Animatable) sound).start();
+            }
+            return;
+        }
+
+        String property = "rotation";
+        float[] values;
+        long duration = 760L;
+        switch (motion) {
+            case BLUETOOTH:
+                values = new float[]{-8f, 8f, 0f};
+                break;
+            case MEMORY:
+                property = "alpha";
+                values = new float[]{0.58f, 1f, 0.58f};
+                duration = 920L;
+                break;
+            case CHANNELS:
+                property = "translationY";
+                values = new float[]{0f, -3f, 0f};
+                duration = 900L;
+                break;
+            case LAUNCHER:
+                values = new float[]{-5f, 5f, 0f};
+                duration = 880L;
+                break;
+            case UPDATE:
+                property = "translationY";
+                values = new float[]{0f, 3f, 0f};
+                duration = 680L;
+                break;
+            case GEAR:
+                values = new float[]{0f, 360f};
+                duration = 1500L;
+                break;
+            case SLEEP:
+                values = new float[]{-7f, 7f, 0f};
+                duration = 1200L;
+                break;
+            case AIRPLAY:
+            default:
+                property = "translationY";
+                values = new float[]{0f, -2f, 0f};
+                duration = 820L;
+                break;
+        }
+        android.animation.ObjectAnimator animator =
+                android.animation.ObjectAnimator.ofFloat(glyph, property, values);
+        animator.setDuration(AnimPolicy.duration(glyph.getContext(), duration));
+        animator.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        animator.setRepeatMode(motion == ControlGlyphMotion.GEAR
+                ? android.animation.ValueAnimator.RESTART : android.animation.ValueAnimator.REVERSE);
+        if (motion == ControlGlyphMotion.GEAR) {
+            animator.setInterpolator(new android.view.animation.LinearInterpolator());
+        } else {
+            animator.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        }
+        glyph.setTag(animator);
+        animator.start();
     }
 
     private void bindFocusTextColors(View card, boolean needScale) {
@@ -5024,15 +5104,15 @@ public class MainActivity extends Activity {
             }
         });
 
-        bindControlCenterFocus(view.findViewById(R.id.ccBluetooth), view.findViewById(R.id.ccIconBluetooth), false);
-        bindControlCenterFocus(view.findViewById(R.id.ccSound), view.findViewById(R.id.ccIconSound), false);
-        bindControlCenterFocus(view.findViewById(R.id.ccMemory), view.findViewById(R.id.ccIconMemory), false);
-        bindControlCenterFocus(view.findViewById(R.id.ccChannels), view.findViewById(R.id.ccIconChannels), false);
-        bindControlCenterFocus(view.findViewById(R.id.ccLauncher), view.findViewById(R.id.ccIconLauncher), false);
-        bindControlCenterFocus(view.findViewById(R.id.ccUpdates), view.findViewById(R.id.ccIconUpdates), false);
-        bindControlCenterFocus(view.findViewById(R.id.ccSystem), view.findViewById(R.id.ccIconSystem), true);
-        bindControlCenterFocus(view.findViewById(R.id.ccSleep), view.findViewById(R.id.ccIconSleep), false);
-        bindControlCenterFocus(view.findViewById(R.id.ccAirPlay), view.findViewById(R.id.ccIconAirPlay), false);
+        bindControlCenterFocus(view.findViewById(R.id.ccBluetooth), view.findViewById(R.id.ccGlyphBluetooth), ControlGlyphMotion.BLUETOOTH);
+        bindControlCenterFocus(view.findViewById(R.id.ccSound), view.findViewById(R.id.ccGlyphSound), ControlGlyphMotion.SOUND);
+        bindControlCenterFocus(view.findViewById(R.id.ccMemory), view.findViewById(R.id.ccGlyphMemory), ControlGlyphMotion.MEMORY);
+        bindControlCenterFocus(view.findViewById(R.id.ccChannels), view.findViewById(R.id.ccGlyphChannels), ControlGlyphMotion.CHANNELS);
+        bindControlCenterFocus(view.findViewById(R.id.ccLauncher), view.findViewById(R.id.ccGlyphLauncher), ControlGlyphMotion.LAUNCHER);
+        bindControlCenterFocus(view.findViewById(R.id.ccUpdates), view.findViewById(R.id.ccGlyphUpdates), ControlGlyphMotion.UPDATE);
+        bindControlCenterFocus(view.findViewById(R.id.ccSystem), view.findViewById(R.id.ccGlyphSystem), ControlGlyphMotion.GEAR);
+        bindControlCenterFocus(view.findViewById(R.id.ccSleep), view.findViewById(R.id.ccGlyphSleep), ControlGlyphMotion.SLEEP);
+        bindControlCenterFocus(view.findViewById(R.id.ccAirPlay), view.findViewById(R.id.ccGlyphAirPlay), ControlGlyphMotion.AIRPLAY);
 
         setControlAction(view, R.id.ccBluetooth, dialog, Settings.ACTION_BLUETOOTH_SETTINGS);
         setControlAction(view, R.id.ccSound, dialog, Settings.ACTION_SOUND_SETTINGS);

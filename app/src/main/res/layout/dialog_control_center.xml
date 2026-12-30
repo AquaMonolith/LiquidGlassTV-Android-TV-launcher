@@ -53,6 +53,7 @@
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
+                    android:id="@+id/ccGlyphBluetooth"
                     android:src="@drawable/ic_cc_bluetooth"
                     android:tint="#FF64B5F6" />
             </FrameLayout>
@@ -110,7 +111,8 @@
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
-                    android:src="@drawable/ic_cc_sound"
+                    android:id="@+id/ccGlyphSound"
+                    android:src="@drawable/avd_cc_sound"
                     android:tint="#FFFF6B8A" />
             </FrameLayout>
 
@@ -175,6 +177,7 @@
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
+                    android:id="@+id/ccGlyphMemory"
                     android:src="@drawable/ic_cc_memory"
                     android:tint="#FF4CE07A" />
             </FrameLayout>
@@ -232,6 +235,7 @@
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
+                    android:id="@+id/ccGlyphChannels"
                     android:src="@drawable/ic_cc_inputs"
                     android:tint="#FFDDA0FF" />
             </FrameLayout>
@@ -297,6 +301,7 @@
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
+                    android:id="@+id/ccGlyphLauncher"
                     android:src="@drawable/ic_cc_launcher"
                     android:tint="#FF8CE0FF" />
             </FrameLayout>
@@ -358,7 +363,8 @@
                         android:layout_width="18dp"
                         android:layout_height="18dp"
                         android:layout_gravity="center"
-                        android:src="@drawable/ic_cc_updates"
+                        android:id="@+id/ccGlyphUpdates"
+                    android:src="@drawable/ic_cc_updates"
                         android:tint="#FFFFC554" />
                 </FrameLayout>
 
@@ -439,6 +445,7 @@
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
+                    android:id="@+id/ccGlyphSystem"
                     android:src="@drawable/ic_cc_settings"
                     android:tint="#FFD8DBE2" />
             </FrameLayout>
@@ -496,6 +503,7 @@
                     android:layout_width="18dp"
                     android:layout_height="18dp"
                     android:layout_gravity="center"
+                    android:id="@+id/ccGlyphSleep"
                     android:src="@drawable/ic_cc_sleep"
                     android:tint="#FF9A98FF" />
             </FrameLayout>
@@ -554,7 +562,8 @@
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:layout_gravity="center"
-                android:src="@drawable/ic_cc_airplay"
+                android:id="@+id/ccGlyphAirPlay"
+                    android:src="@drawable/ic_cc_airplay"
                 android:tint="#FF4CE07A" />
         </FrameLayout>
 

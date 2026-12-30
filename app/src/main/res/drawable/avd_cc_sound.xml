@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_cc_sound">
+    <target android:name="waveInner" android:animation="@animator/cc_sound_inner" />
+    <target android:name="waveOuter" android:animation="@animator/cc_sound_outer" />
+</animated-vector>
