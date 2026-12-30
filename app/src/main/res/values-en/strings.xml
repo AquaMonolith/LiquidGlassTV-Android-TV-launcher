@@ -144,7 +144,7 @@
     <string name="settings_backup_done">Settings saved</string>
     <string name="settings_restore_done">Settings restored</string>
     <string name="settings_no_backup">No backup found</string>
-    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_timer">Dim screen timer</string>
     <string name="sleep_off">Off</string>
     <string name="sleep_5">In 5 minutes</string>
     <string name="sleep_10">In 10 minutes</string>
@@ -515,6 +515,10 @@
     <string name="home_layout_control_center">tvOS Control Center</string>
     <string name="home_layout_islands">Island Cards</string>
     <string name="home_layout_customize">Arrange home cards</string>
-    <string name="home_quick_power">Sleep timer</string>
+    <string name="home_quick_power">Dim screen timer</string>
     <string name="wallpaper_collection">Liquid Glass Collection</string>
+    <string name="display_type_title">TV display type</string>
+    <string name="display_type_oled">OLED — moving screensaver</string>
+    <string name="display_type_standard">Other display — standard screensaver</string>
+    <string name="display_type_unknown">Not sure — use OLED protection</string>
 </resources>

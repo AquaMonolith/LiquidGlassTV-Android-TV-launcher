@@ -85,6 +85,7 @@ import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
 import com.liquidglasstv.launcher.ui.GlassDesign;
 import com.liquidglasstv.launcher.ui.HomeComposition;
+import com.liquidglasstv.launcher.ui.AmbientPosition;
 import com.liquidglasstv.launcher.ui.HomeQuickPanelController;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
 import com.liquidglasstv.launcher.update.ApkInstallReceiver;
@@ -173,6 +174,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SEEDED = "seeded";
     private static final String KEY_NIGHT_DIM = "night_dim";
     private static final String KEY_AMBIENT = "ambient_on";
+    private static final String KEY_DISPLAY_TYPE = "display_type";
     private static final String KEY_AMBIENT_DELAY = "ambient_delay";
     private static final String KEY_CLOCK_24 = "clock_24";
     private static final String KEY_CLOCK_SIZE = "clock_size_sp";
@@ -331,6 +333,7 @@ public class MainActivity extends Activity {
     private TextView ambientClock;
     private TextView ambientDate;
     private TextView ambientWeather;
+    private TextView ambientHint;
     private View dimOverlay;
     private Button dimPill;
     private boolean settingsDialogOpen;
@@ -544,8 +547,21 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        // Keep the display active while the launcher (including its own screensaver) is visible.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         DeviceQuirks.applyImmersive(getWindow());
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        // Existing installations keep their current screensaver until the display type is chosen in settings.
+        if (!prefs.contains(KEY_DISPLAY_TYPE)) {
+            boolean fresh = prefs.getAll().isEmpty();
+            try {
+                android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                fresh = fresh && info.firstInstallTime == info.lastUpdateTime;
+            } catch (PackageManager.NameNotFoundException e) {
+                fresh = false;
+            }
+            prefs.edit().putString(KEY_DISPLAY_TYPE, fresh ? "pending" : "standard").apply();
+        }
         DeviceProfile.get(this).selectMode(prefs.getString(KEY_PERFORMANCE_MODE, "auto"));
         wallpaperLoader = new WallpaperLoader(this);
         animatedWallpaper = (TextureView) findViewById(R.id.animatedWallpaper);
@@ -572,13 +588,9 @@ public class MainActivity extends Activity {
         migrateWallpaperSelection();
         registerPackageChanges();
         prefetchReceiverApk();
-        ensureReceiverInstalled();
         
-        String staleSleep = prefs.getString(KEY_SLEEP_STATUS, "");
-        if (staleSleep != null && (staleSleep.startsWith(getString(R.string.sleep_timer))
-                || getString(R.string.sleep_dimmed).equals(staleSleep))) {
-            prefs.edit().remove(KEY_SLEEP_STATUS).apply();
-        }
+        // This is a foreground UI timer, not a persisted device-power schedule.
+        prefs.edit().remove(KEY_SLEEP_STATUS).apply();
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (audioManager != null) {
             int savedVolume = prefs.getInt(KEY_VOLUME, -1);
@@ -721,9 +733,41 @@ public class MainActivity extends Activity {
         scheduleAmbient();
         applyUpdateBadge(prefs.getBoolean(KEY_UPDATE_AVAILABLE, false));
         maybeAutoCheckUpdates();
-        handler.postDelayed(new Runnable() {
-            @Override public void run() { maybeAskDynamicIslandPermission(); }
-        }, 1200L);
+        handler.post(this::maybePromptDisplayType);
+    }
+
+    private boolean oledMode() {
+        String type = prefs.getString(KEY_DISPLAY_TYPE, "standard");
+        return "oled".equals(type) || "unknown".equals(type);
+    }
+
+    private void maybePromptDisplayType() {
+        if (isFinishing() || isDestroyed()) return;
+        if (!"pending".equals(prefs.getString(KEY_DISPLAY_TYPE, "standard"))) {
+            continueInitialPrompts();
+            return;
+        }
+        String[] types = {"oled", "standard", "unknown"};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.display_type_title)
+                .setItems(new String[]{getString(R.string.display_type_oled),
+                        getString(R.string.display_type_standard),
+                        getString(R.string.display_type_unknown)}, (d, which) -> {
+                    prefs.edit().putString(KEY_DISPLAY_TYPE, types[which]).apply();
+                    scheduleAmbient();
+                })
+                .setCancelable(false)
+                .create();
+        dialog.setOnDismissListener(d -> {
+            if (!isFinishing() && !isDestroyed()
+                    && !"pending".equals(prefs.getString(KEY_DISPLAY_TYPE, "standard"))) continueInitialPrompts();
+        });
+        dialog.show();
+    }
+
+    private void continueInitialPrompts() {
+        ensureReceiverInstalled();
+        handler.postDelayed(this::maybeAskDynamicIslandPermission, 1200L);
     }
 
     @Override
@@ -746,6 +790,7 @@ public class MainActivity extends Activity {
         resumeReceiverInstallAfterPermission();
         MediaIslandListener.refreshNow(this);
         resumeHomeEffects();
+        startAmbientMotion();
     }
 
     @Override
@@ -756,7 +801,13 @@ public class MainActivity extends Activity {
         stopVolumeObserver();
         handler.removeCallbacks(slideshowTick);
         handler.removeCallbacks(ambientIdle);
-        handler.removeCallbacks(sleepRunnable);
+        stopAmbientMotion();
+        if (sleepRunnable != null) {
+            handler.removeCallbacks(sleepRunnable);
+            sleepRunnable = null;
+            prefs.edit().remove(KEY_SLEEP_STATUS).apply();
+            updateHomeQuickPowerStatus();
+        }
         stopWeatherRefresh();
         pauseHomeEffects();
     }
@@ -1365,6 +1416,7 @@ public class MainActivity extends Activity {
         if (appsDialog != null) appsDialog.dismiss();
         if (wallpaperLoader != null) wallpaperLoader.close();
         if (wallpaperPreviewLoader != null) wallpaperPreviewLoader.close();
+        stopAmbientMotion();
         super.onDestroy();
         handler.removeCallbacks(ambientIdle);
         handler.removeCallbacks(sleepRunnable);
@@ -1386,6 +1438,11 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        int powerKey = event.getKeyCode();
+        if (powerKey == KeyEvent.KEYCODE_POWER || powerKey == KeyEvent.KEYCODE_TV_POWER
+                || powerKey == KeyEvent.KEYCODE_SLEEP || powerKey == KeyEvent.KEYCODE_WAKEUP) {
+            return super.dispatchKeyEvent(event);
+        }
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (isSleeping()) {
                 wakeFromSleep();
@@ -1498,12 +1555,53 @@ public class MainActivity extends Activity {
         if (prefs.getBoolean(KEY_AMBIENT, true)) handler.postDelayed(ambientIdle, ambientDelay());
     }
 
+    private final Runnable ambientMotion = new Runnable() {
+        @Override public void run() {
+            if (!activityResumed || !oledMode() || isSleeping()
+                    || ambientView == null || ambientView.getVisibility() != View.VISIBLE) return;
+            shiftAmbient(System.currentTimeMillis());
+            handler.postDelayed(this, 33L);
+        }
+    };
+
+    private void startAmbientMotion() {
+        stopAmbientMotion();
+        if (activityResumed && oledMode() && !isSleeping() && ambientView != null
+                && ambientView.getVisibility() == View.VISIBLE) handler.post(ambientMotion);
+    }
+
+    private void stopAmbientMotion() {
+        handler.removeCallbacks(ambientMotion);
+    }
+
     private void shiftAmbient(long timeMs) {
-        if (ambientClock == null || !(ambientClock.getParent() instanceof View)) return;
+        if (ambientView == null || ambientClock == null
+                || !(ambientClock.getParent() instanceof View)) return;
         View block = (View) ambientClock.getParent();
-        int slot = (int) ((timeMs / 60000L) % 8);
-        block.setTranslationX(dpToPx(new int[]{-12, 0, 12, 12, 12, 0, -12, -12}[slot]));
-        block.setTranslationY(dpToPx(new int[]{-10, -10, -10, 0, 10, 10, 10, 0}[slot]));
+        if (oledMode()) {
+            float[] offsets = AmbientPosition.offsets(ambientView.getWidth(), ambientView.getHeight(),
+                    block.getWidth(), block.getHeight(), dpToPx(32),
+                    android.os.SystemClock.elapsedRealtime(), dpToPx(23), dpToPx(17));
+            block.setTranslationX(offsets[0]);
+            block.setTranslationY(offsets[1]);
+        } else {
+            int slot = (int) ((timeMs / 60000L) % 8);
+            block.setTranslationX(dpToPx(new int[]{-12, 0, 12, 12, 12, 0, -12, -12}[slot]));
+            block.setTranslationY(dpToPx(new int[]{-10, -10, -10, 0, 10, 10, 10, 0}[slot]));
+        }
+    }
+
+    private void applyAmbientDisplayStyle() {
+        boolean oled = oledMode();
+        int margin = oled ? dpToPx(32) : 0;
+        ambientView.setPadding(margin, margin, margin, margin);
+        ambientClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, oled
+                ? Math.min(100, screenHeightDp() * .18f)
+                : Math.min(132, screenHeightDp() * .24f));
+        ambientClock.setTextColor(oled ? 0xFF9A9A9A : 0xFFFFFFFF);
+        ambientDate.setTextColor(oled ? 0xFF808080 : 0xCCFFFFFF);
+        ambientWeather.setTextColor(oled ? 0xFF808080 : weatherColorLocation);
+        ambientHint.setTextColor(oled ? 0xFF666666 : 0xAAFFFFFF);
     }
 
     private void showAmbient() {
@@ -1522,34 +1620,44 @@ public class MainActivity extends Activity {
                     FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
             ambientDate = new TextView(this);
             ambientDate.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);
-            ambientDate.setTextColor(0xCCFFFFFF);
+            ambientDate.setTextColor(0xFF808080);
             ambientClock = new TextView(this);
-            ambientClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Math.min(132, screenHeightDp() * 0.24f));
+            ambientClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Math.min(100, screenHeightDp() * 0.18f));
             ambientClock.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
-            ambientClock.setTextColor(0xFFFFFFFF);
+            ambientClock.setTextColor(0xFF9A9A9A);
             ambientClock.setIncludeFontPadding(false);
             ambientWeather = new TextView(this);
             ambientWeather.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);
-            ambientWeather.setTextColor(0xCCFFFFFF);
+            ambientWeather.setTextColor(0xFF808080);
+            ambientWeather.setGravity(Gravity.CENTER);
+            ambientWeather.setMaxLines(2);
+            ambientWeather.setEllipsize(android.text.TextUtils.TruncateAt.END);
             TextView hint = new TextView(this);
+            ambientHint = hint;
             hint.setText(getString(R.string.lgt_030));
             hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
-            hint.setTextColor(0xAAFFFFFF);
+            hint.setTextColor(0xFF666666);
             hint.setPadding(0, dpToPx(26), 0, 0);
             box.addView(ambientDate);
             box.addView(ambientClock);
             box.addView(ambientWeather);
             box.addView(hint);
             ambientView = f;
+            f.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                    shiftAmbient(System.currentTimeMillis()));
+            box.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                    shiftAmbient(System.currentTimeMillis()));
             ((FrameLayout) rootView).addView(f, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             applyWeatherContrast();
         }
+        applyAmbientDisplayStyle();
         ambientDate.setText(dateView.getText());
         ambientClock.setText(clockView.getText());
         updateAmbientWeather();
         ambientView.setVisibility(View.VISIBLE);
         shiftAmbient(System.currentTimeMillis());
+        startAmbientMotion();
         handler.removeCallbacks(slideshowTick);
         pauseHomeEffects();
         ambientView.setAlpha(0f);
@@ -1558,6 +1666,7 @@ public class MainActivity extends Activity {
 
     private void hideAmbient() {
         if (ambientView == null || ambientView.getVisibility() != View.VISIBLE) return;
+        stopAmbientMotion();
         ambientView.animate().alpha(0f).setDuration(AnimPolicy.duration(this, 300L)).withEndAction(new Runnable() {
             @Override public void run() {
                 ambientView.setVisibility(View.GONE);
@@ -1571,7 +1680,7 @@ public class MainActivity extends Activity {
     private void updateAmbientWeather() {
         if (ambientWeather == null) return;
         if (lastWeather != null) {
-            ambientWeather.setText(lastWeather.icon + " " + lastWeather.temp + "° · "
+            ambientWeather.setText((oledMode() ? "" : lastWeather.icon + " ") + lastWeather.temp + "° · "
                     + lastWeather.condition + " · " + lastWeather.location);
         } else {
             ambientWeather.setText(getString(R.string.lgt_031));
@@ -2180,7 +2289,7 @@ public class MainActivity extends Activity {
         if (lineTemp != null) lineTemp.setTextColor(weatherColorTemp);
         if (lineText != null) lineText.setTextColor(weatherColorCondition);
         if (lineLocation != null) lineLocation.setTextColor(weatherColorLocation);
-        if (ambientWeather != null) ambientWeather.setTextColor(weatherColorLocation);
+        if (ambientWeather != null) ambientWeather.setTextColor(oledMode() ? 0xFF808080 : weatherColorLocation);
         if (weatherStripRow != null) {
             for (int i = 0; i < weatherStripRow.getChildCount(); i++) {
                 View cell = weatherStripRow.getChildAt(i);
@@ -4183,6 +4292,10 @@ public class MainActivity extends Activity {
             LinearLayout g2 = settingsGroup(content, getString(R.string.lgt_094));
             settingsSwitch(g2, getString(R.string.lgt_095), R.drawable.ic_tab_home, KEY_NIGHT_DIM, false);
             settingsSwitch(g2, getString(R.string.lgt_096), R.drawable.ic_tab_home, KEY_AMBIENT, true);
+            settingsStringChooser(g2, getString(R.string.display_type_title), KEY_DISPLAY_TYPE, "standard",
+                    new String[]{"standard", "oled", "unknown"},
+                    new String[]{getString(R.string.display_type_standard), getString(R.string.display_type_oled),
+                            getString(R.string.display_type_unknown)}, () -> scheduleAmbient());
             settingsRow(g2, getString(R.string.lgt_097), ambientDelayLabel(), R.drawable.ic_tab_clock, true, dialog, new Runnable() {
                 @Override public void run() { showAmbientDelayDialog(); }
             }, true);
@@ -5310,6 +5423,7 @@ public class MainActivity extends Activity {
         }
         resumeHomeEffects();
         scheduleAmbient();
+        startAmbientMotion();
     }
 
     private void enterSleep() {
@@ -5335,9 +5449,8 @@ public class MainActivity extends Activity {
             sleepOverlay.setVisibility(View.VISIBLE);
         }
         pauseHomeEffects();
-        if (RootShell.isRootUsable()) {
-            RootShell.run("input keyevent 223");
-        }
+        stopAmbientMotion();
+        // A launcher timer only darkens the UI; physical power remains under system/user control.
         prefs.edit().putString(KEY_SLEEP_STATUS, getString(R.string.sleep_dimmed)).apply();
     }
 
