@@ -49,12 +49,17 @@ public final class ApkIntegrity {
     }
 
     public static String signerCertSha256(Context ctx, File apk) {
+        PackageManager pm = ctx.getPackageManager();
+        String path = apk.getAbsolutePath();
         int flags = Build.VERSION.SDK_INT >= 28
                 ? PackageManager.GET_SIGNING_CERTIFICATES
                 : PackageManager.GET_SIGNATURES;
-        PackageInfo info = ctx.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), flags);
-        if (info == null) return null;
-        return certSha256(info);
+        PackageInfo info = pm.getPackageArchiveInfo(path, flags);
+        String digest = certSha256(info);
+        if (digest != null || Build.VERSION.SDK_INT < 28) return digest;
+
+        // Some TV package managers omit signingInfo for archives; retry through legacy signatures.
+        return certSha256(pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES));
     }
 
     public static String installedSignerCertSha256(Context ctx) {
