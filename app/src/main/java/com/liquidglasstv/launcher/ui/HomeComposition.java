@@ -1,7 +1,13 @@
 package com.liquidglasstv.launcher.ui;
 
+/**
+ * Independent geometry for the launcher's actual, measured display. Presets provide
+ * initial anchors; every manual position may travel independently between physical edges.
+ */
 public final class HomeComposition {
     private HomeComposition() {}
+
+    public enum Element { CLOCK, WEATHER, DOCK }
 
     public static final class Box {
         public final int x, y, width, height;
@@ -23,134 +29,99 @@ public final class HomeComposition {
         return Math.max(min, Math.min(max, value));
     }
 
-    public static Box fit(int x, int y, int w, int h, int naturalW, int naturalH,
-                          float preferredScale, float alignX, float alignY, int dx, int dy) {
-        if (w <= 0 || h <= 0 || naturalW <= 0 || naturalH <= 0 || preferredScale <= 0f) {
-            return new Box(x, y, 0, 0, 0f);
+    /** Percentage anchors apply to the item's own travel, not to other items' reserved space. */
+    public static int defaultPosition(String layout, Element element, boolean horizontal) {
+        int[] positions;
+        switch (layout) {
+            case "classic": positions = new int[]{8, 24, 93, 35, 50, 93}; break;
+            case "compact": positions = new int[]{5, 6, 95, 10, 50, 97}; break;
+            case "focus": positions = new int[]{50, 34, 96, 65, 50, 99}; break;
+            case "control_center": positions = new int[]{12, 14, 8, 63, 45, 98}; break;
+            case "islands": positions = new int[]{25, 16, 86, 44, 66, 94}; break;
+            case "cinematic":
+            default: positions = new int[]{50, 12, 5, 63, 50, 94}; break;
         }
-        float scale = Math.min(preferredScale, Math.min(w / (float) naturalW, h / (float) naturalH));
-        while (Math.ceil(naturalW * scale) > w || Math.ceil(naturalH * scale) > h) {
+        return positions[element.ordinal() * 2 + (horizontal ? 0 : 1)];
+    }
+
+    public static int defaultClockSizeSp(String layout) {
+        switch (layout) {
+            case "compact": return 64;
+            case "focus": return 128;
+            case "control_center": return 84;
+            case "islands": return 90;
+            case "classic": return 96;
+            case "cinematic":
+            default: return 108;
+        }
+    }
+
+    public static int defaultDockSizeDp(String layout) {
+        switch (layout) {
+            case "compact": return 54;
+            case "focus": return 56;
+            case "control_center": return 60;
+            case "islands": return 64;
+            case "cinematic":
+            case "classic":
+            default: return 66;
+        }
+    }
+
+    public static float dockWidthFraction(String layout) {
+        switch (layout) {
+            case "compact": return .65f;
+            case "focus": return .72f;
+            case "islands": return .76f;
+            case "control_center": return .84f;
+            case "cinematic": return .90f;
+            case "classic":
+            default: return .94f;
+        }
+    }
+
+    public static int travel(int displaySpan, int renderedSpan) {
+        return Math.max(0, displaySpan - Math.max(0, renderedSpan));
+    }
+
+    public static int pixelAtPercent(int travel, int percent) {
+        return Math.round(Math.max(0, travel) * clamp(percent, 0, 100) / 100f);
+    }
+
+    public static int percentAtPixel(int travel, int pixel) {
+        if (travel <= 0) return 0;
+        return clamp(Math.round(clamp(pixel, 0, travel) * 100f / travel), 0, 100);
+    }
+
+    public static float scaleToFit(int width, int height, int naturalW, int naturalH, float preferredScale) {
+        if (width <= 0 || height <= 0 || naturalW <= 0 || naturalH <= 0 || preferredScale <= 0f) {
+            return 0f;
+        }
+        float scale = Math.min(preferredScale, Math.min(width / (float) naturalW, height / (float) naturalH));
+        while (Math.ceil(naturalW * scale) > width || Math.ceil(naturalH * scale) > height) {
             scale = Math.nextDown(scale);
         }
+        return scale;
+    }
+
+    public static Box place(int displayW, int displayH, int naturalW, int naturalH,
+                            float preferredScale, int xPercent, int yPercent) {
+        float scale = scaleToFit(displayW, displayH, naturalW, naturalH, preferredScale);
+        if (scale <= 0f) return new Box(0, 0, 0, 0, 0f);
+        int actualW = (int) Math.ceil(naturalW * scale);
+        int actualH = (int) Math.ceil(naturalH * scale);
+        return new Box(pixelAtPercent(travel(displayW, actualW), xPercent),
+                pixelAtPercent(travel(displayH, actualH), yPercent), naturalW, naturalH, scale);
+    }
+
+    public static Box fit(int x, int y, int w, int h, int naturalW, int naturalH,
+                          float preferredScale, float alignX, float alignY, int dx, int dy) {
+        float scale = scaleToFit(w, h, naturalW, naturalH, preferredScale);
+        if (scale <= 0f) return new Box(x, y, 0, 0, 0f);
         int actualW = (int) Math.ceil(naturalW * scale);
         int actualH = (int) Math.ceil(naturalH * scale);
         int left = clamp(Math.round((w - actualW) * alignX) + dx, 0, w - actualW);
         int top = clamp(Math.round((h - actualH) * alignY) + dy, 0, h - actualH);
         return new Box(x + left, y + top, naturalW, naturalH, scale);
-    }
-
-    /** Gap between the dock and the content follows the dock's actual top edge. */
-    public static int contentBottom(int top, int dockTop, int gap) {
-        return Math.max(top, dockTop - Math.max(0, gap));
-    }
-
-    /** Clamp a custom dock to its usable lane, leaving room for content if the display allows. */
-    public static int dockTop(int height, int controlsBottom, int dockHeight,
-                              int gap, int preferredContentHeight, int desiredY) {
-        int maxY = Math.max(0, height - dockHeight);
-        int minY = Math.min(maxY, Math.max(0, controlsBottom + gap + preferredContentHeight));
-        return clamp(desiredY, minY, maxY);
-    }
-
-    /**
-     * Keep each non-custom card anchored to the reference dock geometry, then constrain it to
-     * the actual free area. Changing the dock can move/scale a card only when it would no longer fit.
-     */
-    public static Box[] arrangeAnchored(String layout, int width, int top, int bottom, int edge, int gap,
-                                        int clockW, int clockH, int weatherW, int weatherH, float weatherScale,
-                                        int clockDx, int clockDy, int weatherDx, int weatherDy,
-                                        int rightReserve, int referenceBottom) {
-        if (referenceBottom != bottom && referenceBottom > top) {
-            Box[] preferred = arrange(layout, width, top, referenceBottom, edge, gap,
-                    clockW, clockH, weatherW, weatherH, weatherScale, 0, 0, 0, 0, rightReserve);
-            Box[] actual = arrange(layout, width, top, bottom, edge, gap,
-                    clockW, clockH, weatherW, weatherH, weatherScale, 0, 0, 0, 0, rightReserve);
-            if (preferred[0].width > 0 && actual[0].width > 0) {
-                clockDx += (preferred[0].x + preferred[0].right() - actual[0].x - actual[0].right()) / 2;
-                clockDy += (preferred[0].y + preferred[0].bottom() - actual[0].y - actual[0].bottom()) / 2;
-            }
-            if (preferred[1].width > 0 && actual[1].width > 0) {
-                weatherDx += (preferred[1].x + preferred[1].right() - actual[1].x - actual[1].right()) / 2;
-                weatherDy += (preferred[1].y + preferred[1].bottom() - actual[1].y - actual[1].bottom()) / 2;
-            }
-        }
-        return arrange(layout, width, top, bottom, edge, gap, clockW, clockH, weatherW, weatherH,
-                weatherScale, clockDx, clockDy, weatherDx, weatherDy, rightReserve);
-    }
-
-    /** Standard control-center reserve; callers with a measured panel should use the overload. */
-    public static Box[] arrange(String layout, int width, int top, int bottom, int edge, int gap,
-                                int clockW, int clockH, int weatherW, int weatherH, float weatherScale,
-                                int clockDx, int clockDy, int weatherDx, int weatherDy) {
-        int reserve = "control_center".equals(layout)
-                ? Math.round(Math.max(0, width - 2 * edge) * .34f) : 0;
-        return arrange(layout, width, top, bottom, edge, gap, clockW, clockH, weatherW, weatherH,
-                weatherScale, clockDx, clockDy, weatherDx, weatherDy, reserve);
-    }
-
-    /** rightReserve is the actual control panel width plus its separation from the left content. */
-    public static Box[] arrange(String layout, int width, int top, int bottom, int edge, int gap,
-                                int clockW, int clockH, int weatherW, int weatherH, float weatherScale,
-                                int clockDx, int clockDy, int weatherDx, int weatherDy, int rightReserve) {
-        int w = Math.max(0, width - 2 * edge);
-        int h = Math.max(0, bottom - top);
-        gap = Math.max(0, gap);
-        boolean hasClock = clockW > 0 && clockH > 0;
-        boolean hasWeather = weatherW > 0 && weatherH > 0;
-        boolean cinematic = "cinematic".equals(layout);
-        boolean compact = "compact".equals(layout);
-        boolean focus = "focus".equals(layout);
-        boolean controlCenter = "control_center".equals(layout);
-        boolean islands = "islands".equals(layout);
-
-        if (controlCenter) {
-            w -= clamp(rightReserve, 0, w);
-        }
-        if (!hasClock || !hasWeather) {
-            if (islands) {
-                int clockRoom = Math.round(w * .56f);
-                int weatherRoom = Math.round(w * .40f);
-                return new Box[]{
-                        fit(edge, top, clockRoom, h, clockW, clockH, 1f, .5f, .30f, clockDx, clockDy),
-                        fit(edge + w - weatherRoom, top, weatherRoom, h, weatherW, weatherH,
-                                weatherScale, .5f, .68f, weatherDx, weatherDy)
-                };
-            }
-            return new Box[]{
-                    fit(edge, top, w, h, clockW, clockH, 1f,
-                            cinematic || controlCenter ? .5f : 0f,
-                            controlCenter ? .38f : compact ? 0f : .25f, clockDx, clockDy),
-                    fit(edge, top, w, h, weatherW, weatherH, weatherScale,
-                            controlCenter ? 0f : .5f, controlCenter ? .78f : focus || cinematic ? 1f : 0f,
-                            weatherDx, weatherDy)
-            };
-        }
-        if (cinematic || controlCenter) {
-            // Reserve distinct rows; a user offset may move each item only within its own row.
-            int zoneGap = Math.min(gap, Math.max(0, h - 2));
-            int room = h - zoneGap;
-            int clockZoneH = room < 2 ? room : clamp(Math.round(room * .58f), 1, room - 1);
-            int weatherZoneY = top + clockZoneH + zoneGap;
-            int weatherRoom = controlCenter ? w : Math.max(1, Math.round(w * .36f));
-            return new Box[]{
-                    fit(edge, top, w, clockZoneH, clockW, clockH, 1f, .5f, .5f,
-                            clockDx, clockDy),
-                    fit(edge, weatherZoneY, Math.min(w, weatherRoom), room - clockZoneH,
-                            weatherW, weatherH, weatherScale, 0f, .5f, weatherDx, weatherDy)
-            };
-        }
-
-        // Every remaining layout reserves non-overlapping columns, including Island Cards.
-        int separation = Math.min(gap, Math.max(0, w - 2));
-        int room = w - separation;
-        float clockShare = islands ? .58f : focus ? .52f : compact ? .44f : .54f;
-        int clockRoom = room < 2 ? room : clamp(Math.round(room * clockShare), 1, room - 1);
-        return new Box[]{
-                fit(edge, top, clockRoom, h, clockW, clockH, 1f, islands ? .5f : 0f,
-                        islands ? .30f : compact ? 0f : focus ? .24f : .18f, clockDx, clockDy),
-                fit(edge + clockRoom + separation, top, room - clockRoom, h, weatherW, weatherH,
-                        weatherScale, .5f, islands ? .68f : focus ? 1f : compact ? 0f : .18f,
-                        weatherDx, weatherDy)
-        };
     }
 }

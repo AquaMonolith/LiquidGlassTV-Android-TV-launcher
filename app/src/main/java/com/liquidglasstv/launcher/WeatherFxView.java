@@ -12,6 +12,10 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.Choreographer;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.text.Layout;
+import android.widget.TextView;
 
 import com.liquidglasstv.launcher.perf.DeviceProfile;
 import com.liquidglasstv.launcher.perf.FramePacer;
@@ -34,6 +38,8 @@ public class WeatherFxView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF spriteBounds = new RectF();
+    private final RectF textBounds = new RectF();
+    private final RectF pendingBounds = new RectF();
     private final Path boltPath = new Path();
     private final Random random = new Random();
     private final float density;
@@ -46,6 +52,10 @@ public class WeatherFxView extends View {
     private long lastNanos;
     private float elapsed;
     private Bitmap sprite;
+    private final ViewTreeObserver.OnPreDrawListener textLayoutListener = () -> {
+        if (requested && mode != CLEAR) updateTextBounds();
+        return true;
+    };
 
     private final Choreographer.FrameCallback frame = new Choreographer.FrameCallback() {
         @Override public void doFrame(long nanos) {
@@ -101,23 +111,26 @@ public class WeatherFxView extends View {
             phase[i] = random.nextFloat() * 6.28f;
         }
         invalidate();
-        updateRunning();
+        if (requested) updateTextBounds();
+        else updateRunning();
     }
 
     public void resume() {
         requested = true;
-        updateRunning();
+        updateTextBounds();
     }
 
     public void stop() {
         requested = false;
         stopFrames();
+        invalidate();
     }
 
     private boolean shouldRun() {
         return requested && mode != CLEAR && isAttachedToWindow()
                 && isShown() && getWindowVisibility() == VISIBLE
-                && getWidth() > 0 && getHeight() > 0 && AnimPolicy.enabled(getContext());
+                && !textBounds.isEmpty() && getWidth() > 0 && getHeight() > 0
+                && AnimPolicy.enabled(getContext());
     }
 
     private void updateRunning() {
@@ -142,10 +155,14 @@ public class WeatherFxView extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        updateRunning();
+        getViewTreeObserver().addOnPreDrawListener(textLayoutListener);
+        updateTextBounds();
     }
 
     @Override protected void onDetachedFromWindow() {
+        if (getViewTreeObserver().isAlive()) {
+            getViewTreeObserver().removeOnPreDrawListener(textLayoutListener);
+        }
         stopFrames();
         super.onDetachedFromWindow();
     }
@@ -162,7 +179,61 @@ public class WeatherFxView extends View {
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        if (requested) updateTextBounds();
+    }
+
+    /** Derive the effect viewport from actual rendered text, not the often much wider card. */
+    private void updateTextBounds() {
+        if (framePacer == null) return;
+        pendingBounds.setEmpty();
+        if (getParent() instanceof ViewGroup && getWidth() > 0 && getHeight() > 0) {
+            ViewGroup card = (ViewGroup) getParent();
+            if (card.getScaleX() > 0f && card.getScaleY() > 0f && card.isShown()) {
+                // All weather styles (including generated forecast cells) share this parent.
+                for (int i = 0; i < card.getChildCount(); i++) {
+                    View child = card.getChildAt(i);
+                    if (child != this) collectTextBounds(child, -getLeft(), -getTop());
+                }
+                if (!pendingBounds.isEmpty()) {
+                    // A tiny breathing space for the fade, never the card's full width.
+                    float margin = dp(4f);
+                    pendingBounds.inset(-margin, -margin);
+                    if (!pendingBounds.intersect(0, 0, getWidth(), getHeight())) pendingBounds.setEmpty();
+                }
+            }
+        }
+        if (!textBounds.equals(pendingBounds)) {
+            textBounds.set(pendingBounds);
+            invalidate();
+        }
         updateRunning();
+    }
+
+    private void collectTextBounds(View view, float parentX, float parentY) {
+        if (view == this || view.getVisibility() != VISIBLE || view.getAlpha() <= 0f) return;
+        float x = parentX + view.getX() - view.getScrollX();
+        float y = parentY + view.getY() - view.getScrollY();
+        if (view instanceof TextView) {
+            TextView text = (TextView) view;
+            Layout layout = text.getLayout();
+            if (layout == null || text.length() == 0) return;
+            float leftPad = text.getCompoundPaddingLeft();
+            float topPad = text.getTotalPaddingTop();
+            for (int i = 0; i < layout.getLineCount(); i++) {
+                float left = Math.max(0, leftPad + layout.getLineLeft(i));
+                float right = Math.min(text.getWidth(), leftPad + layout.getLineRight(i));
+                float top = Math.max(0, topPad + layout.getLineTop(i));
+                float bottom = Math.min(text.getHeight(), topPad + layout.getLineBottom(i));
+                if (right > left && bottom > top) {
+                    pendingBounds.union(x + left, y + top, x + right, y + bottom);
+                }
+            }
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectTextBounds(group.getChildAt(i), x, y);
+            }
+        }
     }
 
     private static boolean near(int index) {
@@ -196,10 +267,11 @@ public class WeatherFxView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        int w = getWidth(), h = getHeight();
-        if (mode == CLEAR || w <= 0 || h <= 0) return;
+        int w = (int) textBounds.width(), h = (int) textBounds.height();
+        if (!requested || mode == CLEAR || w <= 0 || h <= 0) return;
         ensureSprite();
         int checkpoint = canvas.save();
+        canvas.translate(textBounds.left, textBounds.top);
         canvas.clipRect(0, 0, w, h);
         // No background, tint, full-card wash or plate: only individual fading sprites.
         float fade = Math.max(1f, Math.min(dp(12f), Math.min(w, h) * .19f));

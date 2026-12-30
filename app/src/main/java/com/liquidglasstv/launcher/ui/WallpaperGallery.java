@@ -22,7 +22,7 @@ import com.liquidglasstv.launcher.R;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Shared, remote-friendly wallpaper picker. Selection is local until confirmed. */
+/** Shared, remote-friendly wallpaper picker. Slideshow selection is saved on each toggle. */
 public final class WallpaperGallery {
     public interface OnSelected {
         void onSelected(List<Integer> selection);
@@ -34,6 +34,7 @@ public final class WallpaperGallery {
     private final boolean multi;
     private final boolean[] selected;
     private final OnSelected callback;
+    private final Runnable onClosed;
     private final WallpaperLoader loader;
     private final AlertDialog dialog;
     private final View[] tiles;
@@ -41,26 +42,26 @@ public final class WallpaperGallery {
     private final TextView[] checks;
     private final TextView count;
     private final Button cancel;
-    private final Button confirm;
     private final int columns;
     private final int width;
     private final int height;
     private int first;
     private boolean closed;
 
-    public static void show(Context context, int[] wallpapers, CharSequence[] names,
-                            List<Integer> initial, boolean multi, int title, OnSelected callback) {
+    public static void show(Context context, AlertDialog.Builder builder, int[] wallpapers, CharSequence[] names,
+                            List<Integer> initial, boolean multi, int title, Runnable onClosed, OnSelected callback) {
         if (wallpapers.length == 0) return;
-        new WallpaperGallery(context, wallpapers, names, initial, multi, title, callback).open();
+        new WallpaperGallery(context, builder, wallpapers, names, initial, multi, title, onClosed, callback).open();
     }
 
-    private WallpaperGallery(Context context, int[] wallpapers, CharSequence[] names,
-                             List<Integer> initial, boolean multi, int title, OnSelected callback) {
+    private WallpaperGallery(Context context, AlertDialog.Builder builder, int[] wallpapers, CharSequence[] names,
+                             List<Integer> initial, boolean multi, int title, Runnable onClosed, OnSelected callback) {
         this.context = context;
         this.wallpapers = wallpapers;
         this.names = names;
         this.multi = multi;
         this.callback = callback;
+        this.onClosed = onClosed;
         selected = new boolean[wallpapers.length];
         tiles = new View[wallpapers.length];
         thumbnails = new ImageView[wallpapers.length];
@@ -88,6 +89,7 @@ public final class WallpaperGallery {
         count = new TextView(context);
         count.setTextColor(0xFFDCE6F5);
         count.setTextSize(15);
+        count.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         count.setPadding(dp(8), dp(4), dp(8), dp(8));
         content.addView(count, new LinearLayout.LayoutParams(-1, -2));
 
@@ -162,6 +164,7 @@ public final class WallpaperGallery {
                         selected[index] = !selected[index];
                         paint(index);
                         updateCount();
+                        callback.onSelected(selection());
                     }
                 });
             }
@@ -170,19 +173,10 @@ public final class WallpaperGallery {
         LinearLayout actions = new LinearLayout(context);
         actions.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        cancel = button(context.getString(R.string.cancel));
+        cancel = button(context.getString(multi ? R.string.wallpaper_gallery_back : R.string.cancel));
         actions.addView(cancel, new LinearLayout.LayoutParams(dp(132), dp(46)));
-        confirm = button(context.getString(android.R.string.ok));
-        if (multi) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(132), dp(46));
-            lp.leftMargin = dp(10);
-            actions.addView(confirm, lp);
-            confirm.setOnClickListener(v -> finish(selection()));
-            cancel.setNextFocusRightId(confirm.getId());
-            confirm.setNextFocusLeftId(cancel.getId());
-        }
         content.addView(actions, new LinearLayout.LayoutParams(-1, -2));
-        dialog = new AlertDialog.Builder(context).setTitle(title).setView(content).create();
+        dialog = builder.setTitle(title).setView(content).create();
         cancel.setOnClickListener(v -> dialog.dismiss());
         for (int i = 0; i < tiles.length; i++) {
             View tile = tiles[i];
@@ -192,7 +186,6 @@ public final class WallpaperGallery {
             tile.setNextFocusUpId(i >= columns ? tiles[i - columns].getId() : tile.getId());
         }
         cancel.setNextFocusUpId(tiles[tiles.length - 1].getId());
-        confirm.setNextFocusUpId(tiles[tiles.length - 1].getId());
         loader = WallpaperLoader.forGallery(context);
         updateCount();
     }
@@ -201,6 +194,7 @@ public final class WallpaperGallery {
         dialog.setOnDismissListener(d -> {
             closed = true;
             loader.close();
+            if (onClosed != null) onClosed.run();
         });
         dialog.setOnShowListener(d -> {
             if (dialog.getWindow() != null) dialog.getWindow().setLayout(width, height);
@@ -237,14 +231,11 @@ public final class WallpaperGallery {
 
     private void updateCount() {
         int n = selection().size();
-        count.setText(multi ? n + " / " + selected.length + context.getString(R.string.lgt_042)
-                : Integer.toString(selected.length));
-        confirm.setEnabled(n > 0);
+        count.setText(context.getString(R.string.wallpaper_selected_count, n, selected.length));
         for (int i = 0; i < tiles.length; i++) {
-            tiles[i].setNextFocusDownId(i + columns < tiles.length ? tiles[i + columns].getId()
-                    : multi && n > 0 && i % columns >= columns / 2 ? confirm.getId() : cancel.getId());
+            tiles[i].setNextFocusDownId(i + columns < tiles.length
+                    ? tiles[i + columns].getId() : cancel.getId());
         }
-        cancel.setNextFocusRightId(multi && n > 0 ? confirm.getId() : cancel.getId());
     }
 
     private CharSequence name(int index) {

@@ -26,6 +26,11 @@ public final class WeatherEffectPolicy {
         return fresh && hasLocation && mode >= CLEAR && mode <= THUNDER ? mode : CLEAR;
     }
 
+    /** Allow the floating Control Center; stop for all other modal/home-hidden states. */
+    public static boolean canAnimate(boolean homeVisible, boolean dialogPaused, boolean controlCenterVisible) {
+        return homeVisible && (!dialogPaused || controlCenterVisible);
+    }
+
     /** Retain the device budget, but a weather widget needs far fewer particles than the screen. */
     public static int cardParticles(int screenBudget) {
         return screenBudget <= 0 ? 0 : (screenBudget + 3) / 4;

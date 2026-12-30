@@ -27,4 +27,12 @@ public class WallpaperSelectionTest {
         assertEquals("", WallpaperSelection.migrateSlideshow("", true));
         assertEquals("25", WallpaperSelection.migrateSlideshow("invalid", true));
     }
+    @Test public void zeroIsDistinctFromLegacyAll() {
+        assertEquals(28, WallpaperSelection.decodeSlideshow("").size());
+        assertEquals(0, WallpaperSelection.decodeSlideshow("none").size());
+        assertEquals("none", WallpaperSelection.encodeSlideshow(java.util.Collections.emptyList()));
+        assertEquals("none", WallpaperSelection.migrateSlideshow("none", true));
+        assertEquals(java.util.Arrays.asList(0, 27), WallpaperSelection.decodeSlideshow("0,27,0,99,bad"));
+        assertEquals("0,27", WallpaperSelection.encodeSlideshow(java.util.Arrays.asList(27, 0, 27)));
+    }
 }

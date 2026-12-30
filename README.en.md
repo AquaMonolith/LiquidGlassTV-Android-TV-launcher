@@ -4,7 +4,17 @@ English | [Русский](README.md)
 
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static wallpapers, inline settings, and built-in update checks.
 
-Current release: 0.13.17 (build 208).
+Current release: 0.13.18 (build 209).
+
+## New in 0.13.18
+
+- Redesigned launcher settings: five sections, direct restart, readable labels, and consistent glass styling.
+- Six ready-made layouts with independently positioned and sized clock, weather and dock within the actual screen; no forced overscan padding or layout constructor.
+- Control Center removes the redundant header, adds local frosted blur with a lightweight fallback, and opens Bluetooth connection settings where supported.
+- Weather particles remain inside the text area and keep moving while Control Center is open.
+- Wallpaper no longer shifts when navigating the dock. Glass opacity can be reduced to 0%.
+- Home closes launcher dialogs, the favorite star is centered, and slideshow wallpaper selection saves instantly.
+- System optimization lists selected components and separates hide, disable and restore actions. The dimming timer is replaced with screensaver settings; no automatic power-off commands.
 
 ## New in 0.13.17
 
@@ -76,7 +86,7 @@ Updates use signed APKs published through GitHub Releases.
 - Russian and English interface, language follows the TV system settings
 - glassOS-style dock with square app tiles, original app icon colors, optional labels, and a soft glass focus highlight
 - Top bar with "Wi-Fi" and "Control Center" buttons; floating Control Center tiles and an update badge
-- Unified glass settings panel with a fixed size, collapsible sections, and inline left/right value steppers (clock size and weight, dock size, weather size and horizontal offset, weather style, wallpaper, dock labels) applied instantly to the home screen
+- Unified glass settings: Home, Apps, Wallpapers and Effects, General, and About; independent placement, and inline left/right values applied instantly
 - Weather: Line, Card, and Strip styles, city name with max/min temperatures, Open-Meteo source
 - Automatic weather effects inside the transparent widget: rain, snow, sun, clouds, fog and thunder; seasonal garland and tree are separate settings.
 - 28 built-in static wallpapers with a full home-screen preview

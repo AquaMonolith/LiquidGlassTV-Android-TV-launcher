@@ -19,7 +19,7 @@ public final class GlassDesign {
     }
 
     public static int surfaceColor(int tint, int opacity, boolean brightWallpaper, boolean top) {
-        int percent = Math.max(brightWallpaper ? 84 : 70, Math.min(95, opacity));
+        int percent = Math.max(0, Math.min(100, opacity));
         int a = Math.round(percent * 255f / 100f);
         int delta = top ? 8 : -6;
         return (a << 24) | (shade(tint >> 16, delta) << 16)

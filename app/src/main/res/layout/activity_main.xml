@@ -247,7 +247,7 @@
         android:layout_height="124dp"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="36dp"
-        android:paddingTop="30dp"
+        android:paddingTop="0dp"
         android:scrollbars="none"
         android:clipChildren="true"
         android:clipToPadding="false"
@@ -274,12 +274,11 @@
     </com.liquidglasstv.launcher.ui.DockScrollView>
 
     <include
-        layout="@layout/home_quick_panel"
-        android:layout_width="340dp"
+        android:id="@+id/homeControlPanel"
+        layout="@layout/dialog_control_center"
+        android:layout_width="360dp"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="76dp"
-        android:layout_marginEnd="48dp"
         android:visibility="gone" />
 
     </FrameLayout>
