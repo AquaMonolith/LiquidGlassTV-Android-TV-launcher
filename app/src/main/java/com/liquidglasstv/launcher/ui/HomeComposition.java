@@ -61,6 +61,15 @@ public final class HomeComposition {
                                 weatherScale, 0f, .78f, weatherDx, weatherDy)
                 };
             }
+            if (islands) {
+                int clockRoom = Math.max(1, Math.round(w * .56f));
+                int weatherRoom = Math.max(1, Math.round(w * .40f));
+                return new Box[]{
+                        fit(edge, top, clockRoom, h, clockW, clockH, 1f, .5f, .30f, clockDx, clockDy),
+                        fit(edge + w - weatherRoom, top, weatherRoom, h, weatherW, weatherH,
+                                weatherScale, .5f, .68f, weatherDx, weatherDy)
+                };
+            }
             return new Box[]{
                     fit(edge, top, w, h, clockW, clockH, 1f, cinematic ? .5f : 0f,
                             compact ? 0f : .25f, clockDx, clockDy),
