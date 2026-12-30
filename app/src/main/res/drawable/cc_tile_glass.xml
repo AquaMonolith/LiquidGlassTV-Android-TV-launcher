@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true"><shape><solid android:color="#CC34475C"/><stroke android:width="2dp" android:color="#FFFFFFFF"/><corners android:radius="18dp"/></shape></item>
-    <item ><shape><solid android:color="#D21D2533"/><stroke android:width="1dp" android:color="#29FFFFFF"/><corners android:radius="18dp"/></shape></item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="#D85A7898" android:endColor="#B82A4058" />
+            <stroke android:width="2dp" android:color="#E6FFFFFF" />
+            <corners android:radius="20dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="#704D6680" android:endColor="#58304055" />
+            <stroke android:width="1dp" android:color="#52FFFFFF" />
+            <corners android:radius="20dp" />
+        </shape>
+    </item>
 </selector>
