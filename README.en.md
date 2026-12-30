@@ -4,7 +4,11 @@ English | [Русский](README.md)
 
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static wallpapers, inline settings, and built-in update checks.
 
-Current release: 0.13.20 (build 211).
+Current release: 0.13.21 (build 212).
+
+## New in 0.13.21
+
+- More lifelike pine trim with dimensional needles, five LED colors, a clearly visible smooth brightness chase, and colored reflections on the foliage.
 
 ## New in 0.13.20
 
