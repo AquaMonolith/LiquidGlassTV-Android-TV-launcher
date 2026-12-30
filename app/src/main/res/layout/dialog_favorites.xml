@@ -16,10 +16,8 @@
 
     <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="14dp"
-        android:minHeight="500dp">
+        android:layout_height="500dp"
+        android:layout_marginTop="14dp">
 
         <LinearLayout
             android:id="@+id/favManagerList"

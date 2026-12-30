@@ -127,8 +127,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.13.8";
-    private static final int APP_VERSION_CODE = 199;
+    private static final String APP_VERSION = "0.13.9";
+    private static final int APP_VERSION_CODE = 200;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -1282,7 +1282,15 @@ public class MainActivity extends Activity {
             float size = GlassDesign.clockSize(style, prefs.getInt(KEY_CLOCK_SIZE, 96), screenHeightDp());
             float layoutScale = "cinematic".equals(layout) ? 1.12f
                     : "compact".equals(layout) ? 0.72f : "focus".equals(layout) ? 1.05f : 1f;
-            clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size * layoutScale);
+            float clockTextSize = size * layoutScale;
+            clockView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, clockTextSize);
+            float labelTextSize = Math.max(14f, Math.min(28f, clockTextSize * 0.1875f));
+            if (greetingView != null) {
+                greetingView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, labelTextSize);
+            }
+            if (dateView != null) {
+                dateView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, labelTextSize);
+            }
             boolean light = weight == Typeface.NORMAL
                     && ("cinematic".equals(style) || "minimal".equals(style));
             clockView.setTypeface(Typeface.create(light ? "sans-serif-light" : "sans-serif", weight));
@@ -2412,9 +2420,9 @@ public class MainActivity extends Activity {
                     @Override public void onFocus(View v, boolean hasFocus) {
                         if (iconView == null) return;
                         long dur = AnimPolicy.duration(v.getContext(), hasFocus ? 200L : 140L);
-                        float iconScale = hasFocus && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW ? 1.08f : 1.0f;
+                        float iconScale = hasFocus && DeviceProfile.get(MainActivity.this).tier() != DeviceProfile.Tier.LOW ? 1.16f : 1.0f;
                         float rot = rotateGear && animOnForFocus(v) ? (hasFocus ? 12f : 0f) : 0f;
-                        float lift = hasFocus ? -dpToPx(2) : 0f;
+                        float lift = hasFocus ? -dpToPx(4) : 0f;
                         iconView.animate().cancel();
                         iconView.animate()
                                 .scaleX(iconScale).scaleY(iconScale)
@@ -3888,7 +3896,7 @@ public class MainActivity extends Activity {
 
         if (section == 0) {
             LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_041));
-            settingsRow(g1, getString(R.string.lgt_059), favorites.size() + getString(R.string.lgt_060), R.drawable.ic_tab_apps, true, dialog, new Runnable() {
+            settingsRow(g1, getString(R.string.lgt_059), favorites.size() + " " + getString(R.string.lgt_060).trim(), R.drawable.ic_tab_apps, true, dialog, new Runnable() {
                 @Override public void run() { showFavoritesDialog(); }
             });
             settingsRow(g1, getString(R.string.lgt_061), currentSortLabel(), R.drawable.ic_tab_apps, true, dialog, new Runnable() {
@@ -4024,8 +4032,8 @@ public class MainActivity extends Activity {
                     R.drawable.ic_tab_home, false, dialog, new Runnable() {
                         @Override public void run() { resetMiracastP2p(); }
                     });
-            settingsRow(g2, getString(R.string.restart_launcher), "", R.drawable.ic_tab_home, false, dialog, new Runnable() {
-                @Override public void run() { dialog.dismiss(); recreate(); }
+            settingsRow(g2, getString(R.string.launcher_service), "", R.drawable.ic_tab_home, true, dialog, new Runnable() {
+                @Override public void run() { showLauncherServiceMenu(dialog); }
             });
         } else if (section == 2) {
             LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_099));
@@ -4965,14 +4973,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void showLauncherServiceMenu(final AlertDialog settingsDialog) {
+        final AlertDialog serviceDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.launcher_service)
+                .setItems(new String[]{getString(R.string.restart_launcher)}, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface menu, int which) {
+                        settingsDialog.dismiss();
+                        recreate();
+                    }
+                })
+                .create();
+        serviceDialog.show();
+    }
+
     private void showControlCenter() {
         hubOpen = true;
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 1001);
         }
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_control_center, null);
-        TextView status = view.findViewById(R.id.ccHeaderStatus);
-        status.setText(clockView.getText() + "  ·  " + wifiText.getText());
         if (!DeviceQuirks.hasWifiDirect(this)) {
             View castTile = view.findViewById(R.id.ccAirPlay);
             if (castTile != null) castTile.setVisibility(View.GONE);
@@ -6105,20 +6124,18 @@ public class MainActivity extends Activity {
             ((TextView) row.findViewById(R.id.favItemLabel)).setText(app.label);
             final CheckBox check = (CheckBox) row.findViewById(R.id.favItemCheck);
             check.setChecked(favorites.contains(app.key));
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    boolean next = !check.isChecked();
-                    check.setChecked(next);
-                    if (next) favorites.add(app.key); else favorites.remove(app.key);
+            check.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(CompoundButton button, boolean isChecked) {
+                    if (isChecked) favorites.add(app.key); else favorites.remove(app.key);
                     saveFavorites();
                     renderFavorites();
                 }
             });
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { check.toggle(); }
+            });
             list.addView(row);
         }
-        dialog.setButton(DialogInterface.BUTTON_POSITIVE, getString(R.string.lgt_122), new DialogInterface.OnClickListener() {
-            @Override public void onClick(DialogInterface dialog, int which) { dialog.dismiss(); }
-        });
         dialog.show();
     }
 

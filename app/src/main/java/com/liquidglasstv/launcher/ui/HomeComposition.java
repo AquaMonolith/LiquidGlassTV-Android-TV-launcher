@@ -54,28 +54,27 @@ public final class HomeComposition {
                     fit(edge, top, w, h, clockW, clockH, 1f, cinematic ? .5f : 0f,
                             compact ? 0f : .25f, clockDx, clockDy),
                     fit(edge, top, w, h, weatherW, weatherH, weatherScale,
-                            cinematic ? 0f : 1f, focus || cinematic ? 1f : 0f, weatherDx, weatherDy)
+                            .5f, focus || cinematic ? 1f : 0f, weatherDx, weatherDy)
             };
         }
-        if (cinematic && h > gap + 1 && h >= gap + .65f * (clockH + weatherH * weatherScale)) {
+        if (cinematic && h > gap + 1) {
             int room = h - gap;
-            float fraction = clockH / (clockH + weatherH * weatherScale);
-            int clockRoom = clamp(Math.round(room * fraction), 1, room - 1);
+            int clockRoom = clamp(Math.round(room * .62f), 1, room - 1);
             return new Box[]{
                     fit(edge, top, w, clockRoom, clockW, clockH, 1f, .5f, .2f, clockDx, clockDy),
                     fit(edge, top + clockRoom + gap, w, room - clockRoom, weatherW, weatherH,
-                            weatherScale, 0f, 1f, weatherDx, weatherDy)
+                            weatherScale, .5f, 1f, weatherDx, weatherDy)
             };
         }
         int separation = Math.min(gap, Math.max(0, w - 2));
         int room = Math.max(2, w - separation);
-        float fraction = clockW / (clockW + weatherW * weatherScale);
-        int clockRoom = clamp(Math.round(room * Math.max(.40f, Math.min(.60f, fraction))), 1, room - 1);
+        float clockShare = focus ? .52f : compact ? .44f : .54f;
+        int clockRoom = clamp(Math.round(room * clockShare), 1, room - 1);
         return new Box[]{
                 fit(edge, top, clockRoom, h, clockW, clockH, 1f, 0f,
                         compact ? 0f : focus ? .24f : .18f, clockDx, clockDy),
                 fit(edge + clockRoom + separation, top, room - clockRoom, h, weatherW, weatherH,
-                        weatherScale, 1f, focus ? 1f : compact ? 0f : .18f, weatherDx, weatherDy)
+                        weatherScale, .5f, focus ? 1f : compact ? 0f : .18f, weatherDx, weatherDy)
         };
     }
 }

@@ -47,6 +47,7 @@
     <string name="panel_favorites">Favorites</string>
     <string name="weather_provider">Weather: Open-Meteo</string>
     <string name="restart_launcher">Restart launcher</string>
+    <string name="launcher_service">Launcher service</string>
     <string name="launcher_restarted">Launcher restarted</string>
     <string name="apps_refreshed">App list refreshed</string>
     <string name="sort_apps">Sort apps</string>

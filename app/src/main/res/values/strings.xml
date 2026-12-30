@@ -47,6 +47,7 @@
     <string name="panel_favorites">Избранное</string>
     <string name="weather_provider">Погода: Open-Meteo</string>
     <string name="restart_launcher">Перезапустить лаунчер</string>
+    <string name="launcher_service">Сервис лаунчера</string>
     <string name="launcher_restarted">Лаунчер перезапущен</string>
     <string name="apps_refreshed">Список приложений обновлён</string>
     <string name="sort_apps">Сортировка приложений</string>

@@ -18,17 +18,10 @@
         android:layout_height="wrap_content"
         android:text="@string/control_center"
         android:textColor="#FFFFFFFF"
+        android:layout_marginBottom="12dp"
         android:textSize="22sp"
         android:textStyle="bold"/>
-    <TextView
-        android:id="@+id/ccHeaderStatus"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="12dp"
-        android:singleLine="true"
-        android:ellipsize="end"
-        android:textColor="#FFD4E3F2"
-        android:textSize="13sp"/>
+    
     <!-- Row 1: Bluetooth / Sound -->
     <LinearLayout
         android:layout_width="match_parent"
