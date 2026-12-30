@@ -31,6 +31,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:layout_marginTop="32dp"
         android:layout_marginEnd="48dp"
         android:orientation="horizontal"
@@ -103,7 +105,9 @@
         <FrameLayout
             android:layout_width="wrap_content"
             android:layout_height="50dp"
-            android:layout_marginStart="18dp">
+            android:layout_marginStart="18dp"
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
             <LinearLayout
                 android:id="@+id/settingsButton"

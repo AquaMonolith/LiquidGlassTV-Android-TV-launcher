@@ -140,6 +140,7 @@ jobs:
           generate_release_notes: false
           body: |
             • Исправлена проверка подписи обновления лаунчера.
+            • Исправлено отображение бейджа доступного обновления.
           files: |
             ${{ env.APK_NAME }}
             ${{ env.APK_NAME }}.sha256
