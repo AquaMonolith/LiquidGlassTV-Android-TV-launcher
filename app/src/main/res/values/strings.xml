@@ -515,5 +515,9 @@
     <string name="home_layout_classic">Classic</string>
     <string name="home_layout_compact">Compact</string>
     <string name="home_layout_focus">Focus</string>
+    <string name="home_layout_control_center">tvOS Control Center</string>
+    <string name="home_layout_islands">Карточки-острова</string>
+    <string name="home_layout_customize">Настроить положение карточек</string>
+    <string name="home_quick_power">Режим сна</string>
     <string name="wallpaper_collection">Коллекция Liquid Glass</string>
 </resources>

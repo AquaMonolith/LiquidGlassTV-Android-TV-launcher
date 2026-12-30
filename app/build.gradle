@@ -6,12 +6,16 @@ android {
     namespace 'com.liquidglasstv.launcher'
     compileSdk 34
 
+    buildFeatures {
+        buildConfig true
+    }
+
     defaultConfig {
         applicationId 'com.liquidglasstv.launcher'
         minSdk 26
         targetSdk 34
-        versionCode 204
-        versionName '0.13.13'
+        versionCode 205
+        versionName '0.13.14'
     }
 
     sourceSets {

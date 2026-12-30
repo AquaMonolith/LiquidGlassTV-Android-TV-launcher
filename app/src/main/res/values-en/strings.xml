@@ -512,5 +512,9 @@
     <string name="home_layout_classic">Classic</string>
     <string name="home_layout_compact">Compact</string>
     <string name="home_layout_focus">Focus</string>
+    <string name="home_layout_control_center">tvOS Control Center</string>
+    <string name="home_layout_islands">Island Cards</string>
+    <string name="home_layout_customize">Arrange home cards</string>
+    <string name="home_quick_power">Sleep timer</string>
     <string name="wallpaper_collection">Liquid Glass Collection</string>
 </resources>
