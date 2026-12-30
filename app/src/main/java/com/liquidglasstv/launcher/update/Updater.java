@@ -30,7 +30,7 @@ import java.util.regex.Pattern;
  *   2) нет sha256 -> отказ (fail-closed);
  *   3) скачивание в приватный getCacheDir();
  *   4) sha256 файла == ожидаемому;
- *   5) сертификат подписи APK == сертификату установленного приложения;
+ *   5) сертификат подписи APK == закреплённому сертификату релиза;
  *   6) packageName из APK == нашему;
  *   7) versionCode из APK > установленного;
  *   8) установка через PackageInstaller, без root.
@@ -106,7 +106,7 @@ public final class Updater {
             }
             if (cancelled) return reject(apk, Outcome.CANCELLED);
             if (!ApkIntegrity.matchesSha256(apk, release.sha256)) return reject(apk, Outcome.FAILED_HASH);
-            if (!ApkIntegrity.isSignedBySameKey(app, apk)) return reject(apk, Outcome.FAILED_SIGNATURE);
+            if (!ApkIntegrity.isSignedByTrustedKey(app, apk)) return reject(apk, Outcome.FAILED_SIGNATURE);
             PackageInfo archive = app.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
             if (archive == null || !app.getPackageName().equals(archive.packageName)) {
                 return reject(apk, Outcome.FAILED_SIGNATURE);

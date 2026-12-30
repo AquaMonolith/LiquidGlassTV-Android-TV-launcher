@@ -22,6 +22,9 @@ import java.util.Locale;
  */
 public final class ApkIntegrity {
 
+    private static final String TRUSTED_RELEASE_SIGNER_SHA256 =
+            "ef92e2e60bf6fb1191ee82c23789ca4e41790aa3fe059053561386f318e1db21";
+
     private ApkIntegrity() {
     }
 
@@ -72,14 +75,20 @@ public final class ApkIntegrity {
         if (Build.VERSION.SDK_INT >= 28) {
             SigningInfo si = info.signingInfo;
             if (si == null) return null;
-            sigs = si.hasMultipleSigners()
-                    ? si.getApkContentsSigners()
-                    : si.getSigningCertificateHistory();
+            sigs = si.getApkContentsSigners();
         } else {
             sigs = info.signatures;
         }
         if (sigs == null || sigs.length == 0) return null;
         return hex(newDigest().digest(sigs[0].toByteArray()));
+    }
+
+    public static boolean isSignedByTrustedKey(Context ctx, File apk) {
+        String candidate = signerCertSha256(ctx, apk);
+        if (candidate == null) return false;
+        return MessageDigest.isEqual(
+                TRUSTED_RELEASE_SIGNER_SHA256.getBytes(StandardCharsets.US_ASCII),
+                candidate.getBytes(StandardCharsets.US_ASCII));
     }
 
     public static boolean isSignedBySameKey(Context ctx, File apk) {
