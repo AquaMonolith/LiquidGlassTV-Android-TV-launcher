@@ -298,6 +298,7 @@ public class MainActivity extends Activity {
     private View homeControlPanel;
     private TextView homeQuickPowerStatus;
     private String appliedHomeLayout;
+    private boolean islandClockSurface;
     private TextView weatherIcon;
     private TextView weatherTemp;
     private TextView weatherCondition;
@@ -1304,6 +1305,15 @@ public class MainActivity extends Activity {
         }
         if (dateView != null) dateView.setVisibility(showDate ? View.VISIBLE : View.GONE);
         if (centerBlock != null) centerBlock.setVisibility(showClock || showGreeting || showDate ? View.VISIBLE : View.GONE);
+        if (centerBlock != null) {
+            boolean useIslandSurface = "islands".equals(layout);
+            if (islandClockSurface != useIslandSurface) {
+                centerBlock.setBackgroundResource(useIslandSurface ? R.drawable.glass_panel : 0);
+                int inset = useIslandSurface ? dpToPx(18) : 0;
+                centerBlock.setPadding(inset, inset, inset, inset);
+                islandClockSurface = useIslandSurface;
+            }
+        }
         if (wifiButton != null) wifiButton.setVisibility(showWifi ? View.VISIBLE : View.GONE);
         boolean controlCenterLayout = "control_center".equals(layout);
         if (topButtons != null) topButtons.setVisibility((showWifi || showCp) && !controlCenterLayout
@@ -1756,7 +1766,17 @@ public class MainActivity extends Activity {
     }
 
     private void applySinglePosition(int index) {
-        requestHomeLayout();
+        View moving = panelByKey(PANEL_KEYS[index]);
+        if ("islands".equals(homeLayout()) && AnimPolicy.enabled(this) && moving != null) {
+            moving.animate().cancel();
+            moving.setAlpha(.82f);
+            requestHomeLayout();
+            moving.post(() -> moving.animate().alpha(1f)
+                    .setDuration(AnimPolicy.duration(this, 160L))
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start());
+        } else {
+            requestHomeLayout();
+        }
     }
 
     private void applyPositions() {
