@@ -5606,72 +5606,83 @@ public class MainActivity extends Activity {
         int width = safeContentWidth();
         int height = safeContentHeight();
         if (width <= 0 || height <= 0) return;
+
         FrameLayout.LayoutParams clock = (FrameLayout.LayoutParams) centerBlock.getLayoutParams();
         FrameLayout.LayoutParams weather = (FrameLayout.LayoutParams) weatherPanel.getLayoutParams();
         FrameLayout.LayoutParams dock = (FrameLayout.LayoutParams) favoritesScroll.getLayoutParams();
-        int edge = dpToPx(64);
-        boolean wide = width >= dpToPx(1280);
+        int edge = Math.max(dpToPx(36), Math.min(dpToPx(76), width / 22));
+        int topSafe = dpToPx(104);
+        int dockHeight = dpToPx(136);
+        int dockBottom = dpToPx(22);
+        int lowerContent = height - dockHeight - dockBottom - dpToPx(24);
 
         clock.leftMargin = 0;
         clock.rightMargin = 0;
+        clock.setMarginStart(0);
         clock.setMarginEnd(0);
         weather.leftMargin = 0;
         weather.rightMargin = 0;
         weather.setMarginStart(0);
         weather.setMarginEnd(0);
+        weatherPanel.setScaleX(1f);
+        weatherPanel.setScaleY(1f);
 
         if ("classic".equals(layout)) {
+            // Familiar two-column composition: time on the left, weather on the right.
             clock.gravity = Gravity.TOP | Gravity.START;
             clock.leftMargin = edge;
-            clock.topMargin = dpToPx(102);
+            clock.topMargin = Math.max(topSafe, height / 7);
             ((LinearLayout) centerBlock).setGravity(Gravity.START);
             weather.gravity = Gravity.TOP | Gravity.END;
             weather.rightMargin = edge;
             weather.setMarginEnd(edge);
-            weather.topMargin = dpToPx(126);
-            weatherPanel.setScaleX(1.0f);
-            weatherPanel.setScaleY(1.0f);
-            dock.height = dpToPx(136);
+            weather.topMargin = Math.max(topSafe + dpToPx(18), height / 5);
+            weatherPanel.setScaleX(1.02f);
+            weatherPanel.setScaleY(1.02f);
+            dock.height = dpToPx(140);
             dock.bottomMargin = dpToPx(26);
             favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
         } else if ("compact".equals(layout)) {
+            // A restrained top row leaves most of the wallpaper visible.
             clock.gravity = Gravity.TOP | Gravity.START;
             clock.leftMargin = edge;
-            clock.topMargin = dpToPx(66);
+            clock.topMargin = topSafe;
             ((LinearLayout) centerBlock).setGravity(Gravity.START);
             weather.gravity = Gravity.TOP | Gravity.END;
             weather.rightMargin = edge;
             weather.setMarginEnd(edge);
-            weather.topMargin = dpToPx(72);
-            weatherPanel.setScaleX(0.82f);
-            weatherPanel.setScaleY(0.82f);
+            weather.topMargin = topSafe + dpToPx(8);
+            weatherPanel.setScaleX(0.78f);
+            weatherPanel.setScaleY(0.78f);
             dock.height = dpToPx(104);
-            dock.bottomMargin = dpToPx(14);
+            dock.bottomMargin = dpToPx(12);
             favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
         } else if ("focus".equals(layout)) {
+            // The clock is the anchor; weather sits opposite it, above the dock.
             clock.gravity = Gravity.TOP | Gravity.START;
             clock.leftMargin = edge;
-            clock.topMargin = dpToPx(82);
+            clock.topMargin = Math.max(topSafe, height / 6);
             ((LinearLayout) centerBlock).setGravity(Gravity.START);
-            weather.gravity = Gravity.TOP | Gravity.START;
-            weather.leftMargin = edge;
-            weather.setMarginStart(edge);
-            weather.topMargin = Math.max(dpToPx(248), height / 2 - dpToPx(20));
-            weatherPanel.setScaleX(0.94f);
-            weatherPanel.setScaleY(0.94f);
-            dock.height = dpToPx(160);
+            weather.gravity = Gravity.BOTTOM | Gravity.END;
+            weather.rightMargin = edge;
+            weather.setMarginEnd(edge);
+            weather.bottomMargin = dockHeight + dockBottom + dpToPx(18);
+            weatherPanel.setScaleX(0.92f);
+            weatherPanel.setScaleY(0.92f);
+            dock.height = dpToPx(154);
             dock.bottomMargin = dpToPx(18);
             favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
         } else {
+            // Cinematic: centered time, weather in the lower-left visual quadrant.
             clock.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            clock.topMargin = dpToPx(58);
+            clock.topMargin = Math.max(dpToPx(58), height / 12);
             ((LinearLayout) centerBlock).setGravity(Gravity.CENTER_HORIZONTAL);
             weather.gravity = Gravity.TOP | Gravity.START;
             weather.leftMargin = edge;
             weather.setMarginStart(edge);
-            weather.topMargin = Math.max(dpToPx(250), height / 2 - dpToPx(5));
-            weatherPanel.setScaleX(1.0f);
-            weatherPanel.setScaleY(1.0f);
+            weather.topMargin = Math.max(height / 2, lowerContent - dpToPx(180));
+            weatherPanel.setScaleX(1f);
+            weatherPanel.setScaleY(1f);
             dock.height = dpToPx(138);
             dock.bottomMargin = dpToPx(24);
             favoritesContainer.setGravity(Gravity.CENTER_VERTICAL);
@@ -5683,15 +5694,12 @@ public class MainActivity extends Activity {
         applyWeatherLayout();
         applyHomeVisibility();
 
-        // Layout presets only arrange the home screen. They must not overwrite
-        // the user's independent dock size or weather presentation preferences.
+        // Keep personal dock and weather choices independent from layout presets.
         int horizontalPad = "compact".equals(layout) ? 10 : 16;
         int verticalPad = "compact".equals(layout) ? 9 : 14;
         favoritesContainer.setPadding(dpToPx(horizontalPad), dpToPx(verticalPad),
                 dpToPx(horizontalPad), dpToPx(verticalPad));
         renderFavorites();
-
-        // Keep the selected weather style (Line, Card or Strip) in every layout.
         applyWeatherStyle();
         applyAdaptiveGlass();
         rootView.requestLayout();
