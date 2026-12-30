@@ -4,9 +4,11 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.Choreographer;
 import android.view.View;
@@ -17,65 +19,48 @@ import com.liquidglasstv.launcher.ui.AnimPolicy;
 
 import java.util.Random;
 
+/** Transparent, bounded particles drawn only underneath the weather widget's contents. */
 public class WeatherFxView extends View {
-    public static final int CLEAR = 0;
-    public static final int RAIN = 1;
-    public static final int SNOW = 2;
-    public static final int SUN = 3;
-    public static final int CLOUD = 4;
-    public static final int FOG = 5;
-    public static final int THUNDER = 6;
+    public static final int CLEAR = WeatherEffectPolicy.CLEAR;
+    public static final int RAIN = WeatherEffectPolicy.RAIN;
+    public static final int SNOW = WeatherEffectPolicy.SNOW;
+    public static final int SUN = WeatherEffectPolicy.SUN;
+    public static final int CLOUD = WeatherEffectPolicy.CLOUD;
+    public static final int FOG = WeatherEffectPolicy.FOG;
+    public static final int THUNDER = WeatherEffectPolicy.THUNDER;
 
-    private static final int MAX = 90;
-    private int mode = CLEAR;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final int MAX = 24;
+    private static final float OPACITY = .62f;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF spriteBounds = new RectF();
     private final Path boltPath = new Path();
-    private final Path branchPath = new Path();
-    private final Random rnd = new Random();
+    private final Random random = new Random();
     private final float density;
-
-    private float[] xs = new float[MAX];
-    private float[] ys = new float[MAX];
-    private float[] sp = new float[MAX];
-    private float[] sz = new float[MAX];
-    private float[] ph = new float[MAX];
-    private int[] layer = new int[MAX];
-    private int count = 0;
-
-    private boolean running;
-    private float t = 0f;
-    private long lastNanos = 0L;
     private final FramePacer framePacer = new FramePacer();
 
-    private int sunW = -1, sunH = -1;
-    private int thunderCycle = -1, thunderW = -1, thunderH = -1;
-
-    private Bitmap snowDot;
-    private Bitmap sunDot;
-    private Bitmap cloudPuff;
-    private Bitmap fogPuff;
-    private Bitmap rainStreak;
+    private final float[] xs = new float[MAX], ys = new float[MAX], speed = new float[MAX],
+            size = new float[MAX], phase = new float[MAX];
+    private int mode = CLEAR, count;
+    private boolean requested, running;
+    private long lastNanos;
+    private float elapsed;
+    private Bitmap sprite;
 
     private final Choreographer.FrameCallback frame = new Choreographer.FrameCallback() {
         @Override public void doFrame(long nanos) {
             if (!running) return;
-            if (!AnimPolicy.enabled(getContext())) {
-                running = false;
-                Choreographer.getInstance().removeFrameCallback(this);
-                invalidate();
+            if (!shouldRun()) {
+                stopFrames();
                 return;
             }
-            if (!framePacer.shouldDraw(nanos, DeviceProfile.get(getContext()).targetFps())) {
-                Choreographer.getInstance().postFrameCallback(this);
-                return;
+            if (framePacer.shouldDraw(nanos, DeviceProfile.get(getContext()).targetFps())) {
+                float dt = lastNanos == 0L ? .016f : Math.min(.05f, (nanos - lastNanos) / 1e9f);
+                lastNanos = nanos;
+                elapsed += dt;
+                step(dt / .033f);
+                postInvalidateOnAnimation();
             }
-            float dt = lastNanos == 0L ? 0.016f : Math.min(0.05f, (nanos - lastNanos) / 1e9f);
-            lastNanos = nanos;
-            t += dt;
-            step(dt / 0.033f);
-            postInvalidateOnAnimation();
             Choreographer.getInstance().postFrameCallback(this);
         }
     };
@@ -96,275 +81,204 @@ public class WeatherFxView extends View {
         return mode;
     }
 
-    public void setMode(int m) {
-        int desired = (m == CLOUD) ? 11 : (m == FOG) ? 8 : (m == SUN) ? 44
-                : (m == THUNDER) ? 80 : (m == RAIN) ? 74 : m == CLEAR ? 0 : 66;
-        int newCount = DeviceProfile.get(getContext()).weatherParticles(desired);
-        if (m == mode && count == newCount) return;
-        mode = m;
-        count = newCount;
-        stop();
-        if (m == CLEAR) {
-            invalidate();
-            return;
-        }
+    public void setMode(int value) {
+        int next = value >= CLEAR && value <= THUNDER ? value : CLEAR;
+        int desired = next == CLOUD ? 11 : next == FOG ? 8 : next == SUN ? 44
+                : next == THUNDER ? 80 : next == RAIN ? 74 : next == SNOW ? 66 : 0;
+        int nextCount = Math.min(MAX, WeatherEffectPolicy.cardParticles(
+                DeviceProfile.get(getContext()).weatherParticles(desired)));
+        if (next == mode && nextCount == count) return;
+        stopFrames();
+        if (next != mode) sprite = null;
+        mode = next;
+        count = nextCount;
+        elapsed = 0f;
         for (int i = 0; i < count; i++) {
-            xs[i] = rnd.nextFloat();
-            ys[i] = rnd.nextFloat();
-            boolean near = (i % 3) == 0;
-            layer[i] = near ? 1 : 0;
-            sp[i] = (near ? 0.9f : 0.45f) + rnd.nextFloat() * (near ? 0.5f : 0.35f);
-            sz[i] = 0.55f + rnd.nextFloat() * 0.9f;
-            ph[i] = rnd.nextFloat() * 6.28f;
+            xs[i] = random.nextFloat();
+            ys[i] = random.nextFloat();
+            speed[i] = (near(i) ? .9f : .45f) + random.nextFloat() * .5f;
+            size[i] = .7f + random.nextFloat() * .55f;
+            phase[i] = random.nextFloat() * 6.28f;
         }
-        t = 0f;
-        lastNanos = 0L;
-        if (!AnimPolicy.enabled(getContext())) {
-            running = false;
-            invalidate();
-            return;
-        }
-        running = true;
-        Choreographer.getInstance().postFrameCallback(frame);
+        invalidate();
+        updateRunning();
     }
 
     public void resume() {
-        if (mode == CLEAR || running) return;
-        if (!AnimPolicy.enabled(getContext())) {
-            invalidate();
-            return;
-        }
-        running = true;
-        lastNanos = 0L;
-        framePacer.reset();
-        Choreographer.getInstance().postFrameCallback(frame);
+        requested = true;
+        updateRunning();
     }
 
     public void stop() {
+        requested = false;
+        stopFrames();
+    }
+
+    private boolean shouldRun() {
+        return requested && mode != CLEAR && isAttachedToWindow()
+                && isShown() && getWindowVisibility() == VISIBLE
+                && getWidth() > 0 && getHeight() > 0 && AnimPolicy.enabled(getContext());
+    }
+
+    private void updateRunning() {
+        if (framePacer == null) return; // A visibility callback can run in View's constructor.
+        if (shouldRun()) {
+            if (!running) {
+                running = true;
+                lastNanos = 0L;
+                framePacer.reset();
+                Choreographer.getInstance().postFrameCallback(frame);
+            }
+        } else {
+            stopFrames();
+        }
+    }
+
+    private void stopFrames() {
         running = false;
         framePacer.reset();
         Choreographer.getInstance().removeFrameCallback(frame);
     }
 
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        updateRunning();
+    }
+
     @Override protected void onDetachedFromWindow() {
-        stop();
+        stopFrames();
         super.onDetachedFromWindow();
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        updateRunning();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        updateRunning();
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        updateRunning();
+    }
+
+    private static boolean near(int index) {
+        return index % 3 == 0;
     }
 
     private void step(float k) {
         for (int i = 0; i < count; i++) {
-            float speed = sp[i];
+            float v = speed[i] * k;
             if (mode == RAIN || mode == THUNDER) {
-                ys[i] += 0.055f * speed * k;
-                xs[i] -= 0.0032f * speed * k;
-                if (ys[i] > 1.14f) { ys[i] = -0.14f; xs[i] = rnd.nextFloat() * 1.1f; }
-            } else if (mode == FOG) {
-                xs[i] += 0.00045f * speed * k;
-                ys[i] += (float) Math.sin(t * 0.25f + ph[i]) * 0.00018f * k;
-                if (xs[i] > 1.3f) { xs[i] = -0.3f; ys[i] = 0.15f + rnd.nextFloat() * 0.75f; }
+                ys[i] += .045f * v;
+                xs[i] -= .0025f * v;
+                if (ys[i] > 1.14f) { ys[i] = -.14f; xs[i] = random.nextFloat(); }
             } else if (mode == SNOW) {
-                ys[i] += 0.0085f * speed * k;
-                xs[i] += (float) Math.sin(t * 0.9f + ph[i]) * 0.0009f * k;
-                if (ys[i] > 1.08f) { ys[i] = -0.08f; xs[i] = rnd.nextFloat(); }
+                ys[i] += .0085f * v;
+                xs[i] += (float) Math.sin(elapsed * .9f + phase[i]) * .0012f * k;
+                if (ys[i] > 1.12f) { ys[i] = -.12f; xs[i] = random.nextFloat(); }
             } else if (mode == SUN) {
-                ys[i] -= 0.0022f * speed * k;
-                xs[i] += (float) Math.sin(t * 0.6f + ph[i]) * 0.0004f * k;
-                if (ys[i] < -0.08f) { ys[i] = 1.08f; xs[i] = rnd.nextFloat(); }
-            } else if (mode == CLOUD) {
-                xs[i] += 0.00055f * speed * k;
-                if (xs[i] > 1.3f) { xs[i] = -0.3f; ys[i] = rnd.nextFloat(); }
+                ys[i] -= .003f * v;
+                xs[i] += (float) Math.sin(elapsed * .6f + phase[i]) * .0008f * k;
+                if (ys[i] < -.12f) { ys[i] = 1.12f; xs[i] = random.nextFloat(); }
+            } else if (mode == CLOUD || mode == FOG) {
+                xs[i] += .004f * v;
+                if (mode == FOG) ys[i] += (float) Math.sin(elapsed * .3f + phase[i]) * .0003f * k;
+                if (xs[i] > 1.3f) { xs[i] = -.3f; ys[i] = random.nextFloat(); }
             }
-            if (xs[i] < -0.15f) xs[i] = 1.1f;
+            if (xs[i] < -.16f) xs[i] = 1.16f;
+            else if (xs[i] > 1.3f && mode != FOG && mode != CLOUD) xs[i] = -.16f;
         }
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        if (mode == CLEAR || xs == null) return;
-        int w = getWidth();
-        int h = getHeight();
-        if (w <= 0 || h <= 0) return;
-        if (mode == RAIN) drawRain(canvas, w, h);
-        else if (mode == SNOW) drawSnow(canvas, w, h);
-        else if (mode == SUN) drawSun(canvas, w, h);
-        else if (mode == CLOUD) drawCloud(canvas, w, h);
-        else if (mode == FOG) drawFog(canvas, w, h);
-        else if (mode == THUNDER) drawThunder(canvas, w, h);
-    }
-
-    private Bitmap softSprite(int size, int coreColor, int edgeColor) {
-        Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        float r = size / 2f;
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setShader(new RadialGradient(r, r, r, coreColor, edgeColor, Shader.TileMode.CLAMP));
-        c.drawCircle(r, r, r, p);
-        return b;
-    }
-
-    private Bitmap rainSprite() {
-        int w = Math.max(8, (int) dp(10f));
-        int h = Math.max(32, (int) dp(44f));
-        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setShader(new android.graphics.LinearGradient(0, 0, 0, h,
-                0x00FFFFFF, 0xB0FFFFFF, Shader.TileMode.CLAMP));
-        p.setStrokeWidth(Math.max(2f, dp(1.6f)));
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        c.drawLine(w * 0.65f, 0, w * 0.35f, h, p);
-        return b;
-    }
-
-    private void ensureSprites() {
-        int s = Math.max(32, (int) dp(24f));
-        if (snowDot == null) snowDot = softSprite(s, 0xE6FFFFFF, 0x00FFFFFF);
-        if (sunDot == null) sunDot = softSprite(s, Color.argb(200, 255, 232, 180), Color.argb(0, 255, 210, 130));
-        if (cloudPuff == null) cloudPuff = softSprite(Math.max(64, (int) dp(160f)), 0x7AFFFFFF, 0x00FFFFFF);
-        if (fogPuff == null) fogPuff = softSprite(Math.max(64, (int) dp(240f)), 0x38D7E3EE, 0x00D7E3EE);
-        if (rainStreak == null) rainStreak = rainSprite();
-    }
-
-    private void drawRain(Canvas canvas, int w, int h) {
-        ensureSprites();
-        float bw = rainStreak.getWidth();
-        float bh = rainStreak.getHeight();
-        for (int pass = 0; pass < 2; pass++) {
-            boolean near = pass == 1;
-            for (int i = 0; i < count; i++) {
-                if (layer[i] != (near ? 1 : 0)) continue;
-                float scale = (near ? 1.05f : 0.68f) * sz[i];
-                float dw = bw * scale;
-                float dh = bh * scale;
-                float x = xs[i] * w - dw / 2f;
-                float y = ys[i] * h - dh;
-                paint.setAlpha(near ? 210 : 105);
-                canvas.drawBitmap(rainStreak, x, y, paint);
+        super.onDraw(canvas);
+        int w = getWidth(), h = getHeight();
+        if (mode == CLEAR || w <= 0 || h <= 0) return;
+        ensureSprite();
+        int checkpoint = canvas.save();
+        canvas.clipRect(0, 0, w, h);
+        // No background, tint, full-card wash or plate: only individual fading sprites.
+        float fade = Math.max(1f, Math.min(dp(12f), Math.min(w, h) * .19f));
+        for (int i = 0; i < count; i++) {
+            boolean near = near(i);
+            float x = xs[i] * w, y = ys[i] * h;
+            float sw, sh, opacity;
+            if (mode == RAIN || mode == THUNDER) {
+                sw = dp((near ? 7f : 5f) * size[i]);
+                sh = dp((near ? 24f : 16f) * size[i]);
+                opacity = near ? .9f : .48f;
+            } else if (mode == SNOW || mode == SUN) {
+                sw = sh = dp((near ? 9f : 5f) * size[i]);
+                opacity = near ? .9f : .5f;
+                if (mode == SUN) opacity *= .65f + .35f * (float) Math.sin(elapsed * 1.6f + phase[i]);
+            } else {
+                sw = dp((near ? 95f : 70f) * size[i]);
+                sh = dp((near ? 44f : 32f) * size[i]);
+                if (mode == FOG) y = (.35f + .65f * ys[i]) * h;
+                opacity = mode == FOG ? .5f : .67f;
             }
+            // Keep enough room for both side and vertical fades, even in the compact weather line.
+            sw = Math.min(sw, w * .53f);
+            sh = Math.min(sh, h * .42f);
+            float alpha = WeatherEffectPolicy.edgeOpacity(x, y, w, h, sw, sh, fade);
+            if (alpha <= 0f) continue;
+            paint.setAlpha(Math.round(255f * OPACITY * opacity * alpha));
+            spriteBounds.set(x - sw / 2f, y - sh / 2f, x + sw / 2f, y + sh / 2f);
+            canvas.drawBitmap(sprite, null, spriteBounds, paint);
         }
-        paint.setAlpha(255);
+        if (mode == THUNDER) drawLightning(canvas, w, h);
+        canvas.restoreToCount(checkpoint);
     }
 
-    private void drawSnow(Canvas canvas, int w, int h) {
-        ensureSprites();
-        for (int pass = 0; pass < 2; pass++) {
-            boolean near = pass == 1;
-            for (int i = 0; i < count; i++) {
-                if (layer[i] != (near ? 1 : 0)) continue;
-                float d = dp((near ? 14f : 8f) * sz[i]);
-                float x = xs[i] * w - d / 2f;
-                float y = ys[i] * h - d / 2f;
-                paint.setAlpha(near ? 225 : 120);
-                canvas.drawBitmap(snowDot, x, y, paint);
-            }
+    private void ensureSprite() {
+        if (sprite != null) return;
+        if (mode == RAIN || mode == THUNDER) {
+            int w = Math.max(6, Math.round(dp(7))), h = Math.max(14, Math.round(dp(26)));
+            sprite = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setShader(new LinearGradient(0, 0, 0, h, 0x00FFFFFF, 0xE0DAEFFF, Shader.TileMode.CLAMP));
+            p.setStrokeWidth(Math.max(1f, dp(1.3f)));
+            p.setStrokeCap(Paint.Cap.ROUND);
+            new Canvas(sprite).drawLine(w * .7f, dp(1), w * .3f, h - dp(1), p);
+        } else {
+            int px = Math.max(12, Math.round(dp(mode == CLOUD || mode == FOG ? 40 : 14)));
+            int color = mode == SUN ? 0xE6FFDC88 : mode == FOG ? 0x90D7E3EE
+                    : mode == CLOUD ? 0xA6FFFFFF : 0xE6FFFFFF;
+            sprite = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            float r = px / 2f;
+            p.setShader(new RadialGradient(r, r, r, color, color & 0x00FFFFFF, Shader.TileMode.CLAMP));
+            new Canvas(sprite).drawCircle(r, r, r, p);
         }
-        paint.setAlpha(255);
     }
 
-    private void drawSun(Canvas canvas, int w, int h) {
-        ensureSprites();
-        float gx = w * 0.82f;
-        float gy = h * 0.12f;
-        float glowR = Math.max(w, h) * 0.55f;
-        float breathe = 0.9f + 0.1f * (float) Math.sin(t * 0.7f);
-        if (sunW != w || sunH != h) {
-            sunW = w;
-            sunH = h;
-            glowPaint.setShader(new RadialGradient(gx, gy, glowR,
-                    0xFFFFD68C, 0x00FFC878, Shader.TileMode.CLAMP));
-        }
-        glowPaint.setAlpha((int) (44 * breathe));
-        canvas.drawRect(0, 0, w, h, glowPaint);
-
-        for (int i = 0; i < count; i++) {
-            float x = xs[i] * w;
-            float y = ys[i] * h;
-            float d = dp((layer[i] == 1 ? 22f : 12f) * sz[i]);
-            float twinkle = 0.55f + 0.45f * (float) Math.sin(t * 1.6f + ph[i]);
-            paint.setAlpha((int) ((layer[i] == 1 ? 150 : 85) * twinkle));
-            canvas.drawBitmap(sunDot, x - d / 2f, y - d / 2f, paint);
-        }
-        paint.setAlpha(255);
-    }
-
-    private void drawCloud(Canvas canvas, int w, int h) {
-        ensureSprites();
-        for (int i = 0; i < count; i++) {
-            float x = xs[i] * w;
-            float y = ys[i] * h;
-            float d = dp((layer[i] == 1 ? 360f : 240f) * sz[i]);
-            paint.setAlpha(layer[i] == 1 ? 150 : 95);
-            canvas.drawBitmap(cloudPuff, x - d / 2f, y - d / 2f, paint);
-            paint.setAlpha(layer[i] == 1 ? 95 : 60);
-            canvas.drawBitmap(cloudPuff, x - d * 0.15f, y - d * 0.62f, paint);
-        }
-        paint.setAlpha(255);
-    }
-
-    private void drawFog(Canvas canvas, int w, int h) {
-        ensureSprites();
-        canvas.drawColor(Color.argb(8, 214, 228, 242));
-        for (int i = 0; i < count; i++) {
-            float x = xs[i] * w;
-            float y = (0.45f + 0.55f * ys[i]) * h;
-            float d = dp((layer[i] == 1 ? 380f : 280f) * sz[i]);
-            int breathe = (int) (64 + 26 * Math.sin(t * 0.45f + ph[i]));
-            paint.setAlpha(Math.max(0, Math.min(255, breathe)));
-            canvas.drawBitmap(fogPuff, x - d / 2f, y - d / 2f, paint);
-        }
-        paint.setAlpha(255);
-    }
-
-    private void drawThunder(Canvas canvas, int w, int h) {
-        ensureSprites();
-        drawRain(canvas, w, h);
-        float phase = (float) (t % 6.4f);
-        float flash = 0f;
-        if (phase < 0.18f) flash = (float) Math.sin(phase / 0.18f * Math.PI);
-        else if (phase > 0.30f && phase < 0.42f) flash = 0.65f * (float) Math.sin((phase - 0.30f) / 0.12f * Math.PI);
-        if (flash <= 0.01f) return;
-
-        int cycle = (int) (t / 6.4f);
-        float bx = w * (0.16f + 0.68f * (((cycle * 37 + 13) % 100) / 100f));
-        float top = h * 0.02f;
-        float bottom = h * 0.40f;
+    private void drawLightning(Canvas canvas, int w, int h) {
+        float phase = elapsed % 6.4f;
+        float flash = phase < .18f ? (float) Math.sin(phase / .18f * Math.PI)
+                : phase > .30f && phase < .42f ? .65f * (float) Math.sin((phase - .30f) / .12f * Math.PI) : 0f;
+        if (flash <= .01f) return;
+        int cycle = (int) (elapsed / 6.4f);
+        float x = w * (.30f + .4f * ((cycle * 37 + 13) % 100) / 100f);
+        float top = h * .18f, bottom = h * .7f;
         boltPath.reset();
-        boltPath.moveTo(bx, top);
-        int segs = 6;
-        float px = bx, py = top;
-        for (int i = 1; i <= segs; i++) {
-            float y = top + (bottom - top) * i / segs;
-            float dx = (float) Math.sin(cycle * 1.7f + i * 2.3f) * w * 0.03f;
-            px = bx + dx;
-            py = y;
-            boltPath.lineTo(px, py);
+        boltPath.moveTo(x, top);
+        for (int i = 1; i <= 5; i++) {
+            float dx = (float) Math.sin(cycle * 1.7f + i * 2.3f) * w * .035f;
+            boltPath.lineTo(x + dx, top + (bottom - top) * i / 5f);
         }
-        branchPath.reset();
-        branchPath.moveTo(bx + (float) Math.sin(cycle * 1.7f + 3 * 2.3f) * w * 0.03f, top + (bottom - top) * 0.5f);
-        branchPath.lineTo(px + w * 0.035f, top + (bottom - top) * 0.72f);
-        branchPath.lineTo(px + w * 0.02f, bottom * 0.92f);
-
-        if (thunderCycle != cycle || thunderW != w || thunderH != h) {
-            thunderCycle = cycle;
-            thunderW = w;
-            thunderH = h;
-            glowPaint.setShader(new RadialGradient(bx, top + h * 0.12f, h * 0.26f,
-                    0xFFBEDCFF, 0x00BEDCFF, Shader.TileMode.CLAMP));
-        }
-        glowPaint.setAlpha((int) (46 * flash));
-        canvas.drawCircle(bx, top + h * 0.12f, h * 0.26f, glowPaint);
-
-        strokePaint.setColor(Color.argb((int) (110 * flash), 180, 215, 255));
-        strokePaint.setStrokeWidth(dp(8f));
+        strokePaint.setColor(Color.argb((int) (120 * flash), 180, 215, 255));
+        strokePaint.setStrokeWidth(dp(2.4f));
         canvas.drawPath(boltPath, strokePaint);
-        canvas.drawPath(branchPath, strokePaint);
-        strokePaint.setColor(Color.argb((int) (250 * flash), 248, 252, 255));
-        strokePaint.setStrokeWidth(dp(2.6f));
+        strokePaint.setColor(Color.argb((int) (165 * flash), 248, 252, 255));
+        strokePaint.setStrokeWidth(dp(1.1f));
         canvas.drawPath(boltPath, strokePaint);
-        canvas.drawPath(branchPath, strokePaint);
     }
 
-    private float dp(float v) {
-        return v * density;
+    private float dp(float value) {
+        return value * density;
     }
 }

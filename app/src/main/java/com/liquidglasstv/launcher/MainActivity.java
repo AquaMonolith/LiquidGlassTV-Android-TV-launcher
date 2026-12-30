@@ -190,7 +190,6 @@ public class MainActivity extends Activity {
     private static final String KEY_WEATHER_VALUE = "weather_value";
     private static final String KEY_WEATHER_LABEL = "weather_label";
     private static final String KEY_WEATHER_CACHE = "weather_cache";
-    private static final String KEY_WEATHER_FX = "weather_fx";
     private static final String KEY_SHOW_WEATHER = "show_weather";
     private static final String KEY_SHOW_GREETING = "show_greeting";
     private static final String KEY_SHOW_CLOCK = "show_clock";
@@ -344,7 +343,6 @@ public class MainActivity extends Activity {
     private TextView settingsSubtitleRef;
     private LinearLayout settingsContentRef;
     private int settingsSectionRef = 0;
-    private WeatherFxView previewFx;
     private TextView lineIcon;
     private TextView lineTemp;
     private TextView lineText;
@@ -801,78 +799,29 @@ public class MainActivity extends Activity {
     }
 
     private void resumeWeatherFx() {
-        if (weatherFx == null && rootView instanceof FrameLayout) {
-            FrameLayout root = (FrameLayout) rootView;
-            for (int i = 0; i < root.getChildCount(); i++) {
-                View child = root.getChildAt(i);
-                if (child instanceof WeatherFxView) {
-                    weatherFx = (WeatherFxView) child;
-                    break;
-                }
-            }
-        }
-        if (weatherFx != null) {
-            weatherFx.resume();
-        }
+        ensureWeatherFx();
+        applyWeatherFx();
     }
 
-    
     private void ensureWeatherFx() {
-        if (weatherFx != null) return;
-        if (!(rootView instanceof FrameLayout)) return;
-        FrameLayout root = (FrameLayout) rootView;
-        for (int i = 0; i < root.getChildCount(); i++) {
-            View child = root.getChildAt(i);
-            if (child instanceof WeatherFxView) {
-                weatherFx = (WeatherFxView) child;
-                return;
-            }
-        }
+        if (weatherFx != null || !(weatherPanel instanceof FrameLayout)) return;
+        FrameLayout card = (FrameLayout) weatherPanel;
         WeatherFxView fx = new WeatherFxView(this);
         fx.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        int uiIdx = uiSafeContainer != null ? root.indexOfChild(uiSafeContainer) : -1;
-        int wpIdx = animatedWallpaper != null ? root.indexOfChild(animatedWallpaper) : -1;
-        int insertAt = uiIdx >= 0 ? uiIdx : (wpIdx >= 0 ? wpIdx + 1 : 0);
-        root.addView(fx, insertAt);
+        card.addView(fx, 0); // Keep the readable weather text above the effect.
         weatherFx = fx;
-    }
-
-    private String weatherFxSetting() {
-        return prefs.getString(KEY_WEATHER_FX, "auto");
-    }
-
-    
-    private int weatherFxEffectiveMode() {
-        String v = weatherFxSetting();
-        if ("snow".equals(v)) return WeatherFxView.SNOW;
-        if ("rain".equals(v)) return WeatherFxView.RAIN;
-        if ("sun".equals(v)) return WeatherFxView.SUN;
-        if ("cloud".equals(v)) return WeatherFxView.CLOUD;
-        if ("fog".equals(v)) return WeatherFxView.FOG;
-        if ("thunder".equals(v)) return WeatherFxView.THUNDER;
-        if ("off".equals(v)) return WeatherFxView.CLEAR;
-        
-        return lastWeather != null ? lastWeather.kind : WeatherFxView.CLEAR;
-    }
-
-    private String weatherFxLabel() {
-        String v = weatherFxSetting();
-        if ("snow".equals(v)) return getString(R.string.lgt_001);
-        if ("rain".equals(v)) return getString(R.string.lgt_002);
-        if ("sun".equals(v)) return getString(R.string.lgt_003);
-        if ("cloud".equals(v)) return getString(R.string.lgt_004);
-        if ("fog".equals(v)) return getString(R.string.lgt_005);
-        if ("thunder".equals(v)) return getString(R.string.lgt_006);
-        if ("off".equals(v)) return getString(R.string.lgt_007);
-        return getString(R.string.lgt_008);
     }
 
     private void applyWeatherFx() {
         if (weatherFx == null) return;
-        weatherFx.setMode(weatherFxEffectiveMode());
-        if (!canRunHomeEffects()) weatherFx.stop();
-        else weatherFx.resume();
+        weatherFx.setMode(lastWeather != null ? lastWeather.kind : WeatherFxView.CLEAR);
+        if (!canRunHomeEffects() || weatherPanel == null
+                || weatherPanel.getVisibility() != View.VISIBLE) {
+            weatherFx.stop();
+        } else {
+            weatherFx.resume();
+        }
     }
 
     
@@ -1280,6 +1229,7 @@ public class MainActivity extends Activity {
         boolean showCp = prefs.getBoolean(KEY_SHOW_CONTROL_PANEL, true);
 
         if (weatherPanel != null) weatherPanel.setVisibility(showWeather ? View.VISIBLE : View.GONE);
+        applyWeatherFx();
         if (greetingView != null) greetingView.setVisibility(showGreeting ? View.VISIBLE : View.GONE);
         if (clockView != null) {
             clockView.setVisibility(showClock ? View.VISIBLE : View.GONE);
@@ -3410,7 +3360,6 @@ public class MainActivity extends Activity {
         dialog.setOnDismissListener(d -> {
             settingsDialogOpen = false;
             settingsPanelDialog = null;
-            if (previewFx != null) { previewFx.stop(); previewFx = null; }
             resumeEffectsAfterDialog();
             scheduleAmbient();
         });
@@ -3455,7 +3404,6 @@ public class MainActivity extends Activity {
             @Override public void onDismiss(DialogInterface d) {
                 settingsDialogOpen = false;
                 settingsPanelDialog = null;
-                if (previewFx != null) { previewFx.stop(); previewFx = null; }
                 resumeEffectsAfterDialog();
                 scheduleAmbient();
             }
@@ -4104,9 +4052,6 @@ public class MainActivity extends Activity {
             settingsRow(gw, getString(R.string.lgt_074), weatherLocation.getText().toString(), R.drawable.ic_tab_clock, true, dialog, new Runnable() {
                 @Override public void run() { showWeatherDialog(); }
             });
-            settingsRow(gw, getString(R.string.lgt_075), weatherFxLabel(), R.drawable.ic_tab_clock, true, dialog, new Runnable() {
-                @Override public void run() { showWeatherFxDialog(); }
-            }, true);
 
             LinearLayout gc = settingsGroup(content, getString(R.string.lgt_076));
             settingsStringChooser(gc, getString(R.string.home_layout_title), KEY_HOME_LAYOUT, "cinematic",
@@ -4270,143 +4215,6 @@ public class MainActivity extends Activity {
 
 
 
-
-    private void showWeatherFxDialog() {
-        final String[] values = {"auto", "snow", "rain", "sun", "cloud", "fog", "thunder", "off"};
-        final String[] labels = {getString(R.string.lgt_008), getString(R.string.lgt_001), getString(R.string.lgt_002), getString(R.string.lgt_003), getString(R.string.lgt_004), getString(R.string.lgt_005), getString(R.string.lgt_006), getString(R.string.lgt_007)};
-        final int[] modes = {-1, WeatherFxView.SNOW, WeatherFxView.RAIN,
-                WeatherFxView.SUN, WeatherFxView.CLOUD, WeatherFxView.FOG,
-                WeatherFxView.THUNDER, WeatherFxView.CLEAR};
-        String cur = weatherFxSetting();
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dpToPx(18), dpToPx(14), dpToPx(18), dpToPx(8));
-        root.setBackgroundResource(R.drawable.dialog_preview_panel);
-
-        TextView head = new TextView(this);
-        head.setText(getString(R.string.lgt_075));
-        head.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);
-        head.setTextColor(0xFFF5FAFF);
-        head.setTypeface(null, Typeface.BOLD);
-        head.setPadding(dpToPx(4), 0, 0, dpToPx(10));
-        root.addView(head);
-
-        
-        final FrameLayout preview = new FrameLayout(this);
-        int ph = dpToPx(92);
-        preview.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, ph));
-        Drawable wp = applyBackgroundDrawable();
-        if (wp != null) preview.setBackground(wp);
-        else preview.setBackgroundColor(0xFF141820);
-        final WeatherFxView fx = new WeatherFxView(this);
-        fx.setLayoutParams(new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        preview.addView(fx);
-        previewFx = fx;
-        TextView pvLabel = new TextView(this);
-        pvLabel.setText(getString(R.string.lgt_121));
-        pvLabel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
-        pvLabel.setTextColor(0xAAFFFFFF);
-        pvLabel.setGravity(Gravity.END);
-        pvLabel.setPadding(0, 0, dpToPx(10), dpToPx(6));
-        preview.addView(pvLabel, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-        LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, ph);
-        pvLp.bottomMargin = dpToPx(12);
-        root.addView(preview, pvLp);
-
-        final View[] rows = new View[values.length];
-        final AlertDialog[] holder = new AlertDialog[1];
-        for (int i = 0; i < values.length; i++) {
-            final int idx = i;
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dpToPx(14), dpToPx(7), dpToPx(14), dpToPx(7));
-            row.setFocusable(true);
-            row.setClickable(true);
-            row.setBackgroundResource(R.drawable.settings_row_bg);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = dpToPx(2);
-            row.setLayoutParams(rlp);
-            TextView tv = new TextView(this);
-            tv.setText(labels[i]);
-            tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
-            tv.setTextColor(0xFFF5FAFF);
-            row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            ImageView mark = new ImageView(this);
-            mark.setImageResource(R.drawable.ic_row_chev);
-            mark.setColorFilter(0xFFFFFFFF);
-            mark.setVisibility(cur.equals(values[i]) ? View.VISIBLE : View.INVISIBLE);
-            row.addView(mark, new LinearLayout.LayoutParams(dpToPx(16), dpToPx(16)));
-            row.setTag(mark);
-            rows[i] = row;
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    prefs.edit().putString(KEY_WEATHER_FX, values[idx]).apply();
-                    for (int j = 0; j < rows.length; j++) {
-                        ((ImageView) rows[j].getTag()).setVisibility(j == idx ? View.VISIBLE : View.INVISIBLE);
-                    }
-                    int previewMode = modes[idx];
-                    if (previewMode < 0) previewMode = lastWeather != null ? lastWeather.kind : WeatherFxView.CLEAR;
-                    fx.setMode(WeatherFxView.CLEAR);
-                    fx.setMode(previewMode);
-                    ensureWeatherFx();
-                    applyWeatherFx();
-                    refreshSettingsSection();
-                }
-            });
-            root.addView(row);
-        }
-
-        Button done = new Button(this);
-        done.setText(getString(R.string.lgt_122));
-        done.setTextColor(0xFFFFFFFF);
-        done.setBackgroundResource(R.drawable.settings_nav_active);
-        done.setPadding(dpToPx(20), dpToPx(6), dpToPx(20), dpToPx(6));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.gravity = Gravity.END;
-        blp.topMargin = dpToPx(6);
-        root.addView(done, blp);
-
-        final AlertDialog dialog = new AlertDialog.Builder(this).setView(root).create();
-        holder[0] = dialog;
-        lastModalDialog = dialog;
-        done.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dialog.dismiss(); }
-        });
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface d) {
-                fx.stop();
-                if (previewFx == fx) previewFx = null;
-                refreshSettingsSection();
-            }
-        });
-        int start = 0;
-        for (int i = 0; i < values.length; i++) if (values[i].equals(cur)) start = i;
-        fx.setMode(modes[start] < 0 ? (lastWeather != null ? lastWeather.kind : WeatherFxView.CLEAR) : modes[start]);
-        final int focusIdx = start;
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override public void onShow(DialogInterface d) {
-                
-                focusRowLater(rows[focusIdx]);
-            }
-        });
-        dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            WindowManager.LayoutParams lp = dialog.getWindow().getAttributes();
-            lp.width = dpToPx(420);
-            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            dialog.getWindow().setAttributes(lp);
-        }
-        focusRowLater(rows[focusIdx]);
-    }
 
     private void showAmbientDelayDialog() {
         long cur = ambientDelay();
@@ -5600,7 +5408,8 @@ public class MainActivity extends Activity {
                                 .putString(KEY_WEATHER_LABEL, label).apply();
                     }
                 }
-                if (coords.length() == 0 || !validCoords(coords)) {
+                final boolean hasWeatherLocation = coords.length() != 0 && validCoords(coords);
+                if (!hasWeatherLocation) {
                     coords = "59.9311,30.3609";
                     label = getString(R.string.lgt_167);
                 }
@@ -5624,15 +5433,17 @@ public class MainActivity extends Activity {
 
                 if (json != null && json.length() > 50) {
                     final WeatherData data = parseWeather(json, label);
-                    
-                    
+                    data.kind = WeatherEffectPolicy.modeForObservation(data.kind, fresh, hasWeatherLocation);
                     runOnUiThread(new Runnable() {
                         @Override public void run() { updateWeatherViews(data); }
                     });
                 } else {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            lastWeather = null;
                             weatherCondition.setText(R.string.weather_unknown);
+                            applyWeatherFx();
+                            updateAmbientWeather();
                         }
                     });
                 }
@@ -5733,7 +5544,7 @@ public class MainActivity extends Activity {
         String lat = p.length > 0 ? p[0].trim() : "55.7558";
         String lon = p.length > 1 ? p[1].trim() : "37.6173";
         return "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
-                + "&current=temperature_2m,weather_code,apparent_temperature"
+                + "&current=temperature_2m,weather_code,apparent_temperature,is_day"
                 + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
                 + "&timezone=auto&forecast_days=7";
     }
@@ -5769,13 +5580,8 @@ public class MainActivity extends Activity {
             JSONObject root = new JSONObject(json);
             JSONObject current = root.getJSONObject("current");
             JSONObject daily = root.getJSONObject("daily");
-            int nowCode = current.optInt("weather_code", 0);
-            if (nowCode >= 95) d.kind = WeatherFxView.THUNDER;
-            else if ((nowCode >= 51 && nowCode <= 67) || (nowCode >= 80 && nowCode <= 82)) d.kind = WeatherFxView.RAIN;
-            else if ((nowCode >= 71 && nowCode <= 77) || nowCode == 85 || nowCode == 86) d.kind = WeatherFxView.SNOW;
-            else if (nowCode == 45 || nowCode == 48) d.kind = WeatherFxView.FOG;
-            else if (nowCode == 0 || nowCode == 1) d.kind = WeatherFxView.SUN;
-            else if (nowCode == 2 || nowCode == 3) d.kind = WeatherFxView.CLOUD;
+            int nowCode = current.optInt("weather_code", -1);
+            d.kind = WeatherEffectPolicy.modeForCode(nowCode, current.optInt("is_day", -1) == 1);
             d.icon = weatherIcon(nowCode);
             d.temp = String.valueOf(Math.round(current.optDouble("temperature_2m", 0)));
             d.condition = weatherText(nowCode);
@@ -5807,6 +5613,7 @@ public class MainActivity extends Activity {
             }
             d.location = (label == null || label.length() == 0) ? getString(R.string.lgt_170) : label;
         } catch (Exception e) {
+            d.kind = WeatherFxView.CLEAR;
             d.condition = getString(R.string.weather_unknown);
         }
         return d;
