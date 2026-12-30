@@ -6,7 +6,7 @@ import static org.junit.Assert.*;
 public class HomeCompositionTest {
     @Test
     public void layoutsFitTheAvailableAreaWithUserOffsets() {
-        String[] layouts = {"cinematic", "classic", "compact", "focus"};
+        String[] layouts = {"cinematic", "classic", "compact", "focus", "control_center", "islands"};
         int[][] screens = {{576, 324}, {864, 486}, {1152, 648}, {1728, 972}};
         int cases = 0;
         for (int[] screen : screens) {
@@ -53,4 +53,66 @@ public class HomeCompositionTest {
                 220, 100, 280, 100, 1.5f, 0, 0, 0, 0);
         assertEquals(1.5f, boxes[1].scale, .001f);
     }
+    @Test
+    public void controlCenterReservesMeasuredPanelAndSeparateRows() {
+        int width = 1152, edge = 24, gap = 16, panelW = 350;
+        int panelX = width - edge - panelW;
+        for (int offset : new int[]{-300, 0, 300}) {
+            HomeComposition.Box[] boxes = HomeComposition.arrange("control_center", width, 78, 448,
+                    edge, gap, 540, 185, 340, 180, .9f,
+                    offset, -offset, -offset, offset, panelW + gap);
+            HomeComposition.Box clock = boxes[0], weather = boxes[1];
+            assertTrue(clock.right() + gap <= panelX);
+            assertTrue(weather.right() + gap <= panelX);
+            assertTrue(clock.bottom() + gap <= weather.y);
+            assertTrue(weather.bottom() <= 448);
+        }
+    }
+
+    @Test
+    public void actualDockPositionDefinesContentBoundary() {
+        int top = 72, gap = 16, height = 648, dockH = 140;
+        int lowerDockTop = height - dockH - 36;
+        int raisedDockTop = height - dockH - 160;
+        assertEquals(456, HomeComposition.contentBottom(top, lowerDockTop, gap));
+        assertEquals(332, HomeComposition.contentBottom(top, raisedDockTop, gap));
+        assertEquals(top, HomeComposition.contentBottom(top, top, gap));
+    }
+
+    @Test
+    public void customDockKeepsItsOwnOffsetInTheAvailableLane() {
+        int first = HomeComposition.dockTop(648, 80, 140, 16, 180, 420);
+        int raised = HomeComposition.dockTop(648, 80, 140, 16, 180, 380);
+        assertEquals(420, first);
+        assertEquals(40, first - raised);
+        assertEquals(276, HomeComposition.dockTop(648, 80, 140, 16, 180, 0));
+        assertEquals(508, HomeComposition.dockTop(648, 80, 140, 16, 180, 1000));
+    }
+
+    @Test
+    public void zeroHeightDoesNotInventSpaceOrKeepVisibleCards() {
+        HomeComposition.Box[] boxes = HomeComposition.arrange("control_center", 576, 100, 100,
+                24, 16, 220, 100, 280, 100, .9f, 0, 0, 0, 0, 210);
+        for (HomeComposition.Box box : boxes) {
+            assertEquals(100, box.bottom());
+            assertEquals(0f, box.scale, .001f);
+        }
+    }
+
+    @Test
+    public void raisedDockLeavesWeatherAndClockAnchorsStableUntilTheyWouldCollide() {
+        HomeComposition.Box[] before = HomeComposition.arrangeAnchored("classic", 1152, 78, 520,
+                24, 16, 300, 100, 280, 100, .9f, 0, 0, 0, 0, 0, 520);
+        HomeComposition.Box[] after = HomeComposition.arrangeAnchored("classic", 1152, 78, 470,
+                24, 16, 300, 100, 280, 100, .9f, 0, 0, 0, 0, 0, 520);
+        assertEquals(before[0].x, after[0].x);
+        assertEquals(before[0].y, after[0].y);
+        assertEquals(before[1].x, after[1].x);
+        assertEquals(before[1].y, after[1].y);
+        HomeComposition.Box[] cramped = HomeComposition.arrangeAnchored("classic", 1152, 78, 150,
+                24, 16, 300, 100, 280, 100, .9f, 0, 0, 0, 0, 0, 520);
+        assertTrue(cramped[0].bottom() <= 150);
+        assertTrue(cramped[1].bottom() <= 150);
+    }
+
 }

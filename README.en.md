@@ -4,7 +4,15 @@ English | [Русский](README.md)
 
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static and video wallpapers, inline settings, and built-in update checks.
 
-Current release: 0.13.16 (build 207).
+Current release: 0.13.17 (build 208).
+
+## New in 0.13.17
+
+- Compact Liquid Glass Control Center with animated icons and remote focus.
+- DVD-style OLED screensaver with subdued moving text; display type is requested only on a fresh install and can be changed in settings. The launcher keeps the display awake; the timer only dims the screen.
+- Dynamic Island exposes supported media commands and can resume the last launched app.
+- Automatic weather effects render only inside the transparent widget, fading in and out at its boundaries.
+- Fixed overlap across all six layouts, independent dock positioning, and root-command timeouts.
 
 ## New in 0.13.16
 
@@ -67,7 +75,7 @@ Updates use signed APKs published through GitHub Releases.
 - Top bar with "Wi-Fi" and "Control Center" buttons; floating Control Center tiles and an update badge
 - Unified glass settings panel with a fixed size, collapsible sections, and inline left/right value steppers (clock size and weight, dock size, weather size and horizontal offset, weather style, wallpaper, dock labels) applied instantly to the home screen
 - Weather: Line, Card, and Strip styles, city name with max/min temperatures, Open-Meteo source
-- Weather effects: follow weather automatically, rain, snow, sun, clouds, fog, thunder, New Year garland
+- Automatic weather effects inside the transparent widget: rain, snow, sun, clouds, fog and thunder; seasonal garland and tree are separate settings.
 - Wallpapers split into "Static wallpapers" (38 built-in) and "Live wallpapers" (4 looping silent videos), with live preview of the full working home screen
 - Ambient mode and night dim with configurable timeout
 - AirPlay / DLNA / Miracast receiver (`top.jast.miracastreceiver`) is downloaded and installed with your consent on first launch (SHA-256 verified); editable receiver name (default `LiquidGlassTV`)

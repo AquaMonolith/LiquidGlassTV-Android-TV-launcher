@@ -144,7 +144,7 @@
     <string name="settings_backup_done">Настройки сохранены</string>
     <string name="settings_restore_done">Настройки восстановлены</string>
     <string name="settings_no_backup">Резервная копия не найдена</string>
-    <string name="sleep_timer">Таймер сна</string>
+    <string name="sleep_timer">Таймер затемнения</string>
     <string name="sleep_off">Выключен</string>
     <string name="sleep_5">Через 5 минут</string>
     <string name="sleep_10">Через 10 минут</string>
@@ -183,6 +183,8 @@
     <string name="greeting_morning">Доброе утро</string>
     <string name="greeting_day">Добрый день</string>
     <string name="greeting_evening">Добрый вечер</string>
+    <string name="cc_wifi_title">Wi-Fi</string>
+    <string name="cc_wifi_settings">Настройки сети</string>
     <string name="cc_wifi_signal">Подключен · %1$s · Сигнал %2$d/5</string>
     <string name="cc_wifi_no_signal">Подключен · %1$s</string>
     <string name="cc_bluetooth_hint">Настройки Bluetooth</string>
@@ -518,6 +520,16 @@
     <string name="home_layout_control_center">tvOS Control Center</string>
     <string name="home_layout_islands">Карточки-острова</string>
     <string name="home_layout_customize">Настроить положение карточек</string>
-    <string name="home_quick_power">Режим сна</string>
+    <string name="home_quick_power">Таймер затемнения</string>
     <string name="wallpaper_collection">Коллекция Liquid Glass</string>
+    <string name="display_type_title">Тип экрана телевизора</string>
+    <string name="display_type_oled">OLED — движущаяся заставка</string>
+    <string name="display_type_standard">Другой экран — обычная заставка</string>
+    <string name="display_type_unknown">Не знаю — защита OLED</string>
+    <string name="di_previous">Предыдущий трек</string>
+    <string name="di_play">Воспроизвести</string>
+    <string name="di_pause">Пауза</string>
+    <string name="di_next">Следующий трек</string>
+    <string name="di_open">Открыть приложение</string>
+    <string name="di_resume_app">Продолжить в приложении</string>
 </resources>

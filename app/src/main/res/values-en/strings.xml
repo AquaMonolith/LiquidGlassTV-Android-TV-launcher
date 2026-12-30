@@ -144,7 +144,7 @@
     <string name="settings_backup_done">Settings saved</string>
     <string name="settings_restore_done">Settings restored</string>
     <string name="settings_no_backup">No backup found</string>
-    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_timer">Dim screen timer</string>
     <string name="sleep_off">Off</string>
     <string name="sleep_5">In 5 minutes</string>
     <string name="sleep_10">In 10 minutes</string>
@@ -182,6 +182,8 @@
     <string name="greeting_morning">Good morning</string>
     <string name="greeting_day">Good afternoon</string>
     <string name="greeting_evening">Good evening</string>
+    <string name="cc_wifi_title">Wi-Fi</string>
+    <string name="cc_wifi_settings">Network settings</string>
     <string name="cc_wifi_signal">Connected · %1$s · Signal %2$d/5</string>
     <string name="cc_wifi_no_signal">Connected · %1$s</string>
     <string name="cc_bluetooth_hint">Bluetooth settings</string>
@@ -515,6 +517,16 @@
     <string name="home_layout_control_center">tvOS Control Center</string>
     <string name="home_layout_islands">Island Cards</string>
     <string name="home_layout_customize">Arrange home cards</string>
-    <string name="home_quick_power">Sleep timer</string>
+    <string name="home_quick_power">Dim screen timer</string>
     <string name="wallpaper_collection">Liquid Glass Collection</string>
+    <string name="display_type_title">TV display type</string>
+    <string name="display_type_oled">OLED — moving screensaver</string>
+    <string name="display_type_standard">Other display — standard screensaver</string>
+    <string name="display_type_unknown">Not sure — use OLED protection</string>
+    <string name="di_previous">Previous track</string>
+    <string name="di_play">Play</string>
+    <string name="di_pause">Pause</string>
+    <string name="di_next">Next track</string>
+    <string name="di_open">Open app</string>
+    <string name="di_resume_app">Continue in app</string>
 </resources>
