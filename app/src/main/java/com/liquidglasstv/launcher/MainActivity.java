@@ -4251,10 +4251,10 @@ public class MainActivity extends Activity {
             settingsRow(g2, getString(R.string.lgt_111), "", R.drawable.ic_tab_info, true, dialog, new Runnable() {
                 @Override public void run() { openSettingsIntent(Settings.ACTION_SETTINGS); }
             });
-            settingsRow(g2, getString(R.string.lgt_112),
-                    SystemOptimizer.canDisableSystemApps(this) ? getString(R.string.lgt_113) : getString(R.string.lgt_114),
+            // Check root only when the user explicitly opens the optimizer, not on the UI thread.
+            settingsRow(g2, getString(R.string.lgt_112), "",
                     R.drawable.ic_tab_info, true, dialog, new Runnable() {
-                        @Override public void run() { showOptimizerDialog(); }
+                        @Override public void run() { showOptimizerDialog(dialog); }
                     }, true);
             settingsRow(g2, getString(R.string.check_update), "", R.drawable.ic_tab_info, false, dialog, new Runnable() {
                 @Override public void run() { showUpdateCheck(); }
@@ -4432,50 +4432,74 @@ public class MainActivity extends Activity {
 
     
 
-    private void showOptimizerDialog() {
-        final boolean full = SystemOptimizer.canDisableSystemApps(this);
-        if (!full) {
-            String msg = getString(R.string.lgt_123)
-                    + getString(R.string.lgt_124)
-                    + getString(R.string.lgt_125);
-            final AlertDialog d = new AlertDialog.Builder(this)
-                    .setTitle(getString(R.string.lgt_112))
-                    .setMessage(msg)
-                    .setPositiveButton(getString(R.string.lgt_126), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface dialog, int which) {
-                            prefs.edit().putBoolean(KEY_HIDE_BLOAT, true).apply();
-                            boolean animOk = SystemOptimizer.applyAnimations(MainActivity.this);
-                            loadAppsAsync(null);
-                            Toast.makeText(MainActivity.this,
-                                    getString(R.string.lgt_127), Toast.LENGTH_SHORT).show();
-                            if (!animOk) {
-                                Toast.makeText(MainActivity.this, getString(R.string.lgt_128), Toast.LENGTH_LONG).show();
-                            }
-                        }
-                    })
-                    .setNeutralButton(getString(R.string.lgt_129), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface dialog, int which) {
-                            prefs.edit().putBoolean(KEY_HIDE_BLOAT, false).apply();
-                            loadAppsAsync(null);
-                            Toast.makeText(MainActivity.this, getString(R.string.lgt_130),
-                                    Toast.LENGTH_SHORT).show();
-                        }
-                    })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .create();
-            lastModalDialog = d;
-            d.show();
-            return;
-        }
+    private boolean optimizerLoading;
+
+    private void showOptimizerDialog(final AlertDialog owner) {
+        if (optimizerLoading) return;
+        optimizerLoading = true;
         Toast.makeText(this, getString(R.string.lgt_131), Toast.LENGTH_SHORT).show();
-        new Thread(new Runnable() {
-            @Override public void run() {
-                final List<SystemOptimizer.Candidate> plan = SystemOptimizer.plan(MainActivity.this);
-                handler.post(new Runnable() {
-                    @Override public void run() { showOptimizerPlanDialog(plan); }
-                });
+        new Thread(() -> {
+            boolean full = false;
+            List<SystemOptimizer.Candidate> plan = null;
+            boolean failed = false;
+            try {
+                full = SystemOptimizer.canDisableSystemApps(getApplicationContext());
+                if (full) plan = SystemOptimizer.plan(getApplicationContext());
+            } catch (RuntimeException error) {
+                failed = true;
             }
-        }).start();
+            final boolean canOptimize = full;
+            final boolean checkFailed = failed;
+            final List<SystemOptimizer.Candidate> candidates = plan;
+            handler.post(() -> {
+                optimizerLoading = false;
+                if (isFinishing() || isDestroyed() || !activityResumed || !owner.isShowing()) return;
+                if (checkFailed) {
+                    Toast.makeText(MainActivity.this, R.string.lgt_138, Toast.LENGTH_LONG).show();
+                } else if (canOptimize) {
+                    showOptimizerPlanDialog(candidates);
+                } else {
+                    showRestrictedOptimizerDialog();
+                }
+            });
+        }, "optimizer-check").start();
+    }
+
+    private void showRestrictedOptimizerDialog() {
+        String msg = getString(R.string.lgt_123)
+                + getString(R.string.lgt_124)
+                + getString(R.string.lgt_125);
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.lgt_112))
+                .setMessage(msg)
+                .setPositiveButton(getString(R.string.lgt_126), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        prefs.edit().putBoolean(KEY_HIDE_BLOAT, true).apply();
+                        loadAppsAsync(null);
+                        Toast.makeText(MainActivity.this,
+                                getString(R.string.lgt_127), Toast.LENGTH_SHORT).show();
+                        new Thread(() -> {
+                            final boolean animOk = SystemOptimizer.applyAnimations(getApplicationContext());
+                            handler.post(() -> {
+                                if (!animOk && activityResumed && !isFinishing() && !isDestroyed()) {
+                                    Toast.makeText(MainActivity.this, R.string.lgt_128, Toast.LENGTH_LONG).show();
+                                }
+                            });
+                        }, "optimizer-animations").start();
+                    }
+                })
+                .setNeutralButton(getString(R.string.lgt_129), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        prefs.edit().putBoolean(KEY_HIDE_BLOAT, false).apply();
+                        loadAppsAsync(null);
+                        Toast.makeText(MainActivity.this, getString(R.string.lgt_130),
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        lastModalDialog = d;
+        d.show();
     }
 
     private void showOptimizerPlanDialog(final List<SystemOptimizer.Candidate> plan) {
