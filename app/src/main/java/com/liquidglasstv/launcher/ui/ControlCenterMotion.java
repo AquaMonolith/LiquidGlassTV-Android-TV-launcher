@@ -12,7 +12,7 @@ import android.widget.ImageView;
 import com.liquidglasstv.launcher.R;
 import com.liquidglasstv.launcher.perf.DeviceProfile;
 
-/** Short, cancellable TV-focus animations for the independent Control Center tiles. */
+/** Continuous, cancellable focus animations for independent Control Center glyphs. */
 public final class ControlCenterMotion {
     public enum Motion { WIFI, BLUETOOTH, SOUND, MEMORY, CHANNELS, LAUNCHER, UPDATE, GEAR, SLEEP, AIRPLAY }
 
@@ -20,25 +20,44 @@ public final class ControlCenterMotion {
 
     public static void bind(View tile, ImageView glyph, Motion motion, Runnable onFocused) {
         if (tile == null) return;
+        final boolean layered = motion == Motion.UPDATE || motion == Motion.AIRPLAY
+                || motion == Motion.WIFI || motion == Motion.SLEEP || motion == Motion.LAUNCHER
+                || motion == Motion.SOUND;
+        final ControlCenterGlyph custom = glyph != null && layered ? new ControlCenterGlyph(motion) : null;
+        if (custom != null) {
+            // Explicitly preserve connection glyph tint; Canvas drawable handles the colored paint.
+            glyph.setImageDrawable(custom);
+        }
         FocusScale.ScaleSource scale = () -> DeviceProfile.get(tile.getContext()).tier() == DeviceProfile.Tier.LOW
                 ? 1.035f : 1.055f;
+        Runnable sync = () -> {
+            if (glyph != null) animate(glyph, motion, custom,
+                    tile.isFocused() && tile.isShown() && tile.hasWindowFocus());
+        };
         FocusScale.bind(tile, tile, scale, 0f, 4f, 180L, 140L,
                 new DecelerateInterpolator(), new DecelerateInterpolator(), false,
                 (v, focused) -> {
                     if (focused && onFocused != null) onFocused.run();
-                    if (glyph != null) animate(glyph, motion, focused);
+                    sync.run();
                 });
         FocusScale.bindPressFeedback(tile, tile, scale);
+        android.view.ViewTreeObserver.OnWindowFocusChangeListener window = focused -> sync.run();
         tile.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewAttachedToWindow(View v) {
+                tile.getViewTreeObserver().addOnWindowFocusChangeListener(window);
+                sync.run();
+            }
             @Override public void onViewDetachedFromWindow(View v) {
-                if (glyph != null) animate(glyph, motion, false);
+                if (tile.getViewTreeObserver().isAlive()) tile.getViewTreeObserver().removeOnWindowFocusChangeListener(window);
+                if (glyph != null) animate(glyph, motion, custom, false);
                 tile.animate().cancel();
             }
         });
+        if (tile.isAttachedToWindow()) tile.getViewTreeObserver().addOnWindowFocusChangeListener(window);
+        sync.run();
     }
 
-    private static void animate(ImageView glyph, Motion motion, boolean focused) {
+    private static void animate(ImageView glyph, Motion motion, ControlCenterGlyph custom, boolean focused) {
         Object current = glyph.getTag();
         if (current instanceof Animator) ((Animator) current).cancel();
         glyph.setTag(null);
@@ -48,57 +67,41 @@ public final class ControlCenterMotion {
         glyph.setRotation(0f);
         glyph.setTranslationY(0f);
         glyph.setAlpha(1f);
-        if (glyph.getDrawable() instanceof Animatable) ((Animatable) glyph.getDrawable()).stop();
-        if (motion == Motion.SOUND) glyph.setImageResource(R.drawable.ic_cc_sound);
+        if (custom != null) custom.phase(-1f);
         if (!focused || !AnimPolicy.enabled(glyph.getContext())) return;
 
-        if (motion == Motion.SOUND) {
-            glyph.setImageResource(R.drawable.avd_cc_sound);
-            if (glyph.getDrawable() instanceof Animatable) ((Animatable) glyph.getDrawable()).start();
-            return;
-        }
-
-        float density = glyph.getResources().getDisplayMetrics().density;
-        ObjectAnimator animator;
-        long duration = 560L;
-        switch (motion) {
-            case WIFI:
-                animator = ObjectAnimator.ofPropertyValuesHolder(glyph,
-                        PropertyValuesHolder.ofFloat("scaleX", 1f, 1.18f, 1f),
-                        PropertyValuesHolder.ofFloat("scaleY", 1f, 1.18f, 1f),
-                        PropertyValuesHolder.ofFloat("alpha", .70f, 1f, 1f));
-                break;
-            case BLUETOOTH:
-                animator = ObjectAnimator.ofFloat(glyph, "rotation", 0f, -12f, 10f, 0f);
-                break;
-            case MEMORY:
-                animator = ObjectAnimator.ofFloat(glyph, "alpha", 1f, .50f, 1f);
-                break;
-            case CHANNELS:
-                animator = ObjectAnimator.ofFloat(glyph, "translationY", 0f, -3f * density, 0f);
-                break;
-            case LAUNCHER:
-                animator = ObjectAnimator.ofPropertyValuesHolder(glyph,
-                        PropertyValuesHolder.ofFloat("scaleX", 1f, 1.12f, 1f),
-                        PropertyValuesHolder.ofFloat("scaleY", 1f, 1.12f, 1f));
-                break;
-            case UPDATE:
-                animator = ObjectAnimator.ofFloat(glyph, "translationY", 0f, 4f * density, 0f);
-                break;
-            case GEAR:
-                animator = ObjectAnimator.ofFloat(glyph, "rotation", 0f, 180f, 360f);
-                duration = 720L;
-                break;
-            case SLEEP:
-                animator = ObjectAnimator.ofFloat(glyph, "rotation", 0f, -10f, 10f, 0f);
-                break;
-            case AIRPLAY:
-            default:
-                animator = ObjectAnimator.ofFloat(glyph, "translationY", 0f, -2f * density, 0f);
-                break;
+        android.animation.ValueAnimator animator;
+        long duration = 950L;
+        if (custom != null) {
+            animator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            animator.addUpdateListener(a -> custom.phase((float)a.getAnimatedValue()));
+            animator.setInterpolator(new android.view.animation.LinearInterpolator());
+        } else {
+            float density = glyph.getResources().getDisplayMetrics().density;
+            switch (motion) {
+                case BLUETOOTH:
+                    animator = ObjectAnimator.ofPropertyValuesHolder(glyph,
+                            PropertyValuesHolder.ofFloat("scaleX", 1f, .82f, 1.14f, 1f),
+                            PropertyValuesHolder.ofFloat("scaleY", 1f, .82f, 1.14f, 1f));
+                    break;
+                case MEMORY:
+                    animator = ObjectAnimator.ofFloat(glyph, "alpha", 1f, .50f, 1f);
+                    break;
+                case CHANNELS:
+                    animator = ObjectAnimator.ofFloat(glyph, "translationY", 0f, -3f*density, 0f);
+                    break;
+                case GEAR:
+                    animator = ObjectAnimator.ofFloat(glyph, "rotation", 0f, 360f);
+                    duration = 1800L;
+                    break;
+                default: return;
+            }
+            animator.setInterpolator(motion == Motion.GEAR
+                    ? new android.view.animation.LinearInterpolator()
+                    : new AccelerateDecelerateInterpolator());
         }
         animator.setDuration(AnimPolicy.duration(glyph.getContext(), duration));
-        animator.setInterpolator(new AccelerateDecelerateInterpolator());
+        animator.setRepeatCount(android.animation.ValueAnimator.INFINITE);
         glyph.setTag(animator);
         animator.start();
     }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="web_settings">Настройка с телефона</string>
+    <string name="web_active">Сессия активна</string>
+    <string name="web_explanation">Телевизор и телефон должны быть в одной доверенной локальной сети. Не используйте открытый или чужой Wi-Fi: локальное соединение HTTP не шифруется. Сессия закрывается через 10 минут. Изменения настроек сохраняются сразу.</string>
+    <string name="web_fullscreen">Весь экран ТВ</string>
+    <string name="web_launcher_window">Только лаунчер</string>
+    <string name="web_qr_hint">Откройте камеру телефона и отсканируйте QR-код. Закройте это окно, чтобы увидеть главный экран; сессия продолжит работу. Завершите её здесь или в браузере.</string>
+    <string name="web_projection_hint">Android запрашивает разрешение на захват экрана. Защищённое видео может не отображаться.</string>
+    <string name="web_projection_denied">Трансляция не разрешена. Можно запустить локальное превью окна лаунчера.</string>
+    <string name="web_no_network">Не удалось открыть сессию. Проверьте подключение к локальной сети Wi-Fi или Ethernet и повторите попытку.</string>
+    <string name="web_stop">Завершить</string>
+    <string name="web_projection_notification">Трансляция Liquid Glass TV</string>
+    <string name="web_projection_notification_text">Экран передаётся по локальной сети. Коснитесь действия, чтобы остановить захват.</string>
+    <string name="web_projection_stop">Остановить трансляцию</string>
+    <string name="web_projection_error">Не удалось запустить трансляцию экрана. Проверьте разрешение Android.</string>
+    <string name="web_starting">Подключение…</string>
+    <string name="web_clock">Часы</string>
+</resources>

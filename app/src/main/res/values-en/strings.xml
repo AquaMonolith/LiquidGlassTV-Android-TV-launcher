@@ -520,7 +520,7 @@
     <string name="cc_screensaver_sub">Display settings</string>
     <string name="bluetooth_settings_unavailable">Bluetooth settings are unavailable on this device.</string>
     <string name="bluetooth_settings_manual">System settings opened. Select Remotes &amp; Accessories or Bluetooth.</string>
-    <string name="optimizer_visual_mode">Hide icons in launcher only</string>
+    <string name="optimizer_visual_mode">Hide from app list</string>
     <string name="optimizer_disable_mode">Disable system applications</string>
     <string name="optimizer_restore_mode">Restore system applications</string>
     <string name="optimizer_visual_title">Hide icons (no Android changes)</string>
@@ -537,4 +537,7 @@
     <string name="optimizer_busy">Optimizer is working…</string>
     <string name="optimizer_check_failed">Could not check apps or privileges.</string>
     <string name="optimizer_no_privilege">Required privileges unavailable. You can hide launcher icons without changing Android.</string>
+    <string name="optimizer_visual_help">Icons disappear from the launcher list. Android remains unchanged and applications keep working.</string>
+    <string name="optimizer_disable_help">Selected apps will be disabled in Android. Their functions and background processes will stop. Select only apps you do not need.</string>
+    <string name="optimizer_restore_help">Restores only applications previously disabled by the launcher.</string>
 </resources>

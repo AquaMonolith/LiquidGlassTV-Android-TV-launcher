@@ -1,0 +1,9 @@
+<resources>
+    <string name="dock_menu_title">Управление доком</string>
+    <string name="dock_menu_move">Переместить</string>
+    <string name="dock_menu_hide">Скрыть из дока</string>
+    <string name="dock_menu_hint">Приложение останется в общем списке.</string>
+    <string name="dock_move_hint">← / → — перемещение\nOK — сохранить · Назад — отменить</string>
+    <string name="dock_move_position">←  %1$d из %2$d  →</string>
+    <string name="dock_hidden">Скрыто из дока</string>
+</resources>

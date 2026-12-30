@@ -84,7 +84,15 @@ public final class WallpaperGallery {
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(12), dp(6), dp(12), dp(10));
-        content.setBackgroundColor(0xFF131A27);
+        content.setBackgroundResource(R.drawable.home_settings_panel);
+        content.setPadding(dp(18), dp(14), dp(18), dp(14));
+        TextView heading = new TextView(context);
+        heading.setText(title);
+        heading.setTextColor(Color.WHITE);
+        heading.setTextSize(22);
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        heading.setPadding(dp(8), dp(3), dp(8), dp(4));
+        content.addView(heading);
 
         count = new TextView(context);
         count.setTextColor(0xFFDCE6F5);
@@ -173,11 +181,13 @@ public final class WallpaperGallery {
         LinearLayout actions = new LinearLayout(context);
         actions.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        cancel = button(context.getString(multi ? R.string.wallpaper_gallery_back : R.string.cancel));
-        actions.addView(cancel, new LinearLayout.LayoutParams(dp(132), dp(46)));
-        content.addView(actions, new LinearLayout.LayoutParams(-1, -2));
-        dialog = builder.setTitle(title).setView(content).create();
-        cancel.setOnClickListener(v -> dialog.dismiss());
+        cancel = multi ? null : button(context.getString(R.string.cancel));
+        if (cancel != null) {
+            actions.addView(cancel, new LinearLayout.LayoutParams(dp(132), dp(46)));
+            content.addView(actions, new LinearLayout.LayoutParams(-1, -2));
+        }
+        dialog = builder.setView(content).create();
+        if (cancel != null) cancel.setOnClickListener(v -> dialog.dismiss());
         for (int i = 0; i < tiles.length; i++) {
             View tile = tiles[i];
             tile.setNextFocusLeftId(i % columns > 0 ? tiles[i - 1].getId() : tile.getId());
@@ -185,7 +195,7 @@ public final class WallpaperGallery {
                     ? tiles[i + 1].getId() : tile.getId());
             tile.setNextFocusUpId(i >= columns ? tiles[i - columns].getId() : tile.getId());
         }
-        cancel.setNextFocusUpId(tiles[tiles.length - 1].getId());
+        if (cancel != null) cancel.setNextFocusUpId(tiles[tiles.length - 1].getId());
         loader = WallpaperLoader.forGallery(context);
         updateCount();
     }
@@ -197,7 +207,10 @@ public final class WallpaperGallery {
             if (onClosed != null) onClosed.run();
         });
         dialog.setOnShowListener(d -> {
-            if (dialog.getWindow() != null) dialog.getWindow().setLayout(width, height);
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                dialog.getWindow().setLayout(width, height);
+            }
             tiles[first].requestFocus();
             tiles[first].post(() -> tiles[first].requestFocus());
             loadThumb(0);
@@ -234,7 +247,7 @@ public final class WallpaperGallery {
         count.setText(context.getString(R.string.wallpaper_selected_count, n, selected.length));
         for (int i = 0; i < tiles.length; i++) {
             tiles[i].setNextFocusDownId(i + columns < tiles.length
-                    ? tiles[i + columns].getId() : cancel.getId());
+                    ? tiles[i + columns].getId() : cancel == null ? tiles[i].getId() : cancel.getId());
         }
     }
 
@@ -246,9 +259,9 @@ public final class WallpaperGallery {
         View tile = tiles[index];
         StateListDrawable bg = new StateListDrawable();
         bg.addState(new int[]{android.R.attr.state_focused},
-                shape(0xFF35465E, 0xFFE4F3FF, 12, 3));
-        bg.addState(new int[]{}, shape(0xFF202A3A,
-                selected[index] ? 0xFF65CB9B : 0xFF42516A, 12, selected[index] ? 2 : 1));
+                shape(0xB568777B, 0xF0FFFFFF, 16, 2));
+        bg.addState(new int[]{}, shape(0x703E494D,
+                selected[index] ? 0xFF65CB9B : 0x40E7F5F1, 16, selected[index] ? 2 : 1));
         tile.setBackground(bg);
         checks[index].setVisibility(selected[index] ? View.VISIBLE : View.GONE);
         tile.setSelected(selected[index]);

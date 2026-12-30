@@ -240,7 +240,7 @@ public class MediaIslandListener extends NotificationListenerService {
                 if (art == null) art = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
                 if (art == null) art = metadata.getBitmap(MediaMetadata.METADATA_KEY_ART);
             }
-            if (!playing && title.isEmpty() && ps.getActions() == 0) return null;
+            if (!playing && title.trim().isEmpty()) return null;
             return new State(controller.getPackageName(), title, artist, art, playing, ps.getActions());
         } catch (Exception ignored) { return null; }
     }

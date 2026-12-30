@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="web_settings">Settings on your phone</string>
+    <string name="web_active">Session active</string>
+    <string name="web_explanation">Your TV and phone must be on the same trusted local network. Do not use public or unfamiliar Wi-Fi: local HTTP is not encrypted. The session ends after 10 minutes. Changes are saved immediately.</string>
+    <string name="web_fullscreen">Entire TV screen</string>
+    <string name="web_launcher_window">Launcher only</string>
+    <string name="web_qr_hint">Open your phone camera and scan this QR code. Close this window to view the home screen; the session continues. End it here or in the browser.</string>
+    <string name="web_projection_hint">Android requests permission to capture the screen. Protected video might not appear.</string>
+    <string name="web_projection_denied">Screen sharing was not allowed. You can start a preview of the launcher window instead.</string>
+    <string name="web_no_network">Could not start the session. Check your local Wi-Fi or Ethernet connection and try again.</string>
+    <string name="web_stop">End session</string>
+    <string name="web_projection_notification">Liquid Glass TV screen sharing</string>
+    <string name="web_projection_notification_text">Your screen is shared on the local network. Use the action to stop capture.</string>
+    <string name="web_projection_stop">Stop screen sharing</string>
+    <string name="web_projection_error">Could not start screen sharing. Check your Android permission.</string>
+    <string name="web_starting">Connecting…</string>
+    <string name="web_clock">Clock</string>
+</resources>
