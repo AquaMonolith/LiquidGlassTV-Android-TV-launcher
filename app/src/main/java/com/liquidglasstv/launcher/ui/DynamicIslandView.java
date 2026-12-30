@@ -2,12 +2,9 @@ package com.liquidglasstv.launcher.ui;
 
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.SharedPreferences;
-import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -33,24 +30,27 @@ import com.liquidglasstv.launcher.R;
 import com.liquidglasstv.launcher.system.MediaActions;
 import com.liquidglasstv.launcher.system.MediaIslandListener;
 
-/** Compact, remote-first now-playing controls with a last-launched-app fallback. */
+/** Compact, remote-first controls for Android media sessions only. */
 public class DynamicIslandView extends LinearLayout implements MediaIslandListener.Callback {
-    private static final String PREFS = "dynamic_island";
-    private static final String KEY_LAST_APP = "last_launched_component";
 
     private final ImageView coverView;
     private final TextView titleView, subView;
     private final TextView previous, toggle, next, open;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final SharedPreferences prefs;
     private MediaIslandListener.State mediaState;
-    private ComponentName lastApp;
-    private String lastLabel;
-    private Drawable lastIcon;
     private String cachedMediaPackage, cachedMediaLabel;
     private Drawable cachedMediaIcon;
     private boolean alertShowing, receiverRegistered;
     private int exitFocusId = View.NO_ID;
+    private Runnable visibilityChanged;
+    public void setVisibilityChanged(Runnable callback) { visibilityChanged = callback; }
+    public boolean hasMediaControls() { return mediaState != null && !alertShowing && getVisibility() == VISIBLE; }
+    public boolean focusAction() {
+        for (TextView button : new TextView[]{toggle, open, previous, next}) {
+            if (button.getVisibility() == VISIBLE && button.requestFocus()) return true;
+        }
+        return false;
+    }
 
     private final Runnable hideAlertTask = () -> {
         alertShowing = false;
@@ -77,7 +77,6 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
 
     public DynamicIslandView(Context ctx) {
         super(ctx);
-        prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(dp(9), dp(6), dp(9), dp(6));
@@ -124,8 +123,7 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         // Explicit focus links in MainActivity may target the island itself. Redirect to a real action.
         setOnFocusChangeListener((v, focused) -> {
             if (focused && v == this) {
-                if (toggle.getVisibility() == VISIBLE) toggle.requestFocus();
-                else if (open.getVisibility() == VISIBLE) open.requestFocus();
+                focusAction();
             }
         });
         setVisibility(GONE);
@@ -157,6 +155,11 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         backgrounds.addState(new int[]{android.R.attr.state_focused}, buttonShape(0xF9EDF4FC, 0xFFFFFFFF));
         backgrounds.addState(new int[0], buttonShape(0x25FFFFFF, 0x33FFFFFF));
         v.setBackground(backgrounds);
+        v.setOnFocusChangeListener((view, focus) -> {
+            view.animate().cancel();
+            view.animate().scaleX(focus ? 1.10f : 1f).scaleY(focus ? 1.10f : 1f)
+                    .setDuration(AnimPolicy.duration(getContext(), 140L)).start();
+        });
         v.setTextColor(new ColorStateList(new int[][]{
                 {android.R.attr.state_focused}, new int[0]}, new int[]{0xFF17202A, Color.WHITE}));
         LayoutParams lp = new LayoutParams(dp(36), dp(36));
@@ -197,54 +200,15 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         }
     }
 
-    public void rememberLaunched(ComponentName component) {
-        if (component == null || getContext().getPackageName().equals(component.getPackageName())) return;
-        prefs.edit().putString(KEY_LAST_APP, component.flattenToString()).apply();
-        loadLastApp();
-        if (!alertShowing && mediaState == null) renderState();
-    }
-
     public void refresh() {
-        loadLastApp();
         MediaIslandListener.refreshNow(getContext());
         if (!alertShowing) renderState();
     }
 
-    private void loadLastApp() {
-        lastApp = ComponentName.unflattenFromString(prefs.getString(KEY_LAST_APP, ""));
-        lastLabel = null;
-        lastIcon = null;
-        if (lastApp == null) return;
-        try {
-            PackageManager pm = getContext().getPackageManager();
-            ActivityInfo info = pm.getActivityInfo(lastApp, 0);
-            if (!info.enabled || !info.applicationInfo.enabled || !info.exported) throw new IllegalStateException();
-            CharSequence label = info.loadLabel(pm);
-            lastLabel = label == null ? lastApp.getPackageName() : label.toString();
-            lastIcon = info.loadIcon(pm);
-        } catch (Exception e) {
-            lastApp = null;
-            prefs.edit().remove(KEY_LAST_APP).apply();
-        }
-    }
-
     private void openCurrent() {
-        boolean success = false;
-        if (mediaState != null && !alertShowing) {
-            success = MediaIslandListener.openActiveSession(getContext());
-        } else if (lastApp != null && !alertShowing) {
-            try {
-                Intent intent = new Intent(Intent.ACTION_MAIN).setComponent(lastApp);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                getContext().startActivity(intent);
-                success = true;
-            } catch (Exception e) {
-                prefs.edit().remove(KEY_LAST_APP).apply();
-                loadLastApp();
-                renderState();
-            }
+        if (mediaState == null || alertShowing || !MediaIslandListener.openActiveSession(getContext())) {
+            Toast.makeText(getContext(), R.string.launch_error, Toast.LENGTH_SHORT).show();
         }
-        if (!success) Toast.makeText(getContext(), R.string.launch_error, Toast.LENGTH_SHORT).show();
     }
 
     private void loadMediaApp(String pkg) {
@@ -260,7 +224,6 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
     }
 
     public void attach() {
-        loadLastApp();
         MediaIslandListener.setCallback(this);
         MediaIslandListener.refreshNow(getContext());
         if (!receiverRegistered) {
@@ -307,13 +270,16 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         titleView.setText(title + "  " + badge);
         subView.setText(subtitle);
         controls(false, false, false, false);
+        setFocusable(false);
         expand();
+        if (visibilityChanged != null) visibilityChanged.run();
         handler.postDelayed(hideAlertTask, 4000L);
     }
 
     @Override public void onMediaStateChanged(final MediaIslandListener.State state) {
         mediaState = state;
         if (!alertShowing) renderState();
+        if (visibilityChanged != null) visibilityChanged.run();
     }
 
     private void renderState() {
@@ -334,15 +300,11 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
                     MediaActions.supports(mediaState.actions, PlaybackState.ACTION_SKIP_TO_NEXT), true);
             setFocusable(true);
             expand();
-        } else if (lastApp != null && lastLabel != null) {
-            titleView.setText(lastLabel);
-            subView.setText(R.string.di_resume_app);
-            coverView.setImageDrawable(lastIcon);
-            coverView.setVisibility(lastIcon == null ? GONE : VISIBLE);
-            controls(false, false, false, true);
-            setFocusable(true);
-            expand();
         } else {
+            if (hasFocus()) {
+                View exit = getRootView().findViewById(exitFocusId);
+                if (exit != null) exit.requestFocus();
+            }
             coverView.setImageDrawable(null);
             controls(false, false, false, false);
             setFocusable(false);
@@ -353,18 +315,22 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
     private void expand() {
         animate().cancel();
         if (getVisibility() == VISIBLE) {
-            setAlpha(1f);
+            setAlpha(1f); setScaleX(1f); setScaleY(1f);
             return;
         }
         setAlpha(0f);
         setVisibility(VISIBLE);
-        animate().alpha(1f).setDuration(AnimPolicy.duration(getContext(), 180L))
+        if (visibilityChanged != null) visibilityChanged.run();
+        setScaleX(.94f); setScaleY(.94f);
+        animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(AnimPolicy.duration(getContext(), 180L))
                 .setInterpolator(new DecelerateInterpolator()).start();
     }
 
     private void collapse() {
         animate().cancel();
+        boolean wasVisible = getVisibility() == VISIBLE;
         setVisibility(GONE);
-        setAlpha(1f);
+        setAlpha(1f); setScaleX(1f); setScaleY(1f);
+        if (wasVisible && visibilityChanged != null) visibilityChanged.run();
     }
 }

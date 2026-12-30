@@ -5,7 +5,7 @@
     <string name="settings_general">General</string>
     <string name="settings_apps_subtitle">App list and sorting</string>
     <string name="settings_wallpapers_subtitle">Background, slideshow and decoration</string>
-    <string name="settings_general_subtitle">Screensaver, language, performance and data</string>
+    <string name="settings_general_subtitle">Screensaver, language and data</string>
     <string name="settings_about_subtitle">Version and updates</string>
     <string name="settings_position_hint">Choosing a layout applies its sizes and positions. Then move the clock, weather and dock independently, edge to edge.</string>
     <string name="settings_reset_positions">Reset element positions</string>
@@ -18,6 +18,10 @@
     <string name="settings_display_standard">LCD / LED</string>
     <string name="settings_display_oled">OLED</string>
     <string name="settings_display_unknown">Not sure</string>
-    <string name="settings_display_explanation">OLED and Not sure — dim moving screensaver to reduce burn-in risk. LCD / LED — standard screensaver.</string>
+    <string name="settings_display_explanation">OLED and Not sure — dim moving screensaver to reduce burn-in risk.\nLCD / LED — standard screensaver.</string>
     <string name="settings_data">Backup</string>
+    <string name="inline_edit_start">OK — edit</string>
+    <string name="inline_edit_save">OK — save</string>
+    <string name="settings_performance_subtitle">Graphics and system optimization</string>
+    <string-array name="size_level_labels"><item>Minimum</item><item>Small</item><item>Medium</item><item>Large</item><item>Huge</item></string-array>
 </resources>

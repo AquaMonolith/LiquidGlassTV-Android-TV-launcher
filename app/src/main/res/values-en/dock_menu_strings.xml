@@ -1,0 +1,9 @@
+<resources>
+    <string name="dock_menu_title">Dock controls</string>
+    <string name="dock_menu_move">Move</string>
+    <string name="dock_menu_hide">Hide from dock</string>
+    <string name="dock_menu_hint">The app will remain in All Apps.</string>
+    <string name="dock_move_hint">← / → — move\nOK — save · Back — cancel</string>
+    <string name="dock_move_position">←  %1$d of %2$d  →</string>
+    <string name="dock_hidden">Hidden from dock</string>
+</resources>
