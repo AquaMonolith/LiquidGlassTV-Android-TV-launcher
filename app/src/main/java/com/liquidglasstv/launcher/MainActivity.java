@@ -127,8 +127,8 @@ import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    private static final String APP_VERSION = "0.13.5";
-    private static final int APP_VERSION_CODE = 196;
+    private static final String APP_VERSION = "0.13.6";
+    private static final int APP_VERSION_CODE = 197;
     private static final String GITHUB_REPO = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
     private static final String GITHUB_RELEASES_URL =
@@ -138,6 +138,7 @@ public class MainActivity extends Activity {
     private static final String KEY_RECEIVER_INSTALLED = "receiver_installed_v1";
     private static final String KEY_RECEIVER_PENDING = "receiver_install_pending_v1";
     private static final String KEY_RECEIVER_ASKED = "receiver_install_asked_v1";
+    private static final String KEY_RECEIVER_PERMISSION_WAITING = "receiver_install_permission_waiting_v1";
     private static final String RECEIVER_ASSET = "receiver.apk";
     private static final String RECEIVER_URL = "https://github.com/AquaMonolith/LiquidGlassTV-Android-TV-launcher/releases/download/receiver-1.2.21/receiver.apk";
     private static final String RECEIVER_SHA256 = "ffa16674ee50e14db057fb2f6a311876028eb383d8195b743d254e29f63bdf00";
@@ -564,6 +565,7 @@ public class MainActivity extends Activity {
         migrateLegacyPrefs();
         migrateWallpaperSelection();
         registerPackageChanges();
+        prefetchReceiverApk();
         ensureReceiverInstalled();
         
         String staleSleep = prefs.getString(KEY_SLEEP_STATUS, "");
@@ -733,6 +735,7 @@ public class MainActivity extends Activity {
         applyWeatherLayout();
         scheduleAmbient();
         checkReceiverInstallResult();
+        resumeReceiverInstallAfterPermission();
         MediaIslandListener.refreshNow(this);
         resumeHomeEffects();
     }
@@ -1069,8 +1072,46 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void prefetchReceiverApk() {
+        if (isReceiverInstalled() || prefs.getBoolean(KEY_RECEIVER_ASKED, false)) return;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                BundledApk.downloadVerified(getApplicationContext(), RECEIVER_URL, RECEIVER_SHA256,
+                        new File(getFilesDir(), RECEIVER_ASSET));
+            }
+        }, "receiver-apk-prefetch").start();
+    }
+
+    private void resumeReceiverInstallAfterPermission() {
+        if (!prefs.getBoolean(KEY_RECEIVER_PERMISSION_WAITING, false)) return;
+        prefs.edit().putBoolean(KEY_RECEIVER_PERMISSION_WAITING, false).apply();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && getPackageManager().canRequestPackageInstalls()) {
+            handler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (!isFinishing() && !isReceiverInstalled()) installBundledReceiver();
+                }
+            }, 250L);
+        } else {
+            Toast.makeText(this, R.string.lgt_020, Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void installBundledReceiver() {
         if (receiverInstallInProgress) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            prefs.edit().putBoolean(KEY_RECEIVER_PERMISSION_WAITING, true).apply();
+            try {
+                Intent permission = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.parse("package:" + getPackageName()));
+                startActivity(permission);
+            } catch (Exception e) {
+                prefs.edit().putBoolean(KEY_RECEIVER_PERMISSION_WAITING, false).apply();
+                Toast.makeText(this, R.string.lgt_020, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         receiverInstallInProgress = true;
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1094,10 +1135,12 @@ public class MainActivity extends Activity {
         if (progress.getWindow() != null) {
             progress.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         }
-        final boolean[] cancelled = new boolean[1];
+        final java.util.concurrent.atomic.AtomicBoolean cancelled =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        bar.setIndeterminate(true);
         progress.setOnCancelListener(new DialogInterface.OnCancelListener() {
             @Override public void onCancel(DialogInterface dialog) {
-                cancelled[0] = true;
+                cancelled.set(true);
             }
         });
         lastModalDialog = progress;
@@ -1112,13 +1155,14 @@ public class MainActivity extends Activity {
                             @Override public void onProgress(final int percent) {
                                 handler.post(new Runnable() {
                                     @Override public void run() {
+                                        bar.setIndeterminate(false);
                                         bar.setProgress(percent);
                                         pctText.setText(getString(R.string.lgt_242) + percent + "%");
                                     }
                                 });
                             }
                             @Override public boolean isCancelled() {
-                                return cancelled[0];
+                                return cancelled.get();
                             }
                         });
                 final boolean started;
@@ -1133,7 +1177,7 @@ public class MainActivity extends Activity {
                         lastModalDialog = null;
                         resumeEffectsAfterDialog();
                         receiverInstallInProgress = false;
-                        if (cancelled[0]) {
+                        if (cancelled.get()) {
                             Toast.makeText(MainActivity.this, getString(R.string.lgt_243), Toast.LENGTH_SHORT).show();
                         } else if (started) {
                             prefs.edit().putBoolean(KEY_RECEIVER_PENDING, true).apply();
@@ -2113,7 +2157,7 @@ public class MainActivity extends Activity {
             favoritesContainer.setBackground(glassSurface(26, opacity));
         }
         if (weatherPanel != null) {
-            weatherPanel.setBackground(glassSurface(20, Math.max(75, opacity)));
+            weatherPanel.setBackgroundColor(Color.TRANSPARENT);
         }
         int pillRes = weatherDarkText ? R.drawable.pill_bg_dark : R.drawable.pill_bg;
         View wifi = findViewById(R.id.wifiButton);
@@ -6193,7 +6237,7 @@ public class MainActivity extends Activity {
             int maxHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.53f);
             int rows = Math.max(1, (visible.size() + columns - 1) / columns);
             ViewGroup.LayoutParams lp = grid.getLayoutParams();
-            lp.height = Math.min(maxHeight, rows * dpToPx(116) + (rows - 1) * dpToPx(8));
+            lp.height = Math.min(maxHeight, rows * dpToPx(126) + (rows - 1) * dpToPx(8));
             grid.setLayoutParams(lp);
             adapter.notifyDataSetChanged();
             int selection = AppGridModel.selection(visible, key, previous);

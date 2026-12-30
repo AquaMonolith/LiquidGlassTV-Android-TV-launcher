@@ -29,10 +29,19 @@ public final class BundledApk {
     }
 
     /** То же, но с прогрессом 0..100 и возможностью отмены. */
-    public static boolean downloadVerified(Context ctx, String url, String expectedSha256,
+    public static synchronized boolean downloadVerified(Context ctx, String url, String expectedSha256,
                                            File dest, ProgressListener listener) {
         if (url == null || !url.startsWith("https://")) return false;
         if (expectedSha256 == null || expectedSha256.trim().length() != 64) return false;
+        if (dest.isFile()) {
+            try {
+                if (ApkIntegrity.matchesSha256(dest, expectedSha256)) return true;
+            } catch (IOException ignored) {
+            }
+            //noinspection ResultOfMethodCallIgnored
+            dest.delete();
+        }
+        if (listener != null && listener.isCancelled()) return false;
         HttpURLConnection conn = null;
         File tmp = new File(dest.getAbsolutePath() + ".part");
         try {
