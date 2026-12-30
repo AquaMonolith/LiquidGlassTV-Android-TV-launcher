@@ -14,6 +14,7 @@ final class ControlCenterGlyph extends Drawable {
     private final ControlCenterMotion.Motion motion;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
+    private final Path mask = new Path();
     private float progress = -1;
     private int alpha = 255;
 
@@ -39,10 +40,37 @@ final class ControlCenterGlyph extends Drawable {
                 stroke(c,4,17,4,19,6,21,18,21,20,19,20,17);
                 c.save(); c.translate(0, 3f*spring);
                 stroke(c,12,3,12,14,8,10); stroke(c,12,14,16,10); c.restore(); break;
+            case CAPSULE:
+                // Two outlined switches. Their thumbs move independently while the capsule is focused.
+                c.drawRoundRect(2.5f,3.8f,21.5f,10.6f,3.4f,3.4f,p);
+                c.drawRoundRect(2.5f,13.4f,21.5f,20.2f,3.4f,3.4f,p);
+                float slide = progress < 0f ? 0f : 2.4f * spring;
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(6.6f + slide,7.2f,1.8f,p);
+                c.drawCircle(17.4f - slide,16.8f,1.8f,p);
+                p.setStyle(Paint.Style.STROKE);
+                break;
             case AIRPLAY:
-                // A fixed screen and upward-directed projection arrow.
+                // Do not fill the triangle with an opaque color: its actual glass must show through.
+                // Exclude the expanded moving triangle from the fixed screen's draw pass.
+                float rise = AirPlayGeometry.rise(progress);
+                mask.reset();
+                mask.moveTo(AirPlayGeometry.CENTER-AirPlayGeometry.MASK_HALF,AirPlayGeometry.MASK_BOTTOM-rise);
+                mask.lineTo(AirPlayGeometry.CENTER,AirPlayGeometry.MASK_TOP-rise);
+                mask.lineTo(AirPlayGeometry.CENTER+AirPlayGeometry.MASK_HALF,AirPlayGeometry.MASK_BOTTOM-rise);
+                mask.close();
+                c.save();
+                c.clipOutPath(mask); // API 26, the launcher's minimum supported Android.
                 c.drawRoundRect(2.5f,3.5f,21.5f,16.5f,2,2,p);
-                c.save(); c.translate(0,-2.5f*spring); stroke(c,7,21,12,15.5f,17,21,7,21); c.restore(); break;
+                c.restore();
+                c.save();
+                c.translate(0f,-rise);
+                stroke(c,AirPlayGeometry.CENTER-AirPlayGeometry.HALF,AirPlayGeometry.BOTTOM,
+                        AirPlayGeometry.CENTER,AirPlayGeometry.TOP,
+                        AirPlayGeometry.CENTER+AirPlayGeometry.HALF,AirPlayGeometry.BOTTOM,
+                        AirPlayGeometry.CENTER-AirPlayGeometry.HALF,AirPlayGeometry.BOTTOM);
+                c.restore();
+                break;
             case WIFI:
                 wifi(c); break;
             case SLEEP:

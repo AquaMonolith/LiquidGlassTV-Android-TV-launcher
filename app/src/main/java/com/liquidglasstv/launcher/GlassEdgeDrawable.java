@@ -16,10 +16,12 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
+
+import com.liquidglasstv.launcher.ui.DockGeometry;
 
 public class GlassEdgeDrawable extends Drawable {
     private static final int MAX_GLOW_ALPHA = 0x99;
+    private static final float DIAGONAL = .70710678f;
 
     private final float density;
     private final float rimWidth;
@@ -102,8 +104,9 @@ public class GlassEdgeDrawable extends Drawable {
         stopSweep();
         sweepProgress = 0f;
         sweepAnimator = ValueAnimator.ofFloat(0f, 1f);
-        sweepAnimator.setDuration(360L);
-        sweepAnimator.setInterpolator(new DecelerateInterpolator());
+        // One broad, softly feathered reflection, not a narrow flashing streak.
+        sweepAnimator.setDuration(620L);
+        sweepAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
         sweepAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override public void onAnimationUpdate(ValueAnimator animation) {
                 if (getCallback() == null) {
@@ -141,6 +144,12 @@ public class GlassEdgeDrawable extends Drawable {
         sweepProgress = -1f;
     }
 
+    /** Losing focus aborts the pass immediately; no reflection animates on neighbors. */
+    public void cancelSweep() {
+        stopSweep();
+        invalidateSelf();
+    }
+
     @Override
     public boolean setVisible(boolean visible, boolean restart) {
         if (!visible) {
@@ -163,10 +172,15 @@ public class GlassEdgeDrawable extends Drawable {
         sheen.setShader(new LinearGradient(0, b.top, 0, b.top + h * 0.5f,
                 new int[]{white(0x2E), 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
 
-        float bandW = Math.max(24f, b.width() * 0.55f);
-        sweepPaint.setShader(new LinearGradient(0, 0, bandW, bandW * 0.45f,
-                new int[]{0x00FFFFFF, white(0x58), 0x00FFFFFF},
-                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        // A warm solar highlight with transparent outer shoulders. The shader's
+        // normal points down and right, making the visible band truly diagonal.
+        float band = reflectionHalfWidth(b);
+        float offset = band * DIAGONAL;
+        sweepPaint.setShader(new LinearGradient(-offset, -offset, offset, offset,
+                new int[]{0x00FFF4DC, solar(0x0B, 0xFFF4DC), solar(0x27, 0xFFF0CF),
+                        solar(0x42, 0xFFF9E8), solar(0x22, 0xFFFFFF),
+                        solar(0x08, 0xFFFFFF), 0x00FFFFFF},
+                new float[]{0f, .20f, .37f, .50f, .64f, .82f, 1f}, Shader.TileMode.CLAMP));
 
         updateGlowShader(b);
     }
@@ -183,6 +197,14 @@ public class GlassEdgeDrawable extends Drawable {
         int center = (alpha << 24) | (glowColor & 0x00FFFFFF);
         int edge = center & 0x00FFFFFF;
         glowPaint.setShader(new RadialGradient(cx, cy, radius, center, edge, Shader.TileMode.CLAMP));
+    }
+
+    private float reflectionHalfWidth(Rect bounds) {
+        return Math.max(4f * density, Math.min(bounds.width(), bounds.height()) * .37f);
+    }
+
+    private int solar(int alpha, int rgb) {
+        return (scaledAlpha(alpha) << 24) | (rgb & 0xFFFFFF);
     }
 
     private int white(int alpha) {
@@ -219,9 +241,11 @@ public class GlassEdgeDrawable extends Drawable {
                 c.drawRect(rect, glowPaint);
             }
             if (sweepProgress >= 0f && sweepPaint.getShader() != null) {
-                float span = b.width() * 1.6f;
-                float offset = -b.width() * 0.55f + span * sweepProgress;
-                sweepMatrix.setTranslate(b.left + offset, b.top);
+                // Sweep from completely outside the top-left corner to outside
+                // the bottom-right, both ends transparent; clip to the icon outline.
+                float offset = DockGeometry.diagonalReflectionOffset(
+                        b.width(), b.height(), reflectionHalfWidth(b), sweepProgress);
+                sweepMatrix.setTranslate(b.exactCenterX() + offset, b.exactCenterY() + offset);
                 sweepPaint.getShader().setLocalMatrix(sweepMatrix);
                 c.drawRect(rect, sweepPaint);
             }

@@ -14,13 +14,13 @@ import com.liquidglasstv.launcher.perf.DeviceProfile;
 
 /** Continuous, cancellable focus animations for independent Control Center glyphs. */
 public final class ControlCenterMotion {
-    public enum Motion { WIFI, BLUETOOTH, SOUND, MEMORY, CHANNELS, LAUNCHER, UPDATE, GEAR, SLEEP, AIRPLAY }
+    public enum Motion { CAPSULE, WIFI, BLUETOOTH, SOUND, MEMORY, CHANNELS, LAUNCHER, UPDATE, GEAR, SLEEP, AIRPLAY }
 
     private ControlCenterMotion() {}
 
     public static void bind(View tile, ImageView glyph, Motion motion, FocusScale.ExtraListener onFocus) {
         if (tile == null) return;
-        final boolean layered = motion == Motion.UPDATE || motion == Motion.AIRPLAY
+        final boolean layered = motion == Motion.CAPSULE || motion == Motion.UPDATE || motion == Motion.AIRPLAY
                 || motion == Motion.WIFI || motion == Motion.SLEEP || motion == Motion.LAUNCHER
                 || motion == Motion.SOUND;
         final ControlCenterGlyph custom = glyph != null && layered ? new ControlCenterGlyph(motion) : null;

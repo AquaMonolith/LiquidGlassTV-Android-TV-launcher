@@ -75,31 +75,48 @@ public final class Updater {
         cancelled = true;
     }
 
+    /** Fetches release metadata only; no APK download or installation. */
+    public ReleaseInfo checkLatestRelease() throws IOException, JSONException {
+        return fetchLatestRelease();
+    }
+
     /** Блокирующая операция: вызывать только из фонового потока. */
     public Outcome update(Progress progress) {
-        cancelled = false;
-        Release release;
+        if (cancelled) return Outcome.CANCELLED;
+        ReleaseInfo release;
         try {
             release = fetchLatestRelease();
         } catch (IOException | JSONException e) {
             return Outcome.FAILED_NETWORK;
         }
+        return installRelease(release, progress);
+    }
+
+    /**
+     * Install exactly the release the user saw and selected in the update screen.
+     * Its metadata has already been fetched over HTTPS; the same digest, signature,
+     * package and version checks still reject incompatible or tampered APKs.
+     */
+    public Outcome updateConfirmed(String versionName, int versionCode, String apkUrl,
+                                   String sha256, long sizeBytes, Progress progress) {
+        return installRelease(new ReleaseInfo(versionName, apkUrl, sha256, versionCode, sizeBytes), progress);
+    }
+
+    private Outcome installRelease(ReleaseInfo release, Progress progress) {
+        if (cancelled) return Outcome.CANCELLED;
         if (release == null) return Outcome.FAILED_NETWORK;
-        if (release.apkUrl == null) return Outcome.FAILED_NO_APK;
-        if (release.sha256 == null || release.sha256.trim().length() != 64) return Outcome.FAILED_NO_DIGEST;
-        boolean newer = release.versionCode > 0
-                ? release.versionCode > installedVersionCode()
-                : (release.version.isValid() && release.version.isNewerThan(installedVersion()));
-        if (!newer) {
-            return Outcome.UP_TO_DATE;
-        }
+        if (release.apkUrl == null || !release.apkUrl.startsWith("https://")) return Outcome.FAILED_NO_APK;
+        if (!UpdateCheckPolicy.validDownload(release.apkUrl, release.sha256)) return Outcome.FAILED_NO_DIGEST;
+        boolean newer = UpdateCheckPolicy.isNewer(release.versionName, release.versionCode,
+                installedVersion().toString(), installedVersionCode());
+        if (!newer) return Outcome.UP_TO_DATE;
         if (cancelled) return Outcome.CANCELLED;
 
         File apk = new File(updatesDir(), "update.apk");
         //noinspection ResultOfMethodCallIgnored
         apk.delete();
         try {
-            if (!download(release.apkUrl, apk, progress)) {
+            if (!download(release.apkUrl, apk, release.sizeBytes, progress)) {
                 //noinspection ResultOfMethodCallIgnored
                 apk.delete();
                 return cancelled ? Outcome.CANCELLED : Outcome.FAILED_DOWNLOAD;
@@ -118,12 +135,13 @@ public final class Updater {
             return reject(apk, Outcome.FAILED_HASH);
         }
 
+        if (cancelled) return reject(apk, Outcome.CANCELLED);
         return ApkInstaller.install(app, apk) ? Outcome.INSTALL_STARTED : Outcome.FAILED_INSTALL;
     }
 
     // ------------------------------------------------------------------ network
 
-    private Release fetchLatestRelease() throws IOException, JSONException {
+    private ReleaseInfo fetchLatestRelease() throws IOException, JSONException {
         HttpURLConnection conn = (HttpURLConnection) new URL(
                 "https://api.github.com/repos/" + repo + "/releases/latest").openConnection();
         try {
@@ -141,9 +159,12 @@ public final class Updater {
                 while ((line = r.readLine()) != null) sb.append(line);
             }
             JSONObject json = new JSONObject(sb.toString());
-            String tag = json.optString("tag_name", "");
+            String tag = json.optString("tag_name", "").trim();
+            if (tag.isEmpty()) tag = json.optString("name", "").trim();
+            if (tag.startsWith("v") || tag.startsWith("V")) tag = tag.substring(1);
             String apkUrl = null;
             String sha256 = null;
+            long sizeBytes = -1L;
             JSONArray assets = json.optJSONArray("assets");
             if (assets != null) {
                 for (int i = 0; i < assets.length(); i++) {
@@ -151,6 +172,7 @@ public final class Updater {
                     if (a == null) continue;
                     if (!a.optString("name", "").toLowerCase(Locale.ROOT).endsWith(".apk")) continue;
                     apkUrl = a.optString("browser_download_url", null);
+                    sizeBytes = a.optLong("size", -1L);
                     String digest = a.optString("digest", "");
                     if (digest.toLowerCase(Locale.ROOT).startsWith("sha256:")) {
                         sha256 = digest.substring(7);
@@ -159,13 +181,13 @@ public final class Updater {
                 }
             }
             int code = parseVersionCode(json.optString("body", ""));
-            return new Release(Version.parse(tag), apkUrl, sha256, code);
+            return new ReleaseInfo(tag, apkUrl, sha256, code, sizeBytes);
         } finally {
             conn.disconnect();
         }
     }
 
-    private boolean download(String url, File dest, Progress progress) throws IOException {
+    private boolean download(String url, File dest, long expectedBytes, Progress progress) throws IOException {
         if (!url.startsWith("https://")) return false;
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         try {
@@ -175,6 +197,7 @@ public final class Updater {
             conn.setRequestProperty("Accept", "application/octet-stream");
             if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return false;
             long len = conn.getContentLengthLong();
+            if (len <= 0L && expectedBytes > 0L) len = expectedBytes;
             if (len > MAX_APK_BYTES) return false;
 
             File dir = dest.getParentFile();
@@ -256,17 +279,19 @@ public final class Updater {
         }
     }
 
-    private static final class Release {
-        final Version version;
-        final String apkUrl;
-        final String sha256;
-        final int versionCode;
+    public static final class ReleaseInfo {
+        public final String versionName;
+        public final String apkUrl;
+        public final String sha256;
+        public final int versionCode;
+        public final long sizeBytes;
 
-        Release(Version version, String apkUrl, String sha256, int versionCode) {
-            this.version = version;
+        ReleaseInfo(String versionName, String apkUrl, String sha256, int versionCode, long sizeBytes) {
+            this.versionName = versionName;
             this.apkUrl = apkUrl;
             this.sha256 = sha256;
             this.versionCode = versionCode;
+            this.sizeBytes = sizeBytes;
         }
     }
 }

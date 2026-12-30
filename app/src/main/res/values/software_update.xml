@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="software_update_title">Обновление ПО</string>
+    <string name="software_update_current">Текущая версия: %1$s</string>
+    <string name="software_update_ready">Готово к безопасной установке.</string>
+    <string name="software_update_auto">Автоматическая проверка каждый час, пока лаунчер открыт.</string>
+    <string name="software_update_check">Проверить обновления</string>
+    <string name="software_update_retry">Повторить проверку</string>
+    <string name="software_update_unknown">Проверка ещё не выполнялась</string>
+    <string name="software_update_error">Не удалось проверить обновления</string>
+    <string name="software_update_error_detail">Проверьте интернет-соединение и повторите попытку.</string>
+    <string name="software_update_error_cached">Ранее была подтверждена версия %1$s. Попробуйте проверить снова.</string>
+    <string name="software_update_cached">Ранее была подтверждена версия %1$s.</string>
+    <string name="software_update_downloading_detail">Дождитесь завершения загрузки и проверки пакета.</string>
+</resources>

@@ -4,7 +4,16 @@ English | [Русский](README.md)
 
 An Android TV launcher with a liquid-glass interface: a glassOS-style dock and Control Center, live weather, static wallpapers, inline settings, and built-in update checks.
 
-Current release: 0.13.21 (build 212).
+Current release: 0.13.22 (build 213).
+
+## New in 0.13.22
+
+- Photorealistic fir trim and tree with 85 independently animated glass LEDs, hidden wiring and local reflections. The tree sits at bottom right behind the dock; each decoration can be toggled separately.
+- Control Center flows out from a compact glass shortcut and back on Back/Home while the launcher is visible. Centered tiles, overflowing Wi-Fi names scroll, and the animated AirPlay triangle masks the screen outline.
+- Responsive dock icon sizes and whole-cell D-pad scrolling; one gentle glass reflection on focus.
+- Visible moving clouds in overcast weather; seven wallpapers removed with migration to 21 remaining static images.
+- Branded Software Update screen, animated LiquidGlassTV mark during download and hourly foreground checks without automatic APK downloads.
+- Phone optimization guide and paired web panel with recommended, protected and manual app groups, native Android app-info actions requiring on-TV confirmation, and a journal of observed changes. Direct ADB is not embedded.
 
 ## New in 0.13.21
 

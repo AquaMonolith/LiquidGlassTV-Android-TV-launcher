@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_optimizer_title">Speed up Android</string>
+    <string name="phone_optimizer_intro">Open the web panel on your phone. It checks available system apps and opens the selected app information on the TV. You confirm each disable, enable or removal of updates yourself in Android.</string>
+    <string name="phone_optimizer_no_adb">Safe mode does not require ADB. The launcher never enables debugging or executes remote commands.</string>
+    <string name="phone_optimizer_qr">Open QR code</string>
+    <string name="phone_optimizer_adb_guide">ADB instructions (optional)</string>
+    <string name="phone_optimizer_next">Next</string>
+    <string name="phone_optimizer_step">Step %1$d of 3</string>
+    <string name="phone_optimizer_developer_title">Developer options</string>
+    <string name="phone_optimizer_developer_text">Open Android Settings → System → About and select the build number seven times. Menu names vary by firmware.</string>
+    <string name="phone_optimizer_wireless_title">Wireless debugging</string>
+    <string name="phone_optimizer_wireless_text">If supported by the firmware, open Developer options → Wireless debugging. Turn it on only on a trusted home network and only if needed for a separate ADB client. Do not expose port 5555.</string>
+    <string name="phone_optimizer_pair_title">ADB pairing</string>
+    <string name="phone_optimizer_pair_text">Choose Pair device with pairing code and enter the address, port and code in a separate trusted ADB client. This web panel is not an ADB client — the QR below opens its regular safe mode. Turn wireless debugging off afterwards.</string>
+</resources>

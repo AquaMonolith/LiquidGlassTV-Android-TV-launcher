@@ -129,7 +129,7 @@
     <string name="sleep_10">Через 10 минут</string>
     <string name="sleep_30">Через 30 минут</string>
     <string name="sleep_dimmed">Экран приглушён</string>
-    <string name="check_update">Проверить обновления</string>
+    <string name="check_update">Обновление ПО</string>
     <string name="airplay">AirPlay</string>
     <string name="airplay_started">AirPlay-приёмник запущен</string>
     <string name="airplay_missing">Установите AirPlay-приёмник из TV_OTA</string>
@@ -142,7 +142,7 @@
     <string name="receiver_mir_waiting">Ожидание</string>
     <string name="receiver_open">Открыть приёмник</string>
     <string name="miracast_receiver_missing">Приёмник Miracast не установлен. Установите Miracast Receiver (top.jast.miracastreceiver) из TV_OTA.</string>
-    <string name="update_manual_info">Текущая версия: %1$s. Проверка и установка обновлений выполняются через GitHub.</string>
+    <string name="update_manual_info">Текущая версия: %1$s. Обновления проверяются автоматически.</string>
     <string name="version_installed">%1$s · версия установлена</string>
     <string name="update_available">Доступна версия %1$s</string>
     <string name="update_up_to_date">Установлена последняя версия (%1$s)</string>

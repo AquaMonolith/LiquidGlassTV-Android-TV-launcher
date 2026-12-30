@@ -129,7 +129,7 @@
     <string name="sleep_10">In 10 minutes</string>
     <string name="sleep_30">In 30 minutes</string>
     <string name="sleep_dimmed">Screen dimmed</string>
-    <string name="check_update">Check for updates</string>
+    <string name="check_update">Software update</string>
     <string name="airplay">AirPlay</string>
     <string name="airplay_started">AirPlay receiver started</string>
     <string name="airplay_missing">Install the AirPlay receiver from TV_OTA</string>
@@ -141,7 +141,7 @@
     <string name="receiver_mir_waiting">Waiting</string>
     <string name="receiver_open">Open receiver</string>
     <string name="miracast_receiver_missing">Miracast receiver is not installed. Install Miracast Receiver (top.jast.miracastreceiver) from TV_OTA.</string>
-    <string name="update_manual_info">Current version: %1$s. Updates are checked and installed through GitHub.</string>
+    <string name="update_manual_info">Current version: %1$s. Updates are checked automatically.</string>
     <string name="version_installed">%1$s · version installed</string>
     <string name="update_available">Version %1$s is available</string>
     <string name="update_up_to_date">Latest version installed (%1$s)</string>

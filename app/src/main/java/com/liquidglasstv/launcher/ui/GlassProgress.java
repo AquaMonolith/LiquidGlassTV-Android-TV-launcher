@@ -25,14 +25,18 @@ public final class GlassProgress extends LinearLayout {
         setGravity(Gravity.CENTER_HORIZONTAL);
         setPadding(dp(26), dp(24), dp(26), dp(24));
         setBackgroundResource(R.drawable.home_settings_panel);
-        ImageView glyph = new ImageView(context);
-        motion = new ControlCenterGlyph(icon == R.drawable.ic_cc_updates
-                ? ControlCenterMotion.Motion.UPDATE : ControlCenterMotion.Motion.AIRPLAY);
-        glyph.setImageDrawable(motion);
-        glyph.setContentDescription(null);
-        glyph.setBackgroundResource(R.drawable.cc_mosaic_square);
-        glyph.setPadding(dp(15),dp(15),dp(15),dp(15));
-        addView(glyph, new LayoutParams(dp(82), dp(82)));
+        if (icon == R.drawable.ic_cc_updates) {
+            motion = null;
+            addView(new BrandEmblemView(context,true),new LayoutParams(dp(120),dp(120)));
+        } else {
+            ImageView glyph = new ImageView(context);
+            motion = new ControlCenterGlyph(ControlCenterMotion.Motion.AIRPLAY);
+            glyph.setImageDrawable(motion);
+            glyph.setContentDescription(null);
+            glyph.setBackgroundResource(R.drawable.cc_mosaic_square);
+            glyph.setPadding(dp(15),dp(15),dp(15),dp(15));
+            addView(glyph,new LayoutParams(dp(82),dp(82)));
+        }
         TextView heading = new TextView(context);
         heading.setText(title);
         heading.setTextColor(Color.WHITE);
@@ -54,14 +58,14 @@ public final class GlassProgress extends LinearLayout {
         track.setProgressDrawable(context.getDrawable(R.drawable.glass_progress_track));
         track.setIndeterminateTintList(ColorStateList.valueOf(Color.WHITE));
         track.setIndeterminate(true);
-        LayoutParams bar = new LayoutParams(-1, dp(9)); bar.topMargin = dp(12);
+        LayoutParams bar = new LayoutParams(-1, dp(6)); bar.topMargin = dp(12);
         addView(track,bar);
         setMinimumWidth(dp(310));
     }
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (AnimPolicy.enabled(getContext())) {
+        if (motion != null && AnimPolicy.enabled(getContext())) {
             iconAnimation = android.animation.ValueAnimator.ofFloat(0f,1f);
             iconAnimation.setDuration(AnimPolicy.duration(getContext(),950L));
             iconAnimation.setInterpolator(new android.view.animation.LinearInterpolator());
@@ -73,7 +77,7 @@ public final class GlassProgress extends LinearLayout {
 
     @Override protected void onDetachedFromWindow() {
         if (iconAnimation != null) { iconAnimation.cancel(); iconAnimation = null; }
-        motion.phase(-1f);
+        if (motion != null) motion.phase(-1f);
         super.onDetachedFromWindow();
     }
 
