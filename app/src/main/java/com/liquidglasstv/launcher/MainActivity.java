@@ -82,6 +82,7 @@ import com.liquidglasstv.launcher.ui.GlassDesign;
 import com.liquidglasstv.launcher.ui.HomeComposition;
 import com.liquidglasstv.launcher.ui.AmbientPosition;
 import com.liquidglasstv.launcher.ui.ControlCenterMotion;
+import com.liquidglasstv.launcher.ui.ControlCenterBackdrop;
 import com.liquidglasstv.launcher.ui.HomeQuickPanelController;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
 import com.liquidglasstv.launcher.update.ApkInstallReceiver;
@@ -4760,6 +4761,9 @@ public class MainActivity extends Activity {
         }
         dialog.show();
         if (dialog.getWindow() != null) dialog.getWindow().setLayout(panelWidth, panelHeight);
+        ControlCenterBackdrop.attach(getWindow(), rootView, view,
+                new int[]{R.id.ccLauncher, R.id.ccWifi, R.id.ccBluetooth, R.id.ccSound, R.id.ccSleep},
+                new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay});
         if (AnimPolicy.enabled(this)) {
             view.setTranslationX(dpToPx(24));
             view.setAlpha(0f);
