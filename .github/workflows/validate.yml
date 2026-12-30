@@ -29,3 +29,6 @@ jobs:
         run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
       - name: Build debug APK and run unit tests
         run: ./gradlew assembleDebug testDebugUnitTest --no-daemon
+
+      - name: Test mobile web settings controls
+        run: node --test tests/web-settings-stepper.test.cjs

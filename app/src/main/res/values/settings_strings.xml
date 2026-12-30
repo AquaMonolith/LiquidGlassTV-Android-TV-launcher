@@ -24,4 +24,8 @@
     <string name="inline_edit_save">ОК — сохранить</string>
     <string name="settings_performance_subtitle">Графика и оптимизация системы</string>
     <string-array name="size_level_labels"><item>Минимальный</item><item>Маленький</item><item>Средний</item><item>Большой</item><item>Огромный</item></string-array>
+    <string name="update_download_title">Загрузка обновления</string>
+    <string name="dialog_back_hint">Назад — закрыть</string>
+    <string name="wallpaper_multi_hint">ОК — выбрать или снять отметку</string>
+    <string name="wallpaper_single_hint">ОК — установить обои</string>
 </resources>

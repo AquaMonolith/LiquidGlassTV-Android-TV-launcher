@@ -474,7 +474,9 @@
     <string name="di_permission_off">Нужно разрешение</string>
     <string name="performance_title">Графика и производительность</string>
     <string name="performance_mode">Режим графики</string>
-    <string name="performance_auto">Авто</string>
+    <string name="performance_lite">Производительность</string>
+    <string name="performance_balanced">Баланс</string>
+    <string name="performance_ultra">Качество</string>
     <string name="apps_filter_all">Все</string>
     <string name="apps_filter_favorites">Избранное</string>
     <string name="apps_filter_recent">Недавние</string>

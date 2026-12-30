@@ -207,7 +207,7 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
 
     private void openCurrent() {
         if (mediaState == null || alertShowing || !MediaIslandListener.openActiveSession(getContext())) {
-            Toast.makeText(getContext(), R.string.launch_error, Toast.LENGTH_SHORT).show();
+            GlassToast.makeText(getContext(), R.string.launch_error, Toast.LENGTH_SHORT).show();
         }
     }
 

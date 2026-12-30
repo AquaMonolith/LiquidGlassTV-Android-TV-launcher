@@ -473,7 +473,9 @@
     <string name="di_permission_off">Permission needed</string>
     <string name="performance_title">Graphics and performance</string>
     <string name="performance_mode">Graphics mode</string>
-    <string name="performance_auto">Auto</string>
+    <string name="performance_lite">Performance</string>
+    <string name="performance_balanced">Balance</string>
+    <string name="performance_ultra">Quality</string>
     <string name="apps_filter_all">All</string>
     <string name="apps_filter_favorites">Favorites</string>
     <string name="apps_filter_recent">Recent</string>
