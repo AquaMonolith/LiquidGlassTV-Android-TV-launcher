@@ -1,6 +1,8 @@
 package com.liquidglasstv.launcher;
 
 import android.app.AlertDialog;
+
+import com.liquidglasstv.launcher.update.CompanionBridge;
 import android.widget.LinearLayout;
 
 /** Builds app management and about sections for the TV settings panel. */
