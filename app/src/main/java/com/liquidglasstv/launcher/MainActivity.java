@@ -4093,7 +4093,7 @@ public class MainActivity extends Activity {
         try { startActivity(new Intent(action)); } catch (Exception ignored) {}
     }
 
-    private LinearLayout settingsGroup(LinearLayout content, String titleText) {
+    LinearLayout settingsGroup(LinearLayout content, String titleText) {
         TextView head = new TextView(this);
         head.setText(VisibleText.normalize(titleText));
         head.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
@@ -4178,13 +4178,13 @@ public class MainActivity extends Activity {
         card.addView(note);
     }
 
-    private void settingsRow(LinearLayout card, String name, String value, int iconRes, boolean chevron,
+    void settingsRow(LinearLayout card, String name, String value, int iconRes, boolean chevron,
                              final AlertDialog dialog, final Runnable action) {
         settingsRow(card, name, value, iconRes, chevron, dialog, action, true);
     }
 
     
-    private void settingsRow(LinearLayout card, String name, String value, int iconRes, boolean chevron,
+    void settingsRow(LinearLayout card, String name, String value, int iconRes, boolean chevron,
                              final AlertDialog dialog, final Runnable action, final boolean keepOpen) {
         LinearLayout row = settingsRowBase(card, name, value, iconRes, chevron);
         row.setOnClickListener(new View.OnClickListener() {
@@ -4366,16 +4366,10 @@ public class MainActivity extends Activity {
             settingsSwitch(effects, getString(R.string.lgt_092), R.drawable.ic_tab_home, KEY_GARLAND, true);
             settingsSwitch(effects, getString(R.string.lgt_093), R.drawable.ic_tab_home, KEY_TREE, true);
         } else if (currentSection == SettingsSection.APPS) {
-            LinearLayout appsGroup = settingsGroup(content, getString(R.string.lgt_044));
-            settingsRow(appsGroup, getString(R.string.lgt_064), null, R.drawable.ic_tab_apps, true,
-                    dialog, this::showAppsGrid);
-            settingsRow(appsGroup, getString(R.string.lgt_061), currentSortLabel(), R.drawable.ic_tab_apps, true,
-                    dialog, this::showSortDialog);
-            settingsRow(appsGroup, getString(R.string.lgt_065), null, R.drawable.ic_tab_apps, true,
-                    dialog, () -> openSettingsIntent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS));
-            // Old settings remain recoverable without advertising a redundant hiding tool.
-            if (!hidden.isEmpty()) settingsRow(appsGroup, getString(R.string.settings_restore_hidden),
-                    hiddenCountLabel(), R.drawable.ic_tab_apps, true, dialog, this::showRestoreHiddenDialog);
+            SettingsContentSections.renderApps(this, content, dialog, currentSortLabel(),
+                    !hidden.isEmpty(), hiddenCountLabel(), this::showAppsGrid, this::showSortDialog,
+                    () -> openSettingsIntent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS),
+                    this::showRestoreHiddenDialog);
         } else if (currentSection == SettingsSection.PERFORMANCE) {
             LinearLayout performance = settingsGroup(content, getString(R.string.performance_title));
             settingsStringChooser(performance, getString(R.string.performance_mode), KEY_PERFORMANCE_MODE,
@@ -4418,15 +4412,10 @@ public class MainActivity extends Activity {
             settingsRow(data, getString(R.string.settings_backup), null, R.drawable.ic_tab_info, false, dialog, this::backupSettings);
             settingsRow(data, getString(R.string.settings_restore), null, R.drawable.ic_tab_info, false, dialog, this::restoreSettings);
         } else {
-            LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_105));
-            settingsRow(g1, getString(R.string.lgt_106), APP_VERSION, R.drawable.ic_tab_info, false, dialog,
-                    () -> GlassToast.makeText(MainActivity.this, getString(R.string.app_name) + " " + APP_VERSION + " — by AquaMonolith", Toast.LENGTH_SHORT).show());
-            settingsRow(g1, getString(R.string.lgt_108), getString(R.string.lgt_109), R.drawable.ic_tab_info, true, dialog, this::showQrDialog);
-            settingsRow(g1, getString(R.string.check_update), null, R.drawable.ic_cc_updates, false, dialog, this::showUpdateCheck);
-            settingsRow(g1, getString(R.string.companion_title),
-                    getString(CompanionBridge.available(this) ? R.string.companion_installed
-                            : CompanionBridge.installedTrusted(this) ? R.string.companion_incompatible : R.string.companion_missing),
-                    R.drawable.ic_cc_updates, true, dialog, this::showCompanionInstall);
+            SettingsContentSections.renderAbout(this, content, dialog, APP_VERSION,
+                    () -> GlassToast.makeText(this, getString(R.string.app_name) + " " + APP_VERSION
+                            + " - by AquaMonolith", Toast.LENGTH_SHORT).show(),
+                    this::showQrDialog, this::showUpdateCheck, this::showCompanionInstall);
         }
     }
 
