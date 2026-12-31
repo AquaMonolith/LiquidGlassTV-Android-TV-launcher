@@ -105,6 +105,7 @@ import com.liquidglasstv.launcher.update.CompanionBridge;
 import com.liquidglasstv.launcher.update.CompanionBootstrap;
 import com.liquidglasstv.launcher.update.UpdateCompletionReceiver;
 import com.liquidglasstv.launcher.update.UpdateCheckPolicy;
+import com.liquidglasstv.launcher.update.UpdateCheckCoordinator;
 import com.liquidglasstv.launcher.ui.SoftwareUpdateView;
 import com.liquidglasstv.launcher.web.RemoteSettings;
 import com.liquidglasstv.launcher.web.WebSettingsSession;
