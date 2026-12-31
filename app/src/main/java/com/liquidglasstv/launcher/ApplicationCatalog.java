@@ -1,0 +1,83 @@
+package com.liquidglasstv.launcher;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.drawable.Drawable;
+import android.util.LruCache;
+
+import com.liquidglasstv.launcher.ui.AppGridModel;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Discovers launcher activities and builds the sorted app catalog. */
+final class ApplicationCatalog {
+    private final Context context;
+    private final LruCache<String, Drawable> iconCache;
+
+    ApplicationCatalog(Context context, LruCache<String, Drawable> iconCache) {
+        this.context = context.getApplicationContext();
+        this.iconCache = iconCache;
+    }
+
+    List<AppInfo> load(Set<String> visuallyHiddenPackages, boolean hideRecommendedApps, String sortMode) {
+        PackageManager pm = context.getPackageManager();
+        Map<String, ResolveInfo> activities = new LinkedHashMap<>();
+        Map<String, String> categories = new HashMap<>();
+        for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
+            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
+            for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
+                if (info.activityInfo == null) continue;
+                String key = info.activityInfo.packageName + "/" + info.activityInfo.name;
+                if (!activities.containsKey(key)) {
+                    activities.put(key, info);
+                    categories.put(key, category);
+                }
+            }
+        }
+
+        List<AppInfo> result = new ArrayList<>();
+        for (ResolveInfo info : activities.values()) {
+            if (info.activityInfo == null || info.activityInfo.packageName.equals(context.getPackageName())) continue;
+            String packageName = info.activityInfo.packageName;
+            if (visuallyHiddenPackages != null ? visuallyHiddenPackages.contains(packageName)
+                    : hideRecommendedApps && SystemOptimizer.isBloat(packageName)) continue;
+
+            AppInfo app = new AppInfo();
+            CharSequence label = info.loadLabel(pm);
+            app.label = label == null ? packageName : label.toString();
+            app.key = packageName + "/" + info.activityInfo.name;
+
+            Drawable icon = iconCache.get(app.key);
+            if (icon == null) {
+                icon = info.loadIcon(pm);
+                if (icon == null) icon = pm.getDefaultActivityIcon();
+                if (icon != null) iconCache.put(app.key, icon);
+            }
+            app.icon = icon;
+
+            Intent launch = new Intent(Intent.ACTION_MAIN);
+            launch.addCategory(categories.get(app.key));
+            launch.setComponent(new ComponentName(packageName, info.activityInfo.name));
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            app.launchIntent = launch;
+            app.tvApp = Intent.CATEGORY_LEANBACK_LAUNCHER.equals(categories.get(app.key));
+            try {
+                app.firstInstallTime = pm.getPackageInfo(packageName, 0).firstInstallTime;
+            } catch (Exception ignored) {
+                app.firstInstallTime = 0;
+            }
+            result.add(app);
+        }
+        return AppGridModel.select(result, Collections.emptySet(), Collections.emptySet(),
+                AppGridModel.Filter.ALL, sortMode);
+    }
+}

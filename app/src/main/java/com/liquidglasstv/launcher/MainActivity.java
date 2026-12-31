@@ -258,23 +258,6 @@ public class MainActivity extends Activity {
             R.string.panel_weather, R.string.panel_favorites
     };
 
-    private static class AppInfo implements AppGridModel.Entry {
-        String label;
-        String key;
-        Drawable icon;
-        Intent launchIntent;
-        int launchCount;
-        long firstInstallTime;
-        long lastLaunchTime;
-        boolean tvApp;
-
-        @Override public String key() { return key; }
-        @Override public String label() { return label; }
-        @Override public int launchCount() { return launchCount; }
-        @Override public long firstInstallTime() { return firstInstallTime; }
-        @Override public long lastLaunchTime() { return lastLaunchTime; }
-    }
-
     private static class WeatherData {
         String icon = "☀";
         String temp = "—";
@@ -2355,56 +2338,14 @@ public class MainActivity extends Activity {
         });
     }
 
+    private ApplicationCatalog applicationCatalog;
+
     private List<AppInfo> loadApps() {
-        List<AppInfo> result = new ArrayList<AppInfo>();
-        PackageManager pm = getPackageManager();
-        Map<String, ResolveInfo> activities = new java.util.LinkedHashMap<>();
-        Map<String, String> categories = new HashMap<>();
-        for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
-            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
-            for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
-                if (info.activityInfo == null) continue;
-                String key = info.activityInfo.packageName + "/" + info.activityInfo.name;
-                if (!activities.containsKey(key)) {
-                    activities.put(key, info);
-                    categories.put(key, category);
-                }
-            }
+        if (applicationCatalog == null) {
+            applicationCatalog = new ApplicationCatalog(this, iconCache);
         }
         Set<String> visualHidden = visualHiddenPackages();
-        for (ResolveInfo info : activities.values()) {
-            if (info.activityInfo == null || info.activityInfo.packageName.equals(getPackageName())) continue;
-            String pkg = info.activityInfo.packageName;
-            if (visualHidden != null ? visualHidden.contains(pkg)
-                    : prefs.getBoolean(KEY_HIDE_BLOAT, false) && SystemOptimizer.isBloat(pkg)) continue;
-            AppInfo app = new AppInfo();
-            CharSequence label = info.loadLabel(pm);
-            app.label = label == null ? info.activityInfo.packageName : label.toString();
-            app.key = info.activityInfo.packageName + "/" + info.activityInfo.name;
-            Drawable cachedIcon = iconCache.get(app.key);
-            if (cachedIcon == null) {
-                cachedIcon = info.loadIcon(pm);
-                if (cachedIcon == null) cachedIcon = pm.getDefaultActivityIcon();
-                if (cachedIcon != null) iconCache.put(app.key, cachedIcon);
-            }
-            app.icon = cachedIcon;
-            Intent launch = new Intent(Intent.ACTION_MAIN);
-            launch.addCategory(categories.get(app.key));
-            launch.setComponent(new ComponentName(info.activityInfo.packageName, info.activityInfo.name));
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            app.launchIntent = launch;
-            app.tvApp = Intent.CATEGORY_LEANBACK_LAUNCHER.equals(categories.get(app.key));
-            app.launchCount = prefs.getInt(KEY_LAUNCH_PREFIX + app.key, 0);
-            app.lastLaunchTime = prefs.getLong(KEY_LAST_LAUNCH_PREFIX + app.key, 0);
-            try {
-                app.firstInstallTime = pm.getPackageInfo(info.activityInfo.packageName, 0).firstInstallTime;
-            } catch (Exception ignored) {
-                app.firstInstallTime = 0;
-            }
-            result.add(app);
-        }
-        return AppGridModel.select(result, java.util.Collections.emptySet(),
-                java.util.Collections.emptySet(), AppGridModel.Filter.ALL,
+        return applicationCatalog.load(visualHidden, prefs.getBoolean(KEY_HIDE_BLOAT, false),
                 prefs.getString(KEY_APP_SORT, "name"));
     }
 
