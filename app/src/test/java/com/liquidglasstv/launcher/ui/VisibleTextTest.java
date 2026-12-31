@@ -8,6 +8,17 @@ public class VisibleTextTest {
         assertEquals("−12", VisibleText.temperature("-12"));
         assertEquals("12", VisibleText.temperature("12"));
     }
+    @Test public void signedNumbersAndPlaceholdersAreDifferent() {
+        assertEquals("−2147483648", VisibleText.number(Integer.MIN_VALUE));
+        assertEquals("−25", VisibleText.number(-25));
+        assertEquals("0", VisibleText.number(0));
+        assertEquals("42", VisibleText.number(42));
+        assertEquals("—", VisibleText.normalize("-"));
+        assertEquals("—", VisibleText.normalize("--"));
+        assertEquals("—", VisibleText.normalize("–"));
+        assertEquals("sha-256", VisibleText.normalize("sha-256"));
+        assertEquals("com.example.my-app", VisibleText.normalize("com.example.my-app"));
+    }
     @Test public void normalizesPunctuationNotWords() {
         assertEquals("OLED — защита OLED", VisibleText.normalize("OLED - защита OLED"));
         assertEquals("Экран — обычный", VisibleText.normalize("Экран\u00a0–\u00a0обычный"));

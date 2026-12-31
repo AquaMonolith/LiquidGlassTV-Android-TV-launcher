@@ -18,6 +18,20 @@ public class BridgeContractTest {
         assertFalse(BridgeContract.validRequest(v,215,url,SHA,BridgeContract.MAX_BYTES+1,214));
         assertNull(BridgeContract.launcherAsset("../updater-1"));
     }
+    @Test public void onlyKnownCompanionsAreCompatibleAndOnlyOneKnownVersionIsOutdated(){
+        assertTrue(BridgeContract.compatibleHelperVersion(1,"1.0"));
+        assertTrue(BridgeContract.compatibleHelperVersion(2,"2.0"));
+        assertTrue(BridgeContract.outdatedHelperVersion(1,"1.0"));
+        assertFalse(BridgeContract.outdatedHelperVersion(2,"2.0"));
+        assertFalse(BridgeContract.compatibleHelperVersion(1,"2.0"));
+        assertFalse(BridgeContract.compatibleHelperVersion(2,"1.0"));
+        assertFalse(BridgeContract.compatibleHelperVersion(3,"3.0"));
+        assertFalse(BridgeContract.compatibleHelperVersion(2,null));
+        assertEquals("2.0",BridgeContract.HELPER_VERSION);
+        assertEquals("updater-2",BridgeContract.HELPER_TAG);
+        assertEquals("https://github.com/"+BridgeContract.REPOSITORY+
+                "/releases/download/updater-2/LiquidGlassTV_Update_2.apk",BridgeContract.helperUrl());
+    }
     @Test public void verifyExactVersionsAndSeparateAssets(){
         assertTrue(BridgeContract.exactVersion(215,"0.13.24",215,"0.13.24"));
         assertFalse(BridgeContract.exactVersion(215,"0.13.24",216,"0.13.24"));

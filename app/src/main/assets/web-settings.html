@@ -9,6 +9,7 @@
 :root{color-scheme:dark;--text:#f5f8fc;--muted:#a9bbcb;--glass:#f1f7ff0e;--line:#c5dfff26;--accent:#8cc9ff}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding:14rem}body{margin:0;color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:radial-gradient(ellipse at 30% 0,#294e6f 0,transparent 35rem),#101922}main{max-width:740px;margin:auto;padding:max(16px,env(safe-area-inset-top)) 16px 48px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0 16px}.brand{font-weight:730;font-size:23px;letter-spacing:-.05em;line-height:1.2}.brand small{display:block;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;margin-top:3px}.stop{background:#ff676719;color:#ffd2d2;border:1px solid #ff676744;border-radius:20px;padding:9px 16px;font:inherit;font-weight:650;cursor:pointer}.glass{background:linear-gradient(140deg,#daeaff14,#f4fbff06);border:1px solid var(--line);border-radius:24px;box-shadow:0 12px 30px #0000001c;backdrop-filter:blur(16px)}.screen{position:sticky;top:max(0px,env(safe-area-inset-top));padding:10px;z-index:5;box-shadow:0 12px 28px #0007;background:#1a2934f5}.frame{position:relative;display:grid;place-items:center;aspect-ratio:16/9;overflow:hidden;border-radius:15px;background:#05090e}.frame img{display:block;width:100%;height:100%;object-fit:contain}.frame span{position:absolute;text-align:center;padding:20px;color:var(--muted);font-size:13px}.frame img:not([src]){visibility:hidden}.legend{display:flex;align-items:center;gap:7px;padding:9px 4px 1px;color:var(--muted);font-size:12px}.light{width:7px;height:7px;border-radius:50%;background:#c69561;flex:none}.light.live{background:#79edbd;box-shadow:0 0 9px #79edbd99}.note{font-size:12px;color:var(--muted);margin:14px 5px}.status{background:#111c29dc;border:1px solid var(--line);border-radius:13px;padding:10px 12px;font-size:12px;color:#c3e6ff;margin:12px 0}.status.error{color:#ffd2d2;border-color:#ff838344}.group{margin:20px 0}.group h2{color:#c6d9eb;font-size:14px;letter-spacing:.035em;margin:0 5px 8px;font-weight:650}.controls{overflow:hidden}.row{display:flex;justify-content:space-between;align-items:center;padding:14px 15px;gap:14px;border-bottom:1px solid var(--line)}.row:last-child{border:0}.row label{min-width:0;font-weight:560}.row input[type=checkbox]{appearance:none;flex:none;background:#a5bdd22b;border:1px solid #c8dfff29;width:47px;height:28px;border-radius:20px;margin:0;cursor:pointer;position:relative}.row input[type=checkbox]::before{content:"";position:absolute;width:20px;height:20px;border-radius:50%;top:3px;left:3px;background:#f4f8fc;transition:transform .18s}.row input:checked{background:#67a8e8}.row input:checked::before{transform:translateX(19px)}.range{flex-direction:column;align-items:stretch;gap:9px}.rangetop{display:flex;justify-content:space-between;gap:10px}.rangetop output{color:var(--accent);white-space:nowrap;font-weight:650;font-variant-numeric:tabular-nums} .rangecontrols{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:11px}.rangecontrols button{display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #cde7fb35;border-radius:14px;background:linear-gradient(145deg,#b3daff20,#486e8d12);color:var(--text);font:500 27px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}.rangecontrols button:active:not(:disabled){background:#79b9f53d}.rangecontrols button:disabled{opacity:.42;cursor:default}.rangecontrols input[type=range]{width:100%;min-width:0;accent-color:var(--accent);margin:0;height:30px}select{max-width:54%;width:auto;min-width:95px;background:#182b3b;color:var(--text);border:1px solid #cde7fb22;border-radius:11px;padding:9px 11px;font:inherit}button,input,select,summary{touch-action:manipulation}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.wallpaper{display:block}.wallpaper summary{cursor:pointer;display:flex;gap:10px;align-items:center;list-style:none}.wallpaper summary::after{content:"⌄";margin-left:auto;color:var(--muted)}.wallpaper summary::-webkit-details-marker{display:none}.wallpaper summary img{width:78px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#10171e}.wallpaper summary span{flex:1}.wallpaper summary small{display:block;color:var(--muted)}.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding-top:12px}.wall{display:block;min-width:0;border:1px solid var(--line);padding:4px;background:#111b26;border-radius:10px;color:#e8f4ff;font:inherit;font-size:11px;line-height:1.3;cursor:pointer;text-align:left}.wall>img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#202e3c}.wall span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;margin:5px 2px 2px}.wall[aria-pressed=true]{border:2px solid #91d4ff;padding:3px;background:#294e6f}.disabled{opacity:.5;pointer-events:none}.hidden{display:none!important}footer{text-align:center;color:#8397a7;font-size:11px;margin:35px 0 0}
 
+.setting-caption{min-width:0;flex:1}.setting-hint{display:block;color:var(--muted);font-size:11px;line-height:1.45;white-space:pre-line;margin-top:4px}
 .category-nav{display:flex;gap:7px;overflow-x:auto;padding:7px 2px 12px}.category-nav button{background:#d7eaff0b;border:1px solid var(--line);border-radius:18px;color:var(--text);font:inherit;font-weight:650;white-space:nowrap;min-height:40px;padding:8px 13px;cursor:pointer}.category-nav button:active{background:#91c8ff35}.category{margin:19px 0 24px}.category>h2{font-size:20px;letter-spacing:-.03em;color:var(--text);margin:0 4px 8px}.category .group{margin:12px 0 18px}.category .group h3{color:#c6d9eb;font-size:13px;font-weight:650;margin:0 5px 8px}.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 16px;padding:5px;border-radius:20px}
 .tabs button,.opt-button{min-height:44px;padding:9px 13px;border:1px solid #c5dfff25;border-radius:14px;background:#d7eaff0b;color:var(--text);font:inherit;font-weight:650;cursor:pointer}
 .tabs button[aria-selected=true]{background:linear-gradient(140deg,#91c8ff35,#5d91d724);border-color:#9bd3ff75;color:#eaf6ff}
@@ -100,7 +101,7 @@ if(token) {
 let active=!!token, frameUrl='', saving=false, failures=0;
 const queued=new Map();
 const fields=new Map(), thumbs=new Map();
-function status(message,error=false){$('status').textContent=message;$('status').classList.toggle('error',error);}
+function status(message,error=false){$('status').textContent=presentText(message);$('status').classList.toggle('error',error);}
 function end(message){active=false;updateRangeAvailability();$('backupApply').disabled=true;$('backupRefresh').disabled=true;$('backupFile').disabled=true;$('optimizer').classList.add('disabled');$('optimizerRefresh').disabled=true;token='';try{sessionStorage.removeItem('tv-session');}catch(_){}status(message,true);$('controls').classList.add('disabled');$('stop').disabled=true;showNoFrame(message);}
 function showNoFrame(message){$('light').classList.remove('live');$('frameMessage').textContent=message;$('frameMessage').classList.remove('hidden');$('frame').removeAttribute('src');if(frameUrl){URL.revokeObjectURL(frameUrl);frameUrl='';}}
 async function api(path,method='GET',body){
@@ -113,7 +114,13 @@ async function api(path,method='GET',body){
  if(!res.ok) throw Error(String(res.status));
  return res;
 }
-function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
+// Display punctuation only; setting IDs, JSON values, and actual user inputs stay unchanged.
+function presentText(value){
+ if(typeof value!=='string')return value;
+ if(value==='-'||value==='--'||value==='–')return '—';
+ return value.replace(/[\p{Zs}\t]+[-–—][\p{Zs}\t]+/gu,' — ');
+}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=presentText(text);return e;}
 function render(snapshot){
  if(active)$('webTabs').classList.remove('hidden');
  $('previewLabel').textContent=snapshot.preview==='screen'?T.screen:T.launcher;
@@ -166,14 +173,14 @@ function makeField(f){
   const track=el('div','rangecontrols'),minus=el('button','range-step','−'),plus=el('button','range-step','+');
   input=el('input');input.type='range';input.id=id;input.step='1';
   minus.type=plus.type='button';
-  minus.setAttribute('aria-label',T.decrease+' — '+f.label);
-  plus.setAttribute('aria-label',T.increase+' — '+f.label);
+  minus.setAttribute('aria-label',presentText(T.decrease+' — '+f.label));
+  plus.setAttribute('aria-label',presentText(T.increase+' — '+f.label));
   minus.setAttribute('aria-controls',id);plus.setAttribute('aria-controls',id);
   value.setAttribute('for',id);value.setAttribute('aria-live','polite');
   track.append(minus,input,plus);row.append(track);
   let suffix=f.suffix,current=f.value,min=f.min,max=f.max,step=f.step||1,busy=saving||!active;
   const refresh=()=>{
-   value.textContent=current+suffix;
+   value.textContent=(current<0?'−'+String(current).slice(1):String(current))+suffix;
    minus.disabled=busy||current<=min;plus.disabled=busy||current>=max;
   };
   setBusy=locked=>{busy=locked;refresh();};
@@ -195,18 +202,23 @@ function makeField(f){
   img.alt='';description.append(el('strong','',f.label),name);head.append(img,description);details.append(head);
   const grid=el('div','gallery'),buttons=new Map();
   const multi=f.type==='multiwallpaper';let selected=new Set(multi?f.value:[f.value]);
-  for(const opt of f.options){const b=el('button','wall'),thumb=el('img'),txt=el('span','',opt.label);b.type='button';b.setAttribute('aria-label',opt.label);thumb.alt='';b.append(thumb,txt);b.addEventListener('click',()=>{if(multi){if(selected.has(opt.value))selected.delete(opt.value);else selected.add(opt.value);b.setAttribute('aria-pressed',String(selected.has(opt.value)));send(f.id,[...selected]);}else send(f.id,opt.value);});grid.append(b);buttons.set(opt.value,{b,thumb});}
+  for(const opt of f.options){const b=el('button','wall'),thumb=el('img'),txt=el('span','',opt.label);b.type='button';b.setAttribute('aria-label',presentText(opt.label));thumb.alt='';b.append(thumb,txt);b.addEventListener('click',()=>{if(multi){if(selected.has(opt.value))selected.delete(opt.value);else selected.add(opt.value);b.setAttribute('aria-pressed',String(selected.has(opt.value)));send(f.id,[...selected]);}else send(f.id,opt.value);});grid.append(b);buttons.set(opt.value,{b,thumb});}
   details.append(grid);row.append(details);
   let loaded=false;
   details.addEventListener('toggle',async()=>{if(!details.open||loaded)return;loaded=true;for(const [n,p] of buttons){if(!active)break;const url=await getThumb(n);if(url)p.thumb.src=url;}});
-  apply=state=>{selected=new Set(multi?state.value:[state.value]);for(const opt of state.options){buttons.get(opt.value).b.setAttribute('aria-pressed',String(selected.has(opt.value)));if(selected.has(opt.value)&&(!multi||opt.value===state.value[0])){getThumb(opt.value).then(url=>{if(url&&selected.has(opt.value))img.src=url;});if(!multi)name.textContent=opt.label;}}if(multi)name.textContent=selected.size+' / '+state.options.length;};
+  apply=state=>{selected=new Set(multi?state.value:[state.value]);for(const opt of state.options){buttons.get(opt.value).b.setAttribute('aria-pressed',String(selected.has(opt.value)));if(selected.has(opt.value)&&(!multi||opt.value===state.value[0])){getThumb(opt.value).then(url=>{if(url&&selected.has(opt.value))img.src=url;});if(!multi)name.textContent=presentText(opt.label);}}if(multi)name.textContent=selected.size+' / '+state.options.length;};
  }else if(f.type==='multiple'){
   row.classList.add('wallpaper');const details=el('details'),head=el('summary','',f.label),list=el('div','');details.append(head,list);row.append(details);let selection=new Set(f.value);
   const checks=new Map();for(const opt of f.options){const line=el('label','row'),check=el('input');check.type='checkbox';check.checked=selection.has(opt.value);line.append(el('span','',opt.label),check);list.append(line);checks.set(opt.value,check);check.addEventListener('change',()=>{if(check.checked)selection.add(opt.value);else selection.delete(opt.value);send(f.id,[...selection]);});}
   apply=state=>{selection=new Set(state.value);for(const [id,check] of checks)check.checked=selection.has(id);};
  }else{
   input=el('select');input.id=id;let optionVersion='';
-  input.addEventListener('change',()=>send(f.id,JSON.parse(input.value)));row.append(label,input);
+  input.addEventListener('change',()=>send(f.id,JSON.parse(input.value)));
+  if(f.hint){
+   const caption=el('div','setting-caption'),hint=el('small','setting-hint',f.hint);
+   hint.id=id+'-hint';input.setAttribute('aria-describedby',hint.id);
+   caption.append(label,hint);row.append(caption,input);
+  }else row.append(label,input);
   apply=state=>{const version=JSON.stringify(state.options);if(version!==optionVersion){input.replaceChildren();for(const opt of state.options){const item=el('option','',opt.label);item.value=JSON.stringify(opt.value);input.append(item);}optionVersion=version;}input.value=JSON.stringify(state.value);};
  }
  fields.set(f.id,{update:apply,setBusy});return row;
@@ -227,7 +239,7 @@ async function send(id,value){
 let optimizerOpen=false,optimizerBusy=false,optimizerScan=false,optimizerPending=false,optimizerTimer=null;
 $('settingsTab').textContent=O.settings;$('optimizerTab').textContent=O.title;$('optimizerRefresh').textContent=O.refresh;
 const hero=$('optimizerHero');hero.append(el('span','opt-badge',O.mode),el('h2','',O.title),el('p','',O.intro),el('p','',O.caution));
-function optMessage(text){$('optimizerStatus').textContent=text;}
+function optMessage(text){$('optimizerStatus').textContent=presentText(text);}
 function optAvailability(){
  $('optimizerRefresh').disabled=!active||optimizerBusy||optimizerScan;
  for(const btn of $('optimizerGroups').querySelectorAll('button[data-opt-action]'))
@@ -345,7 +357,7 @@ try{const saved=sessionStorage.getItem('tv-last-backup');if(saved)lastBackup=JSO
 $('backupTab').textContent=B.tab;$('backupDownloadLast').textContent=B.download;$('backupRefresh').textContent=B.refresh;
 $('backupFileLabel').textContent=B.choose;$('backupApply').textContent=B.restore;
 $('backupHero').append(el('h2','',B.title),el('p','',B.note),el('p','',B.systemNote));
-function backupMessage(message){$('backupStatus').textContent=message;}
+function backupMessage(message){$('backupStatus').textContent=presentText(message);}
 function backupAvailability(){
  $('backupDownloadLast').disabled=!lastBackup;
  $('backupRefresh').disabled=!active||backupBusy;

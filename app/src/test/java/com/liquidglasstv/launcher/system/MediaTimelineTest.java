@@ -34,6 +34,21 @@ public class MediaTimelineTest {
         assertTrue(MediaTimeline.canRemember(true, true, true, false));
         assertTrue(MediaTimeline.canRemember(true, true, false, true));
     }
+    @Test public void actualSelectedAppOpeningCanReplaceMissingOrOlderMedia() {
+        assertTrue(MediaTimeline.preferOpened(200, 0));
+        assertTrue(MediaTimeline.preferOpened(200, 100));
+        assertFalse(MediaTimeline.preferOpened(100, 200));
+        assertFalse(MediaTimeline.preferOpened(200, 200));
+        assertFalse(MediaTimeline.preferOpened(0, 0));
+        assertEquals(-1, MediaTimeline.progress(-1, -1));
+    }
+    @Test public void lateOldSessionCallbacksMustNotReplaceTheNewerOpening() {
+        assertFalse(MediaTimeline.mayRememberAfterOpening(200, 100, 100, true, false));
+        assertFalse(MediaTimeline.mayRememberAfterOpening(200, 250, 100, false, false));
+        assertTrue(MediaTimeline.mayRememberAfterOpening(200, 250, 100, true, false));
+        assertTrue(MediaTimeline.mayRememberAfterOpening(200, 250, 100, false, true));
+        assertTrue(MediaTimeline.mayRememberAfterOpening(0, 100, 100, false, false));
+    }
     @Test public void cachedTimestampMustBeRecentAndNotFromFuture() {
         assertTrue(MediaTimeline.fresh(100, 200, 100));
         assertFalse(MediaTimeline.fresh(99, 200, 100));

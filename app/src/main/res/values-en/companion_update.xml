@@ -1,6 +1,9 @@
 <resources>
     <string name="companion_title">LiquidGlassTV Update</string>
     <string name="companion_installed">Update companion installed</string>
+    <string name="companion_update_available">Companion update available</string>
+    <string name="companion_update_description">The logo animation has been updated. The current companion continues to work if you prefer to update later. Android will ask you to confirm installation.</string>
+    <string name="companion_update">Update companion</string>
     <string name="companion_missing">Install update companion</string>
     <string name="companion_description">This small separate companion keeps the branded screen during launcher replacement and returns to LiquidGlassTV after verifying the result. Install it once with Android’s confirmation. Updates continue normally without the companion.</string>
     <string name="companion_install">Install companion</string>

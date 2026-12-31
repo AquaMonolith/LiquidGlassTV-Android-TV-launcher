@@ -33,6 +33,20 @@ public final class MediaTimeline {
         return selected && realTitle && (playing || sameRecordedMedia);
     }
 
+    /** Prefer genuine media only when it was observed no earlier than the selected app opening. */
+    public static boolean preferOpened(long openedAt, long mediaAt) {
+        return openedAt > 0 && (mediaAt <= 0 || openedAt > mediaAt);
+    }
+
+    /** An old session losing focus must not overwrite a newer selected app opening. */
+    public static boolean mayRememberAfterOpening(long openedAt, long observedAt,
+                                                   long recordedAt, boolean playing, boolean sameApp) {
+        if (openedAt <= 0 || sameApp) return true;
+        if (openedAt > observedAt) return false;
+        // Repeated paused-session callbacks do not prove that the old app was used again.
+        return playing || openedAt <= recordedAt;
+    }
+
     public static boolean fresh(long seen, long now, long limit) {
         return seen > 0 && now >= seen && now - seen <= limit;
     }

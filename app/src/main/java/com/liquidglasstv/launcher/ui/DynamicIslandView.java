@@ -332,8 +332,8 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         progressView.setVisibility(GONE);
         timeView.setVisibility(GONE);
         coverView.setVisibility(GONE);
-        titleView.setText(title + "  " + badge);
-        subView.setText(subtitle);
+        titleView.setText(VisibleText.normalize(title + "  " + badge));
+        subView.setText(VisibleText.normalize(subtitle));
         controls(false, false, false, false);
         setFocusable(false);
         expand();
@@ -355,12 +355,14 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
             String key = mediaState.packageName + "\n" + mediaState.mediaId + "\n" + title + "\n" + mediaState.history;
             boolean changed = !key.equals(renderedKey);
             renderedKey = key;
-            titleView.setText(title);
-            if (mediaState.history) {
-                subView.setText(getContext().getString(R.string.di_history_item, cachedMediaLabel));
+            titleView.setText(VisibleText.normalize(title));
+            if (mediaState.appOnly) {
+                subView.setText(R.string.di_app_opened);
+            } else if (mediaState.history) {
+                subView.setText(VisibleText.normalize(getContext().getString(R.string.di_history_item, cachedMediaLabel)));
             } else if (mediaState.buffering) {
-                subView.setText(getContext().getString(R.string.di_buffering, artist));
-            } else subView.setText(artist);
+                subView.setText(VisibleText.normalize(getContext().getString(R.string.di_buffering, artist)));
+            } else subView.setText(VisibleText.normalize(artist));
             if (changed && getVisibility() == VISIBLE && tickerEnabled && AnimPolicy.enabled(getContext())) {
                 titleView.animate().cancel();
                 titleView.setAlpha(.72f);

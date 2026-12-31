@@ -28,6 +28,14 @@ public final class RemoteSettings {
     public RemoteSettings category(String label) { category = label; return this; }
     public RemoteSettings group(String label) { group = label; return this; }
 
+    /** Optional presentation-only explanation for a field already in the whitelist. */
+    public RemoteSettings hint(String key, String explanation) {
+        Field field = SettingValues.knownField(fields, key);
+        try { field.json.put("hint", explanation); }
+        catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+        return this;
+    }
+
     private JSONObject field(String key, String label, String type, Object value) {
         try {
             return new JSONObject().put("id", key).put("label", label).put("group", group)

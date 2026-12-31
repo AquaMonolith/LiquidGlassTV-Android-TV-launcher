@@ -10,7 +10,7 @@ import java.util.Set;
 
 /** Optional local last-media record. Never reads notifications and is separate from settings backups. */
 public final class MediaHistoryStore {
-    private static final String FILE = "local_media_history_v1", APPS = "selected_apps", LAST = "last";
+    private static final String FILE = "local_media_history_v1", APPS = "selected_apps", LAST = "last", OPENED = "last_opened";
     private static final long MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L;
     private static final int TEXT_LIMIT = 256;
     private MediaHistoryStore() {}
@@ -22,6 +22,13 @@ public final class MediaHistoryStore {
             packageName = pkg; this.title = title; this.artist = artist; this.mediaId = mediaId;
             this.position = pos; this.duration = duration; seenAt = seen;
         }
+    }
+
+    /** A successful launch requested by this launcher, not evidence that a title played. */
+    public static final class OpenedApp {
+        public final String packageName;
+        public final long seenAt;
+        OpenedApp(String pkg, long seen) { packageName = pkg; seenAt = seen; }
     }
 
     private static SharedPreferences prefs(Context context) {
@@ -38,18 +45,45 @@ public final class MediaHistoryStore {
         SharedPreferences.Editor edit = prefs(context).edit().putStringSet(APPS, apps);
         // Also remove expired or invalid records when the user deselects their source.
         if (apps.isEmpty() || !apps.contains(recordPackage(context))) edit.remove(LAST);
+        OpenedApp opened = openedRaw(context, System.currentTimeMillis());
+        if (opened == null || !apps.contains(opened.packageName)) edit.remove(OPENED);
         edit.apply();
     }
 
     public static void clear(Context context) {
-        prefs(context).edit().remove(LAST).apply();
+        prefs(context).edit().remove(LAST).remove(OPENED).apply();
     }
 
     public static Record read(Context context) {
         Record record = readRaw(context, System.currentTimeMillis());
         if (record != null && selected(context).contains(record.packageName)) return record;
-        if (prefs(context).contains(LAST)) clear(context);
+        if (prefs(context).contains(LAST)) prefs(context).edit().remove(LAST).apply();
         return null;
+    }
+
+    public static OpenedApp readOpened(Context context) {
+        OpenedApp opened = openedRaw(context, System.currentTimeMillis());
+        if (opened != null && selected(context).contains(opened.packageName)) return opened;
+        if (prefs(context).contains(OPENED)) prefs(context).edit().remove(OPENED).apply();
+        return null;
+    }
+
+    private static OpenedApp openedRaw(Context context, long now) {
+        try {
+            JSONObject json = new JSONObject(prefs(context).getString(OPENED, ""));
+            String pkg = json.getString("package");
+            long seen = json.getLong("seen");
+            return !pkg.isEmpty() && MediaTimeline.fresh(seen, now, MAX_AGE_MS)
+                    ? new OpenedApp(pkg, seen) : null;
+        } catch (Exception ignored) { return null; }
+    }
+
+    public static void recordOpened(Context context, String pkg) {
+        if (pkg == null || !selected(context).contains(pkg)) return;
+        try {
+            JSONObject json = new JSONObject().put("package", pkg).put("seen", System.currentTimeMillis());
+            prefs(context).edit().putString(OPENED, json.toString()).apply();
+        } catch (Exception ignored) {}
     }
 
     private static String recordPackage(Context context) {
