@@ -15,10 +15,10 @@
     <string name="settings_restore_hidden">Восстановить скрытые приложения</string>
     <string name="settings_screensaver">Заставка</string>
     <string name="settings_screensaver_delay">Время до заставки</string>
-    <string name="settings_display_standard">LCD / LED</string>
-    <string name="settings_display_oled">OLED</string>
-    <string name="settings_display_unknown">Не знаю</string>
-    <string name="settings_display_explanation">OLED и «Не знаю» — движущаяся затемнённая заставка для снижения риска выгорания.\nLCD / LED — обычная заставка.</string>
+    <string name="ambient_behavior_title">Поведение заставки</string>
+    <string name="ambient_behavior_static">Статичная</string>
+    <string name="ambient_behavior_animated">С анимацией</string>
+    <string name="ambient_behavior_explanation">Статичная — без постоянного движения, с небольшим сдвигом раз в минуту.\nС анимацией — приглушённый текст плавно перемещается. Для OLED рекомендуется анимация; снижение риска выгорания не гарантируется.</string>
     <string name="settings_data">Резервная копия</string>
     <string name="inline_edit_start">ОК — изменить</string>
     <string name="inline_edit_save">ОК — сохранить</string>

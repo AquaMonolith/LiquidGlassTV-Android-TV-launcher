@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_tag:
-        description: 'Leave empty to build only; enter updater-1 to publish the separately approved helper'
+        description: 'Leave empty to build only; enter updater-2 to publish the separately approved helper'
         required: false
         default: ''
         type: string
@@ -49,15 +49,15 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            if [ "$(cat .github/updater-release-version)" != "1" ]; then
+            if [ "$(cat .github/updater-release-version)" != "2" ]; then
               echo "::error::Unexpected helper release marker" >&2
               exit 1
             fi
-            PUBLISH_TAG=updater-1
+            PUBLISH_TAG=updater-2
           fi
           if [ -n "$PUBLISH_TAG" ]; then
-            if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$PUBLISH_TAG" != "updater-1" ]; then
-              echo "::error::Publication requires main and exact updater-1 tag" >&2
+            if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$PUBLISH_TAG" != "updater-2" ]; then
+              echo "::error::Publication requires main and exact updater-2 tag" >&2
               exit 1
             fi
             status=0
@@ -81,10 +81,10 @@ jobs:
           APK="$(find updater/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
           test -n "$APK"
           BADGING=$("$TOOLS/aapt2" dump badging "$APK")
-          printf '%s\n' "$BADGING" | grep -q "^package: name='com.liquidglasstv.updater' versionCode='1' versionName='1.0'"
+          printf '%s\n' "$BADGING" | grep -q "^package: name='com.liquidglasstv.updater' versionCode='2' versionName='2.0'"
           printf '%s\n' "$BADGING" | grep -q "^sdkVersion:'26'"
           printf '%s\n' "$BADGING" | grep -q "^targetSdkVersion:'34'"
-          OUT=LiquidGlassTV_Update_1.apk
+          OUT=LiquidGlassTV_Update_2.apk
           "$TOOLS/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEY_PASS" --out "$OUT" "$APK"
           CERT=$("$TOOLS/apksigner" verify --print-certs "$OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
@@ -93,23 +93,23 @@ jobs:
             exit 1
           fi
           sha256sum "$OUT" | awk '{print $1}' > "$OUT.sha256"
-          if [ "$PUBLISH_TAG" = "updater-1" ]; then
+          if [ "$PUBLISH_TAG" = "updater-2" ]; then
             echo "PUBLISH_HELPER=true" >> "$GITHUB_ENV"
           fi
       - name: Save signed build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LiquidGlassTV-Update-1
+          name: LiquidGlassTV-Update-2
           path: |
-            LiquidGlassTV_Update_1.apk
-            LiquidGlassTV_Update_1.apk.sha256
+            LiquidGlassTV_Update_2.apk
+            LiquidGlassTV_Update_2.apk.sha256
       - name: Publish separate non-latest helper prerelease
         if: env.PUBLISH_HELPER == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: updater-1
+          tag_name: updater-2
           target_commitish: ${{ github.sha }}
-          name: LiquidGlassTV Update 1.0
+          name: LiquidGlassTV Update 2.0
           prerelease: true
           make_latest: false
           fail_on_unmatched_files: true
@@ -118,5 +118,5 @@ jobs:
             Отдельный помощник обновлений. Не является домашним экраном или приёмником.
             Этот выпуск намеренно не является последней версией лаунчера.
           files: |
-            LiquidGlassTV_Update_1.apk
-            LiquidGlassTV_Update_1.apk.sha256
+            LiquidGlassTV_Update_2.apk
+            LiquidGlassTV_Update_2.apk.sha256

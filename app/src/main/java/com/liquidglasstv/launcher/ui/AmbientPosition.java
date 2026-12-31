@@ -16,6 +16,21 @@ public final class AmbientPosition {
                 bounce(maxY, elapsedMs, speedY, .37f)};
     }
 
+    private static final int[] STATIC_X = {-1, 0, 1, 1, 1, 0, -1, -1};
+    private static final int[] STATIC_Y = {-1, -1, -1, 0, 1, 1, 1, 0};
+
+    /** Minor discrete pixel shift, not continuous animation. */
+    public static float[] staticOffsets(int width, int height, int blockWidth, int blockHeight,
+                                        long timeMs, int desiredX, int desiredY) {
+        if (width <= 0 || height <= 0 || blockWidth <= 0 || blockHeight <= 0) {
+            return new float[]{0f, 0f};
+        }
+        int slot = (int) Math.floorMod(Math.floorDiv(timeMs, 60000L), 8L);
+        float maxX = Math.max(0f, Math.min(desiredX, (width - blockWidth) / 2f));
+        float maxY = Math.max(0f, Math.min(desiredY, (height - blockHeight) / 2f));
+        return new float[]{STATIC_X[slot] * maxX, STATIC_Y[slot] * maxY};
+    }
+
     private static float bounce(float limit, long elapsedMs, float speed, float phase) {
         if (limit <= 0f || speed <= 0f) return 0f;
         double span = 2d * limit;

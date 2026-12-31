@@ -19,6 +19,8 @@ final class BackupPolicy {
         choices("home_layout","cinematic","control_center","islands","classic","compact","focus");
         choices("clock_style","classic","minimal","cinematic","compact");
         choices("weather_style","line","card","strip");
+        // Serialize the original values and accept historic snapshots; the launcher migrates
+        // unknown/pending to its safe moving mode after restoring.
         choices("display_type","standard","oled","unknown","pending");
         choices("performance_mode","lite","balanced","ultra","auto");
         choices("bg_type","wallpaper","color");

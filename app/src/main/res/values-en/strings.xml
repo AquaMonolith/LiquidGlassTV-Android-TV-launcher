@@ -499,10 +499,6 @@
     <string name="home_layout_customize">Arrange home cards</string>
     <string name="home_quick_power">Dim screen timer</string>
     <string name="wallpaper_collection">Liquid Glass Collection</string>
-    <string name="display_type_title">TV display type</string>
-    <string name="display_type_oled">OLED — moving screensaver</string>
-    <string name="display_type_standard">Other display — standard screensaver</string>
-    <string name="display_type_unknown">Not sure — use OLED protection</string>
     <string name="di_previous">Previous track</string>
     <string name="di_play">Play</string>
     <string name="di_pause">Pause</string>

@@ -16,6 +16,9 @@ public class BackupPolicyTest {
         assertFalse(BackupPolicy.allows("favorites_order","com.example.app;reboot"));
         assertTrue(BackupPolicy.allows("ambient_delay",60000L));
         assertTrue(BackupPolicy.isLong("ambient_delay"));
+        for(String legacy:new String[]{"standard","oled","unknown","pending"})
+            assertTrue("Old settings backups stay importable", BackupPolicy.allows("display_type",legacy));
+        assertFalse(BackupPolicy.allows("display_type","invented"));
         for(String sensitive:new String[]{"adb_key","update_apk_url","update_sha256","receiver_name","system_optimized_v1","weather_cache","media_history","token","migrated_dock_y_baseline_v1"})
             assertFalse(BackupPolicy.allows(sensitive,null));
     }

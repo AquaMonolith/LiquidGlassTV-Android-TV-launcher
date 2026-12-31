@@ -33,18 +33,18 @@ public class MediaIslandListener extends NotificationListenerService {
     public static final class State {
         public final String packageName, title, artist, mediaId;
         public final Bitmap artwork;
-        public final boolean playing, history, buffering;
+        public final boolean playing, history, buffering, appOnly;
         public final long actions, duration, seenAt;
         private final long position, update;
         private final float speed;
 
         private State(String pkg, String title, String artist, String id, Bitmap artwork, boolean playing,
                       boolean buffering, long actions, long position, long duration,
-                      long update, float speed, boolean history, long seenAt) {
+                      long update, float speed, boolean history, boolean appOnly, long seenAt) {
             packageName = pkg; this.title = title; this.artist = artist; mediaId = id;
             this.artwork = artwork; this.playing = playing; this.buffering = buffering;
             this.actions = actions; this.position = position; this.duration = duration;
-            this.update = update; this.speed = speed; this.history = history; this.seenAt = seenAt;
+            this.update = update; this.speed = speed; this.history = history; this.appOnly = appOnly; this.seenAt = seenAt;
         }
         public long positionNow() {
             return MediaTimeline.position(position, duration, update, speed,
@@ -170,7 +170,8 @@ public class MediaIslandListener extends NotificationListenerService {
     public static boolean openActiveSession(Context ctx) {
         MediaController c = activeController;
         State state = lastState;
-        if (state == null || !hasNotificationAccess(ctx)) return false;
+        if (state == null || (!state.appOnly && !hasNotificationAccess(ctx))
+                || (state.history && !MediaHistoryStore.selected(ctx).contains(state.packageName))) return false;
         // Never send a foreign or non-activity PendingIntent from a media session.
         if (!state.history && usable(c)) {
             try {
@@ -178,6 +179,7 @@ public class MediaIslandListener extends NotificationListenerService {
                 if (source != null && c.getPackageName().equals(source.getCreatorPackage())
                         && (Build.VERSION.SDK_INT < 31 || source.isActivity())) {
                     source.send();
+                    MediaHistoryStore.recordOpened(ctx, state.packageName);
                     return true;
                 }
             } catch (Exception ignored) {}
@@ -194,6 +196,7 @@ public class MediaIslandListener extends NotificationListenerService {
             if (launch == null) return false;
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             ctx.startActivity(launch);
+            MediaHistoryStore.recordOpened(ctx, pkg);
             return true;
         } catch (Exception ignored) { return false; }
     }
@@ -209,7 +212,7 @@ public class MediaIslandListener extends NotificationListenerService {
         if (!hasNotificationAccess(app)) {
             clearObservers();
             activeController = null;
-            emit(null);
+            emit(history(app, false));
             return;
         }
         requestBinding(app);
@@ -220,10 +223,10 @@ public class MediaIslandListener extends NotificationListenerService {
                 return;
             }
         } catch (RuntimeException ignored) {}
-        // Permission may have just been revoked; do not retain stale controls.
+        // An unavailable or revoked session manager must not retain stale transport controls.
         clearObservers();
         activeController = null;
-        emit(null);
+        emit(history(app, hasNotificationAccess(app)));
     }
 
     @Override public void onListenerConnected() {
@@ -254,7 +257,7 @@ public class MediaIslandListener extends NotificationListenerService {
         if (hasNotificationAccess(this)) persist(this, lastState, true);
         clearObservers();
         activeController = null;
-        emit(null);
+        emit(history(this, hasNotificationAccess(this)));
     }
     private void removeSessionsListener() {
         if (sessionsListener == null) return;
@@ -327,7 +330,7 @@ public class MediaIslandListener extends NotificationListenerService {
             long duration = metadata == null ? -1 : metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
             return new State(controller.getPackageName(), title, artist, id, art, playing, buffering,
                     ps.getActions(), ps.getPosition(), duration, ps.getLastPositionUpdateTime(),
-                    ps.getPlaybackSpeed(), false, System.currentTimeMillis());
+                    ps.getPlaybackSpeed(), false, false, System.currentTimeMillis());
         } catch (RuntimeException ignored) { return null; }
     }
 
@@ -357,6 +360,10 @@ public class MediaIslandListener extends NotificationListenerService {
         boolean sameMedia = old != null && old.packageName.equals(state.packageName)
                 && old.title.equals(state.title) && old.mediaId.equals(state.mediaId);
         if (!MediaTimeline.canRemember(true, true, state.playing, sameMedia)) return;
+        MediaHistoryStore.OpenedApp opened = MediaHistoryStore.readOpened(context);
+        if (opened != null && !MediaTimeline.mayRememberAfterOpening(opened.seenAt, state.seenAt,
+                old == null ? 0 : old.seenAt, state.playing,
+                opened.packageName.equals(state.packageName))) return;
         long now = SystemClock.elapsedRealtime();
         if (!force && sameMedia && now - lastSavedAt < 15000L) return;
         MediaHistoryStore.save(context, state.packageName, state.title, state.artist, state.mediaId,
@@ -364,16 +371,26 @@ public class MediaIslandListener extends NotificationListenerService {
         lastSavedAt = now;
     }
 
-    private static State history(Context context) {
-        MediaHistoryStore.Record record = MediaHistoryStore.read(context);
-        if (record == null) return null;
+    private static boolean canOpen(Context context, String pkg) {
         try {
             PackageManager pm = context.getPackageManager();
-            if (pm.getLeanbackLaunchIntentForPackage(record.packageName) == null
-                    && pm.getLaunchIntentForPackage(record.packageName) == null) return null;
-        } catch (RuntimeException ignored) { return null; }
+            return pm.getLeanbackLaunchIntentForPackage(pkg) != null || pm.getLaunchIntentForPackage(pkg) != null;
+        } catch (RuntimeException ignored) { return false; }
+    }
+
+    private static State history(Context context, boolean mediaAllowed) {
+        MediaHistoryStore.Record record = mediaAllowed ? MediaHistoryStore.read(context) : null;
+        if (record != null && !canOpen(context, record.packageName)) record = null;
+        MediaHistoryStore.OpenedApp opened = MediaHistoryStore.readOpened(context);
+        if (opened != null && canOpen(context, opened.packageName)
+                && MediaTimeline.preferOpened(opened.seenAt, record == null ? 0 : record.seenAt)) {
+            // No fabricated title, timeline, transport controls or claim of viewing.
+            return new State(opened.packageName, "", "", "", null, false, false, 0,
+                    -1, -1, 0, 0, true, true, opened.seenAt);
+        }
+        if (record == null) return null;
         return new State(record.packageName, record.title, record.artist, record.mediaId, null,
-                false, false, 0L, record.position, record.duration, 0, 0, true, record.seenAt);
+                false, false, 0L, record.position, record.duration, 0, 0, true, false, record.seenAt);
     }
 
     private static void emit(State state) {
@@ -388,7 +405,7 @@ public class MediaIslandListener extends NotificationListenerService {
     private static void updateFromControllers(Context app, List<MediaController> controllers) {
         appContext = app;
         if (!hasNotificationAccess(app)) {
-            clearObservers(); activeController = null; emit(null); return;
+            clearObservers(); activeController = null; emit(history(app, false)); return;
         }
         observeAll(app, controllers);
         MediaController target = null;
@@ -425,10 +442,17 @@ public class MediaIslandListener extends NotificationListenerService {
         if (chosen != null) {
             if (!clearedMedia.equals(mediaIdentity(chosen))) clearedMedia = "";
             switchState(app, previous, chosen);
-            emit(chosen);
+            State remembered = history(app, true);
+            if (!chosen.playing && !chosen.buffering && remembered != null && remembered.appOnly
+                    && !remembered.packageName.equals(chosen.packageName)) {
+                activeController = null;
+                emit(remembered);
+            } else {
+                emit(chosen);
+            }
         } else {
             clearedMedia = "";
-            emit(history(app));
+            emit(history(app, true));
         }
     }
 

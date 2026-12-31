@@ -11,14 +11,23 @@ import com.liquidglasstv.updatecore.TrustedPackage;
 public final class CompanionBridge {
     private CompanionBridge(){}
     public enum Result { STARTED, UNAVAILABLE, FAILED }
-    public static boolean installedTrusted(Activity activity){
+    public enum Status { MISSING, OUTDATED, READY, UNAVAILABLE }
+    private static boolean compatibleTrusted(Activity activity, PackageInfo helper) {
+        return helper != null && BridgeContract.HELPER.equals(helper.packageName)
+                && BridgeContract.compatibleHelperVersion(TrustedPackage.code(helper),helper.versionName)
+                && TrustedPackage.trusted(helper) && TrustedPackage.sameSignedInstalled(activity,BridgeContract.HELPER);
+    }
+    public static Status status(Activity activity) {
         PackageInfo helper=TrustedPackage.installed(activity,BridgeContract.HELPER);
-        return TrustedPackage.exactTrusted(helper,BridgeContract.HELPER,BridgeContract.HELPER_CODE,BridgeContract.HELPER_VERSION)
-                && TrustedPackage.sameSignedInstalled(activity,BridgeContract.HELPER);
+        if (helper == null) return Status.MISSING;
+        if (!compatibleTrusted(activity,helper)) return Status.UNAVAILABLE;
+        if (BridgeContract.outdatedHelperVersion(TrustedPackage.code(helper),helper.versionName)) return Status.OUTDATED;
+        return activity.checkSelfPermission(BridgeContract.START_PERMISSION)==PackageManager.PERMISSION_GRANTED
+                ? Status.READY : Status.UNAVAILABLE;
     }
     public static boolean available(Activity activity){
-        return installedTrusted(activity)
-                && activity.checkSelfPermission(BridgeContract.START_PERMISSION)==PackageManager.PERMISSION_GRANTED;
+        return activity.checkSelfPermission(BridgeContract.START_PERMISSION)==PackageManager.PERMISSION_GRANTED
+                && compatibleTrusted(activity,TrustedPackage.installed(activity,BridgeContract.HELPER));
     }
     public static Result launch(Activity activity,String version,int code,String url,String sha,long size,long installedCode){
         if(!available(activity))return Result.UNAVAILABLE;

@@ -11,10 +11,10 @@ public final class BridgeContract {
     public static final String HELPER_ACTIVITY = HELPER + ".UpdateActivity";
     public static final String SIGNER_SHA256 = "ef92e2e60bf6fb1191ee82c23789ca4e41790aa3fe059053561386f318e1db21";
     public static final String REPOSITORY = "AquaMonolith/LiquidGlassTV-Android-TV-launcher";
-    public static final int HELPER_CODE = 1;
-    public static final String HELPER_VERSION = "1.0";
-    public static final String HELPER_TAG = "updater-1";
-    public static final String HELPER_ASSET = "LiquidGlassTV_Update_1.apk";
+    public static final int HELPER_CODE = 2;
+    public static final String HELPER_VERSION = "2.0";
+    public static final String HELPER_TAG = "updater-2";
+    public static final String HELPER_ASSET = "LiquidGlassTV_Update_2.apk";
     public static final String VERSION = "expected_version";
     public static final String CODE = "expected_code";
     public static final String URL = "expected_url";
@@ -22,6 +22,14 @@ public final class BridgeContract {
     public static final String SIZE = "expected_size";
     public static final long MAX_BYTES = 200L * 1024L * 1024L;
     private BridgeContract() {}
+    /** Version 1 uses the same protected handoff protocol. It can keep working
+     * until the person explicitly installs the newer visual companion. */
+    public static boolean outdatedHelperVersion(long code, String version) {
+        return exactVersion(1, "1.0", code, version);
+    }
+    public static boolean compatibleHelperVersion(long code, String version) {
+        return outdatedHelperVersion(code, version) || exactVersion(HELPER_CODE, HELPER_VERSION, code, version);
+    }
     public static boolean validVersion(String version) {
         return version != null && version.matches("[0-9]+\\.[0-9]+(?:\\.[0-9]+)?");
     }

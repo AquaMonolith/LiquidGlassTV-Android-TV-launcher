@@ -502,10 +502,6 @@
     <string name="home_layout_customize">Настроить положение карточек</string>
     <string name="home_quick_power">Таймер затемнения</string>
     <string name="wallpaper_collection">Коллекция Liquid Glass</string>
-    <string name="display_type_title">Тип экрана телевизора</string>
-    <string name="display_type_oled">OLED — движущаяся заставка</string>
-    <string name="display_type_standard">Другой экран — обычная заставка</string>
-    <string name="display_type_unknown">Не знаю — защита OLED</string>
     <string name="di_previous">Предыдущий трек</string>
     <string name="di_play">Воспроизвести</string>
     <string name="di_pause">Пауза</string>
