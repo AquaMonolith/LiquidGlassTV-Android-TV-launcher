@@ -43,4 +43,62 @@ final class SettingsContentSections {
                 host.getString(companionStatus), R.drawable.ic_cc_updates, true,
                 dialog, installCompanion);
     }
+    static void renderDock(MainActivity host, LinearLayout content, AlertDialog dialog,
+                           String favoritesLabel, int defaultSize, int minimumSize, int maximumSize,
+                           Runnable showFavorites, Runnable updateDock) {
+        LinearLayout group = host.settingsGroup(content, host.getString(R.string.lgt_041));
+        host.settingsRow(group, host.getString(R.string.lgt_059), favoritesLabel,
+                R.drawable.ic_tab_apps, true, dialog, showFavorites);
+        host.settingsSizeChooser(group, host.getString(R.string.lgt_086), MainActivity.KEY_DOCK_SIZE,
+                defaultSize, minimumSize, maximumSize, updateDock);
+        host.settingsPositionPair(group, MainActivity.KEY_DOCK_X, MainActivity.KEY_DOCK_Y);
+        host.settingsBoolChooser(group, host.getString(R.string.lgt_088), MainActivity.KEY_DOCK_LABELS,
+                new String[]{host.getString(R.string.lgt_089), host.getString(R.string.lgt_090)});
+    }
+
+    static void renderAppearance(MainActivity host, LinearLayout content, AlertDialog dialog,
+                                 int wallpaperCount, String slideshowCount, Runnable applyGlass,
+                                 Runnable openWallpapers, Runnable scheduleSlideshow,
+                                 Runnable openSlideshowPicker) {
+        LinearLayout glass = host.settingsGroup(content, host.getString(R.string.glass_title));
+        host.settingsSwitch(glass, host.getString(R.string.glass_adaptive),
+                R.drawable.ic_tab_image, MainActivity.KEY_GLASS_ADAPTIVE, true);
+        host.settingsStepper(glass, host.getString(R.string.glass_opacity), "%",
+                MainActivity.KEY_GLASS_OPACITY, 78, 0, 100, 5, applyGlass);
+
+        LinearLayout wallpapers = host.settingsGroup(content, host.getString(R.string.lgt_099));
+        host.settingsRow(wallpapers, host.getString(R.string.lgt_100), String.valueOf(wallpaperCount),
+                R.drawable.ic_tab_image, true, dialog, openWallpapers);
+
+        LinearLayout slideshow = host.settingsGroup(content, host.getString(R.string.lgt_102));
+        host.settingsSwitch(slideshow, host.getString(R.string.lgt_103),
+                R.drawable.ic_tab_image, MainActivity.KEY_SLIDESHOW, false);
+        String[] intervals = host.getResources().getStringArray(R.array.slideshow_intervals);
+        int[] intervalValues = new int[intervals.length];
+        for (int i = 0; i < intervals.length; i++) intervalValues[i] = i;
+        host.settingsChooser(slideshow, host.getString(R.string.lgt_104),
+                MainActivity.KEY_SLIDESHOW_INTERVAL, 1, intervalValues, intervals, scheduleSlideshow);
+        host.settingsRow(slideshow, host.getString(R.string.slideshow_pick), slideshowCount,
+                R.drawable.ic_tab_image, true, dialog, openSlideshowPicker);
+
+        LinearLayout effects = host.settingsGroup(content, host.getString(R.string.lgt_091));
+        host.settingsSwitch(effects, host.getString(R.string.lgt_092),
+                R.drawable.ic_tab_home, MainActivity.KEY_GARLAND, true);
+        host.settingsSwitch(effects, host.getString(R.string.lgt_093),
+                R.drawable.ic_tab_home, MainActivity.KEY_TREE, true);
+    }
+
+    static void renderPerformance(MainActivity host, LinearLayout content, AlertDialog dialog,
+                                  Runnable applyGraphicsMode, Runnable openOptimizer) {
+        LinearLayout performance = host.settingsGroup(content, host.getString(R.string.performance_title));
+        host.settingsStringChooser(performance, host.getString(R.string.performance_mode),
+                MainActivity.KEY_PERFORMANCE_MODE, "balanced",
+                new String[]{"lite", "balanced", "ultra"},
+                host.remoteStrings(R.string.performance_lite,
+                        R.string.performance_balanced, R.string.performance_ultra),
+                applyGraphicsMode);
+        host.settingsRow(performance, host.getString(R.string.phone_optimizer_title), null,
+                R.drawable.ic_cc_memory, true, dialog, openOptimizer);
+    }
+
 }

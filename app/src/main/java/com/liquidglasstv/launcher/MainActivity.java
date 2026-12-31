@@ -185,7 +185,7 @@ public class MainActivity extends Activity {
     private static final String RECEIVER_PKG = "top.jast.miracastreceiver";
 
     private static final String KEY_BG_TYPE = "bg_type";
-    private static final String KEY_PERFORMANCE_MODE = "performance_mode";
+    static final String KEY_PERFORMANCE_MODE = "performance_mode";
     private static final String KEY_WALLPAPER = "wallpaper";
     private static final String KEY_CUSTOM_WP_APPLIED = "custom_wp_applied";
     private static final String KEY_COLOR = "color";
@@ -198,13 +198,13 @@ public class MainActivity extends Activity {
     private static final String KEY_CLOCK_SIZE = "clock_size_sp";
     private static final String KEY_CLOCK_STYLE = "clock_style";
     private static final String KEY_HOME_LAYOUT = "home_layout";
-    private static final String KEY_GLASS_OPACITY = "glass_opacity";
-    private static final String KEY_GLASS_ADAPTIVE = "glass_adaptive";
+    static final String KEY_GLASS_OPACITY = "glass_opacity";
+    static final String KEY_GLASS_ADAPTIVE = "glass_adaptive";
     private static final String KEY_CLOCK_WEIGHT = "clock_weight";
     private static final String KEY_SHOW_DATE = "show_date";
-    private static final String KEY_SLIDESHOW = "slideshow";
+    static final String KEY_SLIDESHOW = "slideshow";
     private static final String KEY_SLIDESHOW_SET = "slideshow_set";
-    private static final String KEY_SLIDESHOW_INTERVAL = "slideshow_interval";
+    static final String KEY_SLIDESHOW_INTERVAL = "slideshow_interval";
     private static final String KEY_WEATHER_MODE = "weather_mode";
     private static final String KEY_WEATHER_STYLE = "weather_style";
     private static final String KEY_WEATHER_VALUE = "weather_value";
@@ -217,14 +217,14 @@ public class MainActivity extends Activity {
     private static final String KEY_SHOW_CLOCK = "show_clock";
     private static final String KEY_SHOW_WIFI = "show_wifi";
     private static final String KEY_SHOW_CONTROL_PANEL = "show_control_panel";
-    private static final String KEY_GARLAND = "new_year_garland";
-    private static final String KEY_TREE = "new_year_tree";
+    static final String KEY_GARLAND = "new_year_garland";
+    static final String KEY_TREE = "new_year_tree";
     private static final String KEY_LANG = "app_lang";
-    private static final String KEY_DOCK_LABELS = "dock_labels";
-    private static final String KEY_DOCK_SIZE = "dock_size_dp";
+    static final String KEY_DOCK_LABELS = "dock_labels";
+    static final String KEY_DOCK_SIZE = "dock_size_dp";
     private static final String KEY_DOCK_BOTTOM = "dock_bottom_dp"; // legacy migration only
-    private static final String KEY_DOCK_X = "dock_pos_x_pct";
-    private static final String KEY_DOCK_Y = "dock_pos_y_pct";
+    static final String KEY_DOCK_X = "dock_pos_x_pct";
+    static final String KEY_DOCK_Y = "dock_pos_y_pct";
     private static final String KEY_DOCK_Y_BASELINE = "migrated_dock_y_baseline_v1";
     private static final String KEY_CLOCK_X = "clock_pos_x_pct";
     private static final String KEY_CLOCK_Y = "clock_pos_y_pct";
@@ -1253,7 +1253,7 @@ public class MainActivity extends Activity {
 
     private int dockBottomMarginPx() { return dpToPx(36); }
 
-    private int dockSizeMaxDp() {
+    int dockSizeMaxDp() {
         float density = Math.max(.1f, getResources().getDisplayMetrics().density);
         // Always reserve the same clearance: turning labels on/off cannot resize the dock.
         float usableHeight = Math.max(0f, (contentHeightPx() - dockLabelClearancePx()) / density - 8f);
@@ -1276,7 +1276,7 @@ public class MainActivity extends Activity {
         return Math.min(height, dpToPx(oldSize) + labelRoom + 2 * padding);
     }
 
-    private int dockSizeDefaultDp() {
+    int dockSizeDefaultDp() {
         return Math.min(dockSizeMaxDp(), HomeComposition.defaultDockSizeDp(homeLayout()));
     }
 
@@ -3008,7 +3008,7 @@ public class MainActivity extends Activity {
         return WallpaperSelection.decodeSlideshow(prefs.getString(KEY_SLIDESHOW_SET, ""));
     }
 
-    private String slideshowCountLabel() {
+    String slideshowCountLabel() {
         int n = slideshowSelection().size();
         return getString(R.string.wallpaper_selected_count, n, WALLPAPER_COUNT);
     }
@@ -3983,7 +3983,7 @@ public class MainActivity extends Activity {
         return value;
     }
 
-    private void settingsStepper(LinearLayout card, final String name, final String suffix,
+    void settingsStepper(LinearLayout card, final String name, final String suffix,
                                  final String prefKey, final int def, final int min, final int max, final int step,
                                  final Runnable onChange) {
         LinearLayout row = settingsRowBase(card, name, null, 0, false);
@@ -4012,7 +4012,7 @@ public class MainActivity extends Activity {
         return values[com.liquidglasstv.launcher.ui.InlineEdit.nearestLevel(values, visualInt(key, fallback))];
     }
 
-    private void settingsSizeChooser(LinearLayout card, String name, String key, int fallback,
+    void settingsSizeChooser(LinearLayout card, String name, String key, int fallback,
                                      int minimum, int maximum, Runnable onChange) {
         int[] values = com.liquidglasstv.launcher.ui.InlineEdit.sizeLevels(minimum, maximum);
         String[] fullLabels = getResources().getStringArray(R.array.size_level_labels);
@@ -4037,12 +4037,12 @@ public class MainActivity extends Activity {
         return 0;
     }
 
-    private void settingsChooser(LinearLayout card, final String name, final String prefKey, final int def,
+    void settingsChooser(LinearLayout card, final String name, final String prefKey, final int def,
                                  final int[] values, final String[] labels) {
         settingsChooser(card, name, prefKey, def, values, labels, null);
     }
 
-    private void settingsChooser(LinearLayout card, final String name, final String prefKey, final int def,
+    void settingsChooser(LinearLayout card, final String name, final String prefKey, final int def,
                                  final int[] values, final String[] labels, final Runnable onChange) {
         LinearLayout row = settingsRowBase(card, name, null, 0, false);
         bindValueEdit(row, inlineValue(row), name, prefKey, () -> choiceIndex(values, prefs.getInt(prefKey, def), def),
@@ -4054,7 +4054,7 @@ public class MainActivity extends Activity {
                 }, null);
     }
 
-    private void settingsBoolChooser(LinearLayout card, final String name, final String prefKey,
+    void settingsBoolChooser(LinearLayout card, final String name, final String prefKey,
                                      final String[] labels) {
         LinearLayout row = settingsRowBase(card, name, null, 0, false);
         bindValueEdit(row, inlineValue(row), name, prefKey, () -> prefs.getBoolean(prefKey, false) ? 0 : 1,
@@ -4070,7 +4070,7 @@ public class MainActivity extends Activity {
         return 0;
     }
 
-    private void settingsStringChooser(LinearLayout card, final String name, final String prefKey,
+    void settingsStringChooser(LinearLayout card, final String name, final String prefKey,
                                        final String def, final String[] values, final String[] labels,
                                        final Runnable onChange) {
         LinearLayout row = settingsRowBase(card, name, null, 0, false);
@@ -4195,7 +4195,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void settingsSwitch(LinearLayout card, String name, int iconRes, final String prefKey, boolean def) {
+    void settingsSwitch(LinearLayout card, String name, int iconRes, final String prefKey, boolean def) {
         LinearLayout row = settingsRowBase(card, name, null, iconRes, false);
         final Switch sw = new Switch(this);
         sw.setChecked(prefs.getBoolean(prefKey, def));
@@ -4244,7 +4244,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void settingsPositionPair(LinearLayout card, String xKey, String yKey) {
+    void settingsPositionPair(LinearLayout card, String xKey, String yKey) {
         settingsStepper(card, getString(R.string.settings_position_x), "%", xKey,
                 homePositionDefault(xKey), 0, 100, 1, this::requestHomeLayout);
         settingsStepper(card, getString(R.string.settings_position_y), "%", yKey,
@@ -4337,47 +4337,23 @@ public class MainActivity extends Activity {
             }
 
         } else if (currentSection == SettingsSection.DOCK) {
-            LinearLayout gd = settingsGroup(content, getString(R.string.lgt_041));
-            settingsRow(gd, getString(R.string.lgt_059), favorites.size() + " " + getString(R.string.lgt_060).trim(),
-                    R.drawable.ic_tab_apps, true, dialog, this::showFavoritesDialog);
-            settingsSizeChooser(gd, getString(R.string.lgt_086), KEY_DOCK_SIZE,
-                    dockSizeDefaultDp(), Math.min(48, dockSizeMaxDp()), dockSizeMaxDp(), this::renderFavorites);
-            settingsPositionPair(gd, KEY_DOCK_X, KEY_DOCK_Y);
-            settingsBoolChooser(gd, getString(R.string.lgt_088), KEY_DOCK_LABELS,
-                    new String[]{getString(R.string.lgt_089), getString(R.string.lgt_090)});
-
+            SettingsContentSections.renderDock(this, content, dialog,
+                    favorites.size() + " " + getString(R.string.lgt_060).trim(),
+                    dockSizeDefaultDp(), Math.min(48, dockSizeMaxDp()), dockSizeMaxDp(),
+                    this::showFavoritesDialog, this::renderFavorites);
         } else if (currentSection == SettingsSection.APPEARANCE) {
-            LinearLayout glass = settingsGroup(content, getString(R.string.glass_title));
-            settingsSwitch(glass, getString(R.string.glass_adaptive), R.drawable.ic_tab_image, KEY_GLASS_ADAPTIVE, true);
-            settingsStepper(glass, getString(R.string.glass_opacity), "%", KEY_GLASS_OPACITY, 78, 0, 100, 5,
-                    this::applyAdaptiveGlass);
-            LinearLayout g1 = settingsGroup(content, getString(R.string.lgt_099));
-            settingsRow(g1, getString(R.string.lgt_100), String.valueOf(WALLPAPER_COUNT), R.drawable.ic_tab_image, true,
-                    dialog, () -> showWallpaperCollection(dialog));
-            LinearLayout g2 = settingsGroup(content, getString(R.string.lgt_102));
-            settingsSwitch(g2, getString(R.string.lgt_103), R.drawable.ic_tab_image, KEY_SLIDESHOW, false);
-            String[] intervals = getResources().getStringArray(R.array.slideshow_intervals);
-            int[] intervalValues = new int[intervals.length];
-            for (int i = 0; i < intervals.length; i++) intervalValues[i] = i;
-            settingsChooser(g2, getString(R.string.lgt_104), KEY_SLIDESHOW_INTERVAL, 1, intervalValues, intervals, this::scheduleSlideshow);
-            settingsRow(g2, getString(R.string.slideshow_pick), slideshowCountLabel(), R.drawable.ic_tab_image, true,
-                    dialog, this::showSlideshowPicker);
-            LinearLayout effects = settingsGroup(content, getString(R.string.lgt_091));
-            settingsSwitch(effects, getString(R.string.lgt_092), R.drawable.ic_tab_home, KEY_GARLAND, true);
-            settingsSwitch(effects, getString(R.string.lgt_093), R.drawable.ic_tab_home, KEY_TREE, true);
+            SettingsContentSections.renderAppearance(this, content, dialog, WALLPAPER_COUNT,
+                    slideshowCountLabel(), this::applyAdaptiveGlass,
+                    () -> showWallpaperCollection(dialog), this::scheduleSlideshow,
+                    this::showSlideshowPicker);
         } else if (currentSection == SettingsSection.APPS) {
             SettingsContentSections.renderApps(this, content, dialog, currentSortLabel(),
                     !hidden.isEmpty(), hiddenCountLabel(), this::showAppsGrid, this::showSortDialog,
                     () -> openSettingsIntent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS),
                     this::showRestoreHiddenDialog);
         } else if (currentSection == SettingsSection.PERFORMANCE) {
-            LinearLayout performance = settingsGroup(content, getString(R.string.performance_title));
-            settingsStringChooser(performance, getString(R.string.performance_mode), KEY_PERFORMANCE_MODE,
-                    "balanced", new String[]{"lite", "balanced", "ultra"},
-                    remoteStrings(R.string.performance_lite, R.string.performance_balanced, R.string.performance_ultra),
-                    this::applyGraphicsMode);
-            settingsRow(performance, getString(R.string.phone_optimizer_title), null, R.drawable.ic_cc_memory, true, dialog,
-                    () -> showOptimizerGuide(0));
+            SettingsContentSections.renderPerformance(this, content, dialog,
+                    this::applyGraphicsMode, () -> showOptimizerGuide(0));
 
         } else if (currentSection == SettingsSection.GENERAL) {
             LinearLayout screensaver = settingsGroup(content, getString(R.string.settings_screensaver));
@@ -4892,7 +4868,7 @@ public class MainActivity extends Activity {
         applyWeatherFx();
     }
 
-    private String[] remoteStrings(int... ids) {
+    String[] remoteStrings(int... ids) {
         String[] labels = new String[ids.length];
         for (int i = 0; i < ids.length; i++) labels[i] = getString(ids[i]);
         return labels;
