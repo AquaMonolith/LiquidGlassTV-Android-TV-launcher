@@ -357,7 +357,6 @@ public class MainActivity extends Activity {
     private boolean settingsDialogOpen;
     private AlertDialog settingsPanelDialog;
     // Process-wide gates also prevent duplicate requests during Activity recreation.
-    private static final java.util.concurrent.atomic.AtomicBoolean UPDATE_CHECK_RUNNING = new java.util.concurrent.atomic.AtomicBoolean();
     private static final java.util.concurrent.atomic.AtomicBoolean UPDATE_DOWNLOAD_RUNNING = new java.util.concurrent.atomic.AtomicBoolean();
     private AlertDialog updateScreenDialog;
     private SoftwareUpdateView updateScreen;
@@ -4735,28 +4734,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    private UpdateCheckCoordinator updateCheckCoordinator;
+
+    private UpdateCheckCoordinator updateCheckCoordinator() {
+        if (updateCheckCoordinator == null) {
+            updateCheckCoordinator = new UpdateCheckCoordinator(getApplicationContext(), prefs,
+                    APP_VERSION, APP_VERSION_CODE, GITHUB_REPO, handler);
+        }
+        return updateCheckCoordinator;
+    }
+
     private boolean confirmedUpdateAvailable() {
-        return prefs.getBoolean(KEY_UPDATE_AVAILABLE, false)
-                && UpdateCheckPolicy.isNewer(prefs.getString(KEY_UPDATE_VERSION, ""),
-                    prefs.getInt(KEY_UPDATE_CODE, -1), APP_VERSION, APP_VERSION_CODE)
-                && UpdateCheckPolicy.validDownload(prefs.getString(KEY_UPDATE_APK_URL, ""),
-                    prefs.getString(KEY_UPDATE_SHA256, ""));
+        return updateCheckCoordinator().confirmedUpdateAvailable();
     }
 
     private SharedPreferences.Editor removeConfirmedUpdate(SharedPreferences.Editor edit) {
-        return edit.putBoolean(KEY_UPDATE_AVAILABLE, false).remove(KEY_UPDATE_VERSION)
-                .remove(KEY_UPDATE_CODE).remove(KEY_UPDATE_CHANGELOG)
-                .remove(KEY_UPDATE_APK_URL).remove(KEY_UPDATE_SHA256).remove(KEY_UPDATE_SIZE);
+        return updateCheckCoordinator().removeConfirmedUpdate(edit);
     }
 
     private UpdateCheckPolicy.Status currentUpdateStatus() {
-        if (UPDATE_DOWNLOAD_RUNNING.get()) return UpdateCheckPolicy.Status.DOWNLOADING;
-        if (UPDATE_CHECK_RUNNING.get()) return UpdateCheckPolicy.Status.CHECKING;
-        String result = prefs.getString(KEY_UPDATE_CHECK_RESULT, "");
-        if (UpdateCheckPolicy.Status.ERROR.name().equals(result)) return UpdateCheckPolicy.Status.ERROR;
-        if (confirmedUpdateAvailable()) return UpdateCheckPolicy.Status.AVAILABLE;
-        if (UpdateCheckPolicy.Status.LATEST.name().equals(result)) return UpdateCheckPolicy.Status.LATEST;
-        return UpdateCheckPolicy.Status.UNKNOWN;
+        return updateCheckCoordinator().currentStatus(UPDATE_DOWNLOAD_RUNNING.get());
     }
 
     private void refreshSoftwareUpdateScreen() {
@@ -4778,7 +4775,7 @@ public class MainActivity extends Activity {
                     .putLong(KEY_UPDATE_LAST_ATTEMPT, 0L).remove(KEY_UPDATE_CHECK_RESULT).apply();
         }
         refreshSoftwareUpdateScreen();
-        if (UPDATE_CHECK_RUNNING.get() || UPDATE_DOWNLOAD_RUNNING.get()) {
+        if (updateCheckCoordinator().isChecking() || UPDATE_DOWNLOAD_RUNNING.get()) {
             // Another Activity instance owns the request. Never duplicate it; reobserve the result.
             handler.postDelayed(updateCheckTick, 1000L);
             return;
@@ -4792,45 +4789,13 @@ public class MainActivity extends Activity {
     }
 
     private void checkForUpdates() {
-        if (UPDATE_DOWNLOAD_RUNNING.get() || !UPDATE_CHECK_RUNNING.compareAndSet(false,true)) {
-            maybeAutoCheckUpdates();
-            return;
-        }
-        prefs.edit().putLong(KEY_UPDATE_LAST_ATTEMPT,System.currentTimeMillis()).apply();
-        refreshSoftwareUpdateScreen();
-        final SharedPreferences updatePrefs = prefs;
-        new Thread(() -> {
-            try {
-                Updater.ReleaseInfo release = new Updater(getApplicationContext(),GITHUB_REPO).checkLatestRelease();
-                UpdateCheckPolicy.Status status = UpdateCheckPolicy.classify(release.versionName,
-                        release.versionCode, APP_VERSION, APP_VERSION_CODE, release.apkUrl, release.sha256);
-                SharedPreferences.Editor edit = updatePrefs.edit().putString(KEY_UPDATE_CHECK_RESULT,status.name())
-                        .putBoolean(KEY_UPDATE_AVAILABLE, UpdateCheckPolicy.badgeAfter(status,
-                                updatePrefs.getBoolean(KEY_UPDATE_AVAILABLE,false)));
-                if (status == UpdateCheckPolicy.Status.AVAILABLE) {
-                    edit.putBoolean(KEY_UPDATE_AVAILABLE,true)
-                            .putString(KEY_UPDATE_VERSION,release.versionName)
-                            .putInt(KEY_UPDATE_CODE,release.versionCode)
-                            .putString(KEY_UPDATE_APK_URL,release.apkUrl)
-                            .putString(KEY_UPDATE_SHA256,release.sha256)
-                            .putLong(KEY_UPDATE_SIZE,release.sizeBytes)
-                            .putLong(KEY_UPDATE_LAST_CHECK,System.currentTimeMillis());
-                } else if (status == UpdateCheckPolicy.Status.LATEST) {
-                    removeConfirmedUpdate(edit).putLong(KEY_UPDATE_LAST_CHECK,System.currentTimeMillis());
-                }
-                // Failed/unusable release metadata must not erase a previously verified update.
-                edit.apply();
-            } catch (Exception networkOrInvalidResponse) {
-                updatePrefs.edit().putString(KEY_UPDATE_CHECK_RESULT,UpdateCheckPolicy.Status.ERROR.name()).apply();
-            } finally {
-                UPDATE_CHECK_RUNNING.set(false);
-            }
-            handler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                refreshSoftwareUpdateScreen();
-                maybeAutoCheckUpdates();
-            });
-        },"software-update-check").start();
+        updateCheckCoordinator().check(UPDATE_DOWNLOAD_RUNNING::get,
+                this::refreshSoftwareUpdateScreen,
+                () -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    refreshSoftwareUpdateScreen();
+                    maybeAutoCheckUpdates();
+                });
     }
 
     /** Starts only after explicit TV interaction. No ADB state is ever changed. */
