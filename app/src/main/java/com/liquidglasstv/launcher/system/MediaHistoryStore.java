@@ -2,6 +2,11 @@ package com.liquidglasstv.launcher.system;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
+
+import java.io.ByteArrayOutputStream;
 
 import org.json.JSONObject;
 
@@ -13,14 +18,29 @@ public final class MediaHistoryStore {
     private static final String FILE = "local_media_history_v1", APPS = "selected_apps", LAST = "last", OPENED = "last_opened";
     private static final long MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L;
     private static final int TEXT_LIMIT = 256;
+    private static final int ART_LIMIT = 65536, ART_EDGE = 256;
     private MediaHistoryStore() {}
 
     public static final class Record {
         public final String packageName, title, artist, mediaId;
         public final long position, duration, seenAt;
-        Record(String pkg, String title, String artist, String mediaId, long pos, long duration, long seen) {
+        private final String artwork;
+        Record(String pkg, String title, String artist, String mediaId, long pos, long duration, long seen, String artwork) {
             packageName = pkg; this.title = title; this.artist = artist; this.mediaId = mediaId;
-            this.position = pos; this.duration = duration; seenAt = seen;
+            this.position = pos; this.duration = duration; seenAt = seen; this.artwork = artwork;
+        }
+        public Bitmap artwork() {
+            if (artwork.isEmpty() || artwork.length() > ((ART_LIMIT + 2) / 3) * 4) return null;
+            try {
+                byte[] bytes = Base64.decode(artwork, Base64.NO_WRAP);
+                if (bytes.length > ART_LIMIT) return null;
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0
+                        || Math.max(bounds.outWidth, bounds.outHeight) > ART_EDGE) return null;
+                return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            } catch (RuntimeException ignored) { return null; }
         }
     }
 
@@ -98,7 +118,8 @@ public final class MediaHistoryStore {
             long seen = json.getLong("seen");
             if (pkg.isEmpty() || title.trim().isEmpty() || !MediaTimeline.fresh(seen, now, MAX_AGE_MS)) return null;
             return new Record(pkg, title, json.optString("artist"), json.optString("id"),
-                    json.optLong("position", -1), json.optLong("duration", -1), seen);
+                    json.optLong("position", -1), json.optLong("duration", -1), seen,
+                    json.optString("artwork", ""));
         } catch (Exception ignored) { return null; }
     }
 
@@ -108,13 +129,41 @@ public final class MediaHistoryStore {
         return text.length() <= TEXT_LIMIT ? text : text.substring(0, TEXT_LIMIT);
     }
 
-    public static void save(Context context, String pkg, String title, String artist, String id,
-                            long position, long duration, long now) {
-        if (!selected(context).contains(pkg) || bounded(title).isEmpty()) return;
+    private static String encodeArtwork(Bitmap bitmap) {
+        if (bitmap == null) return "";
         try {
-            JSONObject json = new JSONObject().put("package", pkg).put("title", bounded(title))
-                    .put("artist", bounded(artist)).put("id", bounded(id))
-                    .put("position", position).put("duration", duration).put("seen", now);
+            int side = Math.max(bitmap.getWidth(), bitmap.getHeight());
+            if (side > ART_EDGE) {
+                float scale = (float) ART_EDGE / side;
+                bitmap = Bitmap.createScaledBitmap(bitmap, Math.max(1, Math.round(bitmap.getWidth() * scale)),
+                        Math.max(1, Math.round(bitmap.getHeight() * scale)), true);
+            }
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, data) || data.size() > ART_LIMIT) return "";
+            return Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP);
+        } catch (RuntimeException ignored) { return ""; }
+    }
+
+    public static void save(Context context, String pkg, String title, String artist, String id,
+                            long position, long duration, long now, Bitmap artwork, boolean refreshArt) {
+        String cleanTitle = bounded(title), cleanId = bounded(id);
+        if (!selected(context).contains(pkg) || cleanTitle.isEmpty()) return;
+        try {
+            Record old = readRaw(context, now);
+            boolean same = old != null && old.packageName.equals(pkg) && old.title.equals(cleanTitle)
+                    && old.mediaId.equals(cleanId);
+            String storedArt = same ? old.artwork : "";
+            // Progress-only callbacks do not repeatedly encode the same cover.
+            if (artwork != null && (refreshArt || storedArt.isEmpty())) {
+                String encoded = encodeArtwork(artwork);
+                if (!encoded.isEmpty()) storedArt = encoded;
+            }
+            JSONObject json = new JSONObject().put("package", pkg).put("title", cleanTitle)
+                    .put("artist", bounded(artist)).put("id", cleanId)
+                    .put("position", MediaTimeline.reportedOrKnown(position, same ? old.position : -1, same))
+                    .put("duration", MediaTimeline.reportedOrKnown(duration > 0 ? duration : -1,
+                            same ? old.duration : -1, same)).put("seen", now);
+            if (!storedArt.isEmpty()) json.put("artwork", storedArt);
             prefs(context).edit().putString(LAST, json.toString()).apply();
         } catch (Exception ignored) {}
     }

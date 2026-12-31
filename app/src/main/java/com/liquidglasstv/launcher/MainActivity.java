@@ -84,6 +84,7 @@ import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
 import com.liquidglasstv.launcher.ui.GlassDesign;
 import com.liquidglasstv.launcher.ui.HomeComposition;
+import com.liquidglasstv.launcher.ui.HomeFocusRouting;
 import com.liquidglasstv.launcher.ui.DockGeometry;
 import com.liquidglasstv.launcher.ui.DockFocusLabelView;
 import com.liquidglasstv.launcher.ui.AmbientBehavior;
@@ -658,7 +659,7 @@ public class MainActivity extends Activity {
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         dlp.topMargin = dpToPx(2);
         ((ViewGroup) (uiSafeContainer != null ? uiSafeContainer : rootView)).addView(dynamicIsland, dlp);
-        dynamicIsland.setExitFocusId(R.id.settingsButton);
+        dynamicIsland.setHomeFocusLinks(R.id.settingsButton, View.NO_ID);
         dynamicIsland.setVisibilityChanged(() -> {
             handler.post(() -> { refreshHomeFocusLinks(); requestHomeLayout(); });
         });
@@ -1551,37 +1552,101 @@ public class MainActivity extends Activity {
         return homeControlPanel != null && homeControlPanel.getVisibility() == View.VISIBLE;
     }
 
-    private void refreshHomeFocusLinks() {
-        if (favoritesContainer == null || favoritesContainer.getChildCount() == 0) return;
-        int firstDock = favoritesContainer.getChildAt(0).getId();
+    private static final int[] INLINE_BOTTOM_IDS =
+            {R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay};
+
+    private static boolean canFocusHome(View view) {
+        return view != null && view.isShown() && view.isEnabled() && view.isFocusable();
+    }
+
+    private static int focusId(View view) {
+        return canFocusHome(view) ? view.getId() : View.NO_ID;
+    }
+
+    private static boolean requestHomeFocus(View view) {
+        return canFocusHome(view) && view.requestFocus();
+    }
+
+    private View inlineEntry(int first, int alternate) {
+        if (!inlineControlCenterVisible()) return null;
+        View preferred = homeControlPanel.findViewById(first);
+        if (canFocusHome(preferred)) return preferred;
+        View fallback = homeControlPanel.findViewById(alternate);
+        if (canFocusHome(fallback)) return fallback;
+        for (int id : INLINE_BOTTOM_IDS) {
+            View button = homeControlPanel.findViewById(id);
+            if (canFocusHome(button)) return button;
+        }
+        return null;
+    }
+
+    private View upperHomeControl() {
+        if (inlineControlCenterVisible()) return inlineEntry(R.id.ccLauncher, R.id.ccSystem);
         View settings = findViewById(R.id.settingsButton);
-        boolean inline = inlineControlCenterVisible();
-        int up = View.NO_ID;
-        if (inline) {
-            up = R.id.ccSystem;
-            for (int id : new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay}) {
+        if (canFocusHome(settings)) return settings;
+        return canFocusHome(wifiButton) ? wifiButton : null;
+    }
+
+    private boolean focusUpperHomeControl() {
+        if (requestHomeFocus(upperHomeControl())) return true;
+        // A visibility change or disabled shortcut must not trap focus in the island.
+        if (inlineControlCenterVisible())
+            return requestHomeFocus(inlineEntry(R.id.ccSystem, R.id.ccLauncher));
+        return requestHomeFocus(wifiButton);
+    }
+
+    private View firstDockTile() {
+        return favoritesContainer == null || favoritesContainer.getChildCount() == 0
+                ? null : favoritesContainer.getChildAt(0);
+    }
+
+    private boolean islandActionable() {
+        return dynamicIsland != null && dynamicIsland.hasMediaControls();
+    }
+
+    private boolean focusIsland() {
+        return islandActionable() && dynamicIsland.focusAction();
+    }
+
+    private void focusIslandOrDock() {
+        if (!focusIsland()) requestHomeFocus(firstDockTile());
+    }
+
+    private boolean isInlineBottom(int id) {
+        if (!inlineControlCenterVisible()) return false;
+        for (int tileId : INLINE_BOTTOM_IDS) if (tileId == id) return true;
+        return false;
+    }
+
+    private void refreshHomeFocusLinks() {
+        if (favoritesContainer == null) return;
+        int firstDock = focusId(firstDockTile());
+        View settings = findViewById(R.id.settingsButton);
+        int island = islandActionable() ? dynamicIsland.getId() : View.NO_ID;
+        int upper = focusId(upperHomeControl());
+        int inlineBottom = focusId(inlineEntry(R.id.ccSystem, R.id.ccLauncher));
+        int up = HomeFocusRouting.dockUp(island, inlineBottom, upper);
+        int down = HomeFocusRouting.panelDown(island, firstDock);
+
+        if (inlineControlCenterVisible()) {
+            for (int id : INLINE_BOTTOM_IDS) {
                 View tile = homeControlPanel.findViewById(id);
-                if (tile != null) tile.setNextFocusDownId(firstDock);
+                if (tile != null) tile.setNextFocusDownId(HomeFocusRouting.first(down, id));
             }
-            if (dynamicIsland != null) dynamicIsland.setExitFocusId(R.id.ccLauncher);
-        } else if (topButtons != null && topButtons.getVisibility() == View.VISIBLE) {
-            if (settings != null && settings.getVisibility() == View.VISIBLE) up = R.id.settingsButton;
-            else if (wifiButton != null && wifiButton.getVisibility() == View.VISIBLE) up = R.id.wifiButton;
-            if (settings != null) settings.setNextFocusDownId(firstDock);
-            if (wifiButton != null) wifiButton.setNextFocusDownId(firstDock);
-            if (dynamicIsland != null) dynamicIsland.setExitFocusId(up == View.NO_ID ? firstDock : up);
-        } else if (dynamicIsland != null && dynamicIsland.getVisibility() == View.VISIBLE) {
-            up = dynamicIsland.getId();
-            dynamicIsland.setExitFocusId(firstDock);
         }
-        if (dynamicIsland != null && dynamicIsland.hasMediaControls()) {
-            up = dynamicIsland.getId();
-            dynamicIsland.setExitFocusId(firstDock);
+        if (settings != null) {
+            settings.setNextFocusDownId(HomeFocusRouting.first(down, settings.getId()));
+            settings.setNextFocusLeftId(HomeFocusRouting.first(focusId(wifiButton), island, settings.getId()));
         }
-        if (settings != null) settings.setNextFocusLeftId(dynamicIsland != null && dynamicIsland.hasMediaControls()
-                ? dynamicIsland.getId() : View.NO_ID);
+        if (wifiButton != null) {
+            wifiButton.setNextFocusDownId(HomeFocusRouting.first(down, wifiButton.getId()));
+            wifiButton.setNextFocusLeftId(HomeFocusRouting.first(island, wifiButton.getId()));
+            wifiButton.setNextFocusRightId(HomeFocusRouting.first(focusId(settings), wifiButton.getId()));
+        }
+        if (dynamicIsland != null) dynamicIsland.setHomeFocusLinks(upper, firstDock);
         for (int i = 0; i < favoritesContainer.getChildCount(); i++) {
-            favoritesContainer.getChildAt(i).setNextFocusUpId(up);
+            View tile = favoritesContainer.getChildAt(i);
+            tile.setNextFocusUpId(HomeFocusRouting.first(up, tile.getId()));
         }
     }
 
@@ -1661,15 +1726,21 @@ public class MainActivity extends Activity {
 
             View focused = getCurrentFocus();
             int id = focused == null ? 0 : focused.getId();
-            if (focused != null && focused.getParent() == favoritesContainer
-                    && code == KeyEvent.KEYCODE_DPAD_UP && dynamicIsland != null
-                    && dynamicIsland.hasMediaControls() && dynamicIsland.focusAction()) {
-                return true;
+            if (islandActionable() && dynamicIsland.hasFocus()) {
+                if (code == KeyEvent.KEYCODE_DPAD_UP
+                        || (code == KeyEvent.KEYCODE_DPAD_RIGHT && dynamicIsland.isRightmostAction(focused))) {
+                    focusUpperHomeControl();
+                    return true; // No available upper control: stay on the current media action.
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    requestHomeFocus(firstDockTile());
+                    return true;
+                }
             }
             if (focused != null && focused.getParent() == favoritesContainer
-                    && code == KeyEvent.KEYCODE_DPAD_UP && inlineControlCenterVisible()) {
-                View tile = homeControlPanel.findViewById(R.id.ccSystem);
-                if (tile != null) tile.requestFocus();
+                    && code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (!focusIsland() && !requestHomeFocus(inlineEntry(R.id.ccSystem, R.id.ccLauncher)))
+                    focusUpperHomeControl();
                 return true;
             }
             if (focused != null && focused.getParent() == favoritesContainer
@@ -1686,22 +1757,21 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
-            View cpBtn = findViewById(R.id.settingsButton);
-            boolean topShown = topButtons != null && topButtons.getVisibility() == View.VISIBLE;
-            boolean cpShown = topShown && cpBtn != null && cpBtn.getVisibility() == View.VISIBLE;
-            boolean wifiShown = topShown && wifiButton != null && wifiButton.getVisibility() == View.VISIBLE;
             if (id == R.id.wifiButton && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (cpShown) cpBtn.requestFocus();
+                requestHomeFocus(findViewById(R.id.settingsButton));
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_LEFT && id == R.id.settingsButton) {
-                if (wifiShown) wifiButton.requestFocus();
+                if (!requestHomeFocus(wifiButton)) focusIsland();
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && id == R.id.wifiButton) {
+                focusIsland();
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_DOWN
-                    && (id == R.id.wifiButton || id == R.id.settingsButton)) {
-                View first = favoritesContainer.getChildCount() > 0 ? favoritesContainer.getChildAt(0) : null;
-                if (first != null) first.requestFocus();
+                    && (id == R.id.wifiButton || id == R.id.settingsButton || isInlineBottom(id))) {
+                focusIslandOrDock();
                 return true;
             }
         }
