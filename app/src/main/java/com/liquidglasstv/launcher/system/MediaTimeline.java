@@ -33,9 +33,33 @@ public final class MediaTimeline {
         return selected && realTitle && (playing || sameRecordedMedia);
     }
 
-    /** Prefer genuine media only when it was observed no earlier than the selected app opening. */
+    /** A non-zero position explicitly reported by a paused/stopped player is a resume point,
+     * not proof of active playback. Only use it for the most recently opened selected app. */
+    public static boolean canRememberResumePoint(boolean selected, boolean realTitle,
+                                                 int playbackState, long reportedPosition,
+                                                 boolean sameOpenedApp) {
+        return selected && realTitle && sameOpenedApp && reportedPosition > 0
+                && (playbackState == PlaybackState.STATE_PAUSED || playbackState == PlaybackState.STATE_STOPPED);
+    }
+
+    /** The queue fallback is only the exact active item, never a guess at the next/first entry. */
+    public static boolean activeQueueItem(long activeId, long candidateId) {
+        return activeId != -1L && activeId == candidateId;
+    }
+
+    /** Failed/missing observations cannot erase a known timeline for the same selected media. */
+    public static long reportedOrKnown(long reported, long known, boolean sameMedia) {
+        return reported >= 0 ? reported : sameMedia ? known : -1;
+    }
+
+    /** For different apps, a newer explicit opening replaces older unrelated media. */
     public static boolean preferOpened(long openedAt, long mediaAt) {
-        return openedAt > 0 && (mediaAt <= 0 || openedAt > mediaAt);
+        return preferOpened(openedAt, mediaAt, false);
+    }
+
+    /** Reopening the same app is not a newer media item: retain its genuine last-media record. */
+    public static boolean preferOpened(long openedAt, long mediaAt, boolean sameApp) {
+        return openedAt > 0 && (mediaAt <= 0 || (!sameApp && openedAt > mediaAt));
     }
 
     /** An old session losing focus must not overwrite a newer selected app opening. */

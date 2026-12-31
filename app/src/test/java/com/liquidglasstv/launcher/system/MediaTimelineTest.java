@@ -40,6 +40,8 @@ public class MediaTimelineTest {
         assertFalse(MediaTimeline.preferOpened(100, 200));
         assertFalse(MediaTimeline.preferOpened(200, 200));
         assertFalse(MediaTimeline.preferOpened(0, 0));
+        assertFalse(MediaTimeline.preferOpened(200, 100, true));
+        assertTrue(MediaTimeline.preferOpened(200, 0, true));
         assertEquals(-1, MediaTimeline.progress(-1, -1));
     }
     @Test public void lateOldSessionCallbacksMustNotReplaceTheNewerOpening() {
@@ -48,6 +50,34 @@ public class MediaTimelineTest {
         assertTrue(MediaTimeline.mayRememberAfterOpening(200, 250, 100, true, false));
         assertTrue(MediaTimeline.mayRememberAfterOpening(200, 250, 100, false, true));
         assertTrue(MediaTimeline.mayRememberAfterOpening(0, 100, 100, false, false));
+    }
+    @Test public void resumePointRequiresSelectedOpenedAppAndActualNonzeroPosition() {
+        assertTrue(MediaTimeline.canRememberResumePoint(true, true, PlaybackState.STATE_PAUSED, 12000, true));
+        assertTrue(MediaTimeline.canRememberResumePoint(true, true, PlaybackState.STATE_STOPPED, 4000, true));
+        assertFalse(MediaTimeline.canRememberResumePoint(true, true, PlaybackState.STATE_PAUSED, 0, true));
+        assertFalse(MediaTimeline.canRememberResumePoint(true, true, PlaybackState.STATE_PAUSED, -1, true));
+        assertFalse(MediaTimeline.canRememberResumePoint(true, true, PlaybackState.STATE_PAUSED, 12000, false));
+        assertFalse(MediaTimeline.canRememberResumePoint(false, true, PlaybackState.STATE_PAUSED, 12000, true));
+        assertFalse(MediaTimeline.canRememberResumePoint(true, false, PlaybackState.STATE_PAUSED, 12000, true));
+    }
+    @Test public void queueMetadataMustMatchExactActiveId() {
+        assertTrue(MediaTimeline.activeQueueItem(8, 8));
+        assertFalse(MediaTimeline.activeQueueItem(8, 9));
+        assertFalse(MediaTimeline.activeQueueItem(-1, -1));
+    }
+    @Test public void additionalTokenMustBelongToAnOptedInPublisher() {
+        java.util.Set<String> selected = new java.util.HashSet<>(java.util.Arrays.asList("video.app", "music.app"));
+        assertTrue(MediaSessionSources.allowedOwner("video.app", "video.app", selected));
+        assertTrue(MediaSessionSources.allowedOwner("video.app", null, selected));
+        assertFalse(MediaSessionSources.allowedOwner("music.app", "video.app", selected));
+        assertFalse(MediaSessionSources.allowedOwner("other.app", "other.app", selected));
+        assertFalse(MediaSessionSources.allowedOwner("other.app", null, selected));
+    }
+    @Test public void partialMetadataPreservesOnlySameMediaTimeline() {
+        assertEquals(5000, MediaTimeline.reportedOrKnown(-1, 5000, true));
+        assertEquals(-1, MediaTimeline.reportedOrKnown(-1, 5000, false));
+        assertEquals(0, MediaTimeline.reportedOrKnown(0, 5000, true));
+        assertEquals(5300, MediaTimeline.reportedOrKnown(5300, 5000, true));
     }
     @Test public void cachedTimestampMustBeRecentAndNotFromFuture() {
         assertTrue(MediaTimeline.fresh(100, 200, 100));

@@ -16,7 +16,12 @@ Lite mode reduces the load from visual effects. The dedicated Speed Up Android t
 
 **Install LiquidGlassTV. Let the Home button open your world every evening.**
 
-Current release: 0.13.24 (build 215).
+Current release: 0.13.25 (build 216).
+
+## New in 0.13.25
+
+- Remote navigation: press Up from any island action or Right at the island's right edge to reach Control Center, and return using Down.
+- Improved preservation of actual media information from selected apps. Title and progress are displayed when the app provides them to Android; otherwise the recently opened app card is used.
 
 ## New in 0.13.24
 
