@@ -361,7 +361,7 @@ public class MainActivity extends Activity {
     private TextView settingsTitleRef;
     private TextView settingsSubtitleRef;
     private LinearLayout settingsContentRef;
-    private int settingsSectionRef = 0;
+    private final SettingsNavigation settingsNavigation = new SettingsNavigation();
     private TextView lineIcon;
     private TextView lineTemp;
     private TextView lineText;
@@ -391,10 +391,7 @@ public class MainActivity extends Activity {
     };
 
     private List<AppInfo> apps = new ArrayList<AppInfo>();
-    private boolean appsLoading = false;
-    private boolean appsReloadPending;
-    private boolean appsLoaded;
-    private boolean packagesChanged = true;
+    private AppsCoordinator appsCoordinator;
     private boolean packagesReceiverRegistered;
     private AppArtworkLoader appArtwork;
     private AlertDialog appsDialog;
@@ -402,11 +399,9 @@ public class MainActivity extends Activity {
     private AppGridModel.Filter appsFilter = AppGridModel.Filter.ALL;
     private final Map<AppGridModel.Filter, String> appGridSelections =
             new EnumMap<>(AppGridModel.Filter.class);
-    private final List<Runnable> appsCallbacks = new ArrayList<>();
-    private final ExecutorService appsExecutor = Executors.newSingleThreadExecutor();
     private final BroadcastReceiver packageChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            packagesChanged = true;
+            appsCoordinator().markPackagesChanged();
             iconCache.evictAll();
             if (appArtwork != null) appArtwork.invalidate();
             if (activityResumed) loadAppsAsync(null);
@@ -788,7 +783,7 @@ public class MainActivity extends Activity {
         maybeAutoCheckUpdates();
         if (settingsDialogOpen && CompanionBridge.available(this)) refreshSettingsSection();
         PhoneOptimizer.reconcileOnResume(this);
-        if (packagesChanged && !appsLoading) loadAppsAsync(null);
+        if (appsCoordinator().hasPendingPackageChanges() && !appsCoordinator().isLoading()) loadAppsAsync(null);
         handler.removeCallbacks(clockTick);
         handler.post(clockTick);
         startVolumeObserver();
@@ -1541,7 +1536,7 @@ public class MainActivity extends Activity {
     }
 
     private void openScreensaverSettings() {
-        settingsSectionRef = SettingsSection.GENERAL.ordinal();
+        settingsNavigation.select(SettingsSection.GENERAL.ordinal());
         showLauncherSettingsPanel();
     }
 
@@ -1603,8 +1598,8 @@ public class MainActivity extends Activity {
             homeReceiverRegistered = false;
         }
         launcherDialogs.dismissAll();
-        appsExecutor.shutdownNow();
-        appsCallbacks.clear();
+        appsCoordinator().close();
+        appsCoordinator().clearCallbacks();
         if (appArtwork != null) appArtwork.close();
         if (wallpaperLoader != null) wallpaperLoader.close();
         if (wallpaperPreviewLoader != null) wallpaperPreviewLoader.close();
@@ -1725,7 +1720,7 @@ public class MainActivity extends Activity {
     private void dismissActiveDialogs() {
         finishHomePreview(false, false);
         homeGeneration++;
-        appsCallbacks.clear();
+        appsCoordinator().clearCallbacks();
         if (closeControlCenter(true)) return;
         launcherDialogs.dismissAll();
         if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) hideAmbient();
@@ -2283,39 +2278,21 @@ public class MainActivity extends Activity {
         packagesReceiverRegistered = true;
     }
 
+    private AppsCoordinator appsCoordinator() {
+        if (appsCoordinator == null) appsCoordinator = new AppsCoordinator(handler);
+        return appsCoordinator;
+    }
+
     private void loadAppsAsync(final Runnable onDone) {
-        if (isFinishing() || isDestroyed() || appsExecutor.isShutdown()) return;
-        if (onDone != null) appsCallbacks.add(onDone);
-        if (appsLoading) {
-            appsReloadPending = true;
-            return;
-        }
-        if (packagesChanged) iconCache.evictAll();
-        packagesChanged = false;
-        appsLoading = true;
-        appsExecutor.execute(() -> {
-            List<AppInfo> loaded = null;
-            try {
-                loaded = loadApps();
-            } catch (RuntimeException e) {
-                android.util.Log.w("LiquidGlassTV", "Could not refresh apps", e);
-            }
-            final List<AppInfo> result = loaded;
-            handler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                appsLoading = false;
-                if (appsReloadPending || packagesChanged) {
-                    appsReloadPending = false;
-                    loadAppsAsync(null);
-                    return;
-                }
-                if (result != null) {
+        appsCoordinator().loadAppsAsync(onDone, this::loadApps,
+                () -> isFinishing() || isDestroyed(),
+                () -> iconCache.evictAll(),
+                result -> {
                     apps = result;
                     for (AppInfo app : apps) {
                         app.launchCount = prefs.getInt(KEY_LAUNCH_PREFIX + app.key, 0);
                         app.lastLaunchTime = prefs.getLong(KEY_LAST_LAUNCH_PREFIX + app.key, 0);
                     }
-                    appsLoaded = true;
                     if (!prefs.getBoolean(KEY_SEEDED, false)) {
                         for (AppInfo app : apps) {
                             if (favorites.size() >= 6) break;
@@ -2328,14 +2305,7 @@ public class MainActivity extends Activity {
                     }
                     renderFavorites();
                     if (refreshAppsDialog != null) refreshAppsDialog.run();
-                } else {
-                    packagesChanged = true;
-                }
-                List<Runnable> callbacks = new ArrayList<>(appsCallbacks);
-                appsCallbacks.clear();
-                for (Runnable callback : callbacks) callback.run();
-            });
-        });
+                });
     }
 
     private ApplicationCatalog applicationCatalog;
@@ -3355,7 +3325,7 @@ public class MainActivity extends Activity {
         settingsContentRef = body;
         String[] labels = settingsSections();
         final View[] rows = new View[labels.length];
-        final int[] selected = {Math.max(0, Math.min(labels.length - 1, settingsSectionRef))};
+        final int[] selected = {settingsNavigation.currentIndex()};
         final int[] lastFocusedRow = new int[labels.length];
         final Runnable rememberRight = () -> {
             int at = body.getFocusables(View.FOCUS_FORWARD).indexOf(body.findFocus());
@@ -3507,7 +3477,7 @@ public class MainActivity extends Activity {
         final View[] headers = new View[labels.length];
         final TextView[] chevrons = new TextView[labels.length];
         final LinearLayout[] bodies = new LinearLayout[labels.length];
-        final int[] open = {Math.max(0, Math.min(labels.length - 1, settingsSectionRef))};
+        final int[] open = {settingsNavigation.currentIndex()};
         final Runnable[] showOpen = new Runnable[1];
 
         for (int i = 0; i < labels.length; i++) {
@@ -3628,7 +3598,7 @@ public class MainActivity extends Activity {
             // Keep the focused row on refresh (for example after choosing a preset).
             java.util.ArrayList<View> before = settingsContentRef.getFocusables(View.FOCUS_FORWARD);
             int focusIndex = before.indexOf(settingsContentRef.findFocus());
-            renderSettingsSection(settingsSectionRef, settingsTitleRef, settingsSubtitleRef,
+            renderSettingsSection(settingsNavigation.currentIndex(), settingsTitleRef, settingsSubtitleRef,
                     settingsContentRef, settingsPanelDialog);
             java.util.ArrayList<View> after = settingsContentRef.getFocusables(View.FOCUS_FORWARD);
             if (focusIndex >= 0 && !after.isEmpty()) after.get(Math.min(focusIndex, after.size() - 1)).requestFocus();
@@ -3748,7 +3718,7 @@ public class MainActivity extends Activity {
                 : settingsContentRef.getFocusables(View.FOCUS_FORWARD).indexOf(row);
         VisualPreviewDraft draft = new VisualPreviewDraft(key, selection, previous, next, value);
         if (previewReset) draft.move(1);
-        HomePreview session = new HomePreview(draft, dialog, settingsSectionRef, rowIndex,
+        HomePreview session = new HomePreview(draft, dialog, settingsNavigation.currentIndex(), rowIndex,
                 previewName(key, name), format, commit);
         homePreview = session;
         // Keeping the existing dialog instance preserves section, scroll and navigation state.
@@ -4283,7 +4253,7 @@ public class MainActivity extends Activity {
 
     private void renderSettingsSection(int section, TextView title, TextView subtitle,
                                        final LinearLayout content, final AlertDialog dialog) {
-        settingsSectionRef = section;
+        settingsNavigation.select(section);
         SettingsSection currentSection = SettingsSection.at(section);
         title.setText(currentSection.title);
         subtitle.setText(currentSection.subtitle);
@@ -5108,7 +5078,7 @@ public class MainActivity extends Activity {
         if (postUpdateOverlay == null || isFinishing() || isDestroyed()) return;
         View overlay=postUpdateOverlay;postUpdateOverlay=null;
         if(overlay.getParent() instanceof ViewGroup)((ViewGroup)overlay.getParent()).removeView(overlay);
-        if (appsLoaded) UpdateCompletionReceiver.initialized(this);
+        if (appsCoordinator().isLoaded()) UpdateCompletionReceiver.initialized(this);
         if(favoritesContainer!=null&&favoritesContainer.getChildCount()>0)favoritesContainer.getChildAt(0).requestFocus();
     }
 
@@ -6677,8 +6647,8 @@ public class MainActivity extends Activity {
 
     private void showAppsGrid() {
         if (appsDialog != null && appsDialog.isShowing()) return;
-        if (!appsLoaded && appsLoading) {
-            appsCallbacks.add(() -> {
+        if (!appsCoordinator().isLoaded() && appsCoordinator().isLoading()) {
+            appsCoordinator().whenLoaded(() -> {
                 if (activityResumed) showAppsGrid();
             });
             return;
