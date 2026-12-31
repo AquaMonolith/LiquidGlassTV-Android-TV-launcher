@@ -190,9 +190,9 @@ public class MainActivity extends Activity {
     private static final String KEY_CUSTOM_WP_APPLIED = "custom_wp_applied";
     private static final String KEY_COLOR = "color";
     private static final String KEY_SEEDED = "seeded";
-    private static final String KEY_NIGHT_DIM = "night_dim";
-    private static final String KEY_AMBIENT = "ambient_on";
-    private static final String KEY_DISPLAY_TYPE = "display_type";
+    static final String KEY_NIGHT_DIM = "night_dim";
+    static final String KEY_AMBIENT = "ambient_on";
+    static final String KEY_DISPLAY_TYPE = "display_type";
     private static final String KEY_AMBIENT_DELAY = "ambient_delay";
     private static final String KEY_CLOCK_24 = "clock_24";
     private static final String KEY_CLOCK_SIZE = "clock_size_sp";
@@ -219,7 +219,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SHOW_CONTROL_PANEL = "show_control_panel";
     static final String KEY_GARLAND = "new_year_garland";
     static final String KEY_TREE = "new_year_tree";
-    private static final String KEY_LANG = "app_lang";
+    static final String KEY_LANG = "app_lang";
     static final String KEY_DOCK_LABELS = "dock_labels";
     static final String KEY_DOCK_SIZE = "dock_size_dp";
     private static final String KEY_DOCK_BOTTOM = "dock_bottom_dp"; // legacy migration only
@@ -4169,7 +4169,7 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    private void settingsNote(LinearLayout card, String message) {
+    void settingsNote(LinearLayout card, String message) {
         TextView note = new TextView(this);
         note.setText(VisibleText.normalize(message));
         note.setTextSize(13);
@@ -4356,37 +4356,17 @@ public class MainActivity extends Activity {
                     this::applyGraphicsMode, () -> showOptimizerGuide(0));
 
         } else if (currentSection == SettingsSection.GENERAL) {
-            LinearLayout screensaver = settingsGroup(content, getString(R.string.settings_screensaver));
-            settingsSwitch(screensaver, getString(R.string.settings_screensaver), R.drawable.ic_tab_clock, KEY_AMBIENT, true);
-            settingsStringChooser(screensaver, getString(R.string.display_type_title), KEY_DISPLAY_TYPE, "standard",
-                    new String[]{"standard", "oled", "unknown"},
-                    new String[]{getString(R.string.settings_display_standard), getString(R.string.settings_display_oled),
-                        getString(R.string.settings_display_unknown)}, this::scheduleAmbient);
-            settingsNote(screensaver, getString(R.string.settings_display_explanation));
-            settingsRow(screensaver, getString(R.string.settings_screensaver_delay), ambientDelayLabel(),
-                    R.drawable.ic_tab_clock, true, dialog, this::showAmbientDelayDialog);
-            settingsSwitch(screensaver, getString(R.string.lgt_095), R.drawable.ic_tab_home, KEY_NIGHT_DIM, false);
-
-            LinearLayout basic = settingsGroup(content, getString(R.string.settings_general));
-            settingsRow(basic, getString(R.string.web_settings), webSettingsSession != null && webSettingsSession.isOpen()
-                            ? getString(R.string.web_active) : null, R.drawable.ic_tab_home, true, dialog, this::showWebSettings);
-            settingsStringChooser(basic, getString(R.string.lang_title), KEY_LANG, "system",
-                    new String[]{"system", "ru", "en"},
-                    new String[]{getString(R.string.lang_system), getString(R.string.lang_ru), getString(R.string.lang_en)},
-                    this::recreate);
-            settingsRow(basic, getString(R.string.lgt_107), receiverName(), R.drawable.ic_cc_airplay, true,
-                    dialog, this::showReceiverNameDialog);
-            settingsRow(basic, getString(R.string.lgt_110), null, R.drawable.ic_cc_settings, true, dialog, () -> {
-                try {
-                    Intent info = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                    info.setData(Uri.parse("package:" + getPackageName()));
-                    startActivity(info);
-                } catch (Exception ignored) {}
-            });
-            LinearLayout data = settingsGroup(content, getString(R.string.settings_data));
-            settingsNote(data, getString(R.string.auto_backup_note));
-            settingsRow(data, getString(R.string.settings_backup), null, R.drawable.ic_tab_info, false, dialog, this::backupSettings);
-            settingsRow(data, getString(R.string.settings_restore), null, R.drawable.ic_tab_info, false, dialog, this::restoreSettings);
+            SettingsContentSections.renderGeneral(this, content, dialog,
+                    ambientDelayLabel(), webSettingsSession != null && webSettingsSession.isOpen(),
+                    receiverName(), this::scheduleAmbient, this::showAmbientDelayDialog,
+                    this::showWebSettings, this::recreate, this::showReceiverNameDialog,
+                    () -> {
+                        try {
+                            Intent info = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                            info.setData(Uri.parse("package:" + getPackageName()));
+                            startActivity(info);
+                        } catch (Exception ignored) {}
+                    }, this::backupSettings, this::restoreSettings);
         } else {
             SettingsContentSections.renderAbout(this, content, dialog, APP_VERSION,
                     () -> GlassToast.makeText(this, getString(R.string.app_name) + " " + APP_VERSION

@@ -101,4 +101,46 @@ final class SettingsContentSections {
                 R.drawable.ic_cc_memory, true, dialog, openOptimizer);
     }
 
+    static void renderGeneral(MainActivity host, LinearLayout content, AlertDialog dialog,
+                              String screensaverDelay, boolean webSettingsActive,
+                              String receiverName, Runnable scheduleAmbient, Runnable showDelay,
+                              Runnable showWebSettings, Runnable changeLanguage, Runnable showReceiverName,
+                              Runnable openAppDetails, Runnable backupSettings, Runnable restoreSettings) {
+        LinearLayout screensaver = host.settingsGroup(content, host.getString(R.string.settings_screensaver));
+        host.settingsSwitch(screensaver, host.getString(R.string.settings_screensaver),
+                R.drawable.ic_tab_clock, MainActivity.KEY_AMBIENT, true);
+        host.settingsStringChooser(screensaver, host.getString(R.string.display_type_title),
+                MainActivity.KEY_DISPLAY_TYPE, "standard",
+                new String[]{"standard", "oled", "unknown"},
+                new String[]{host.getString(R.string.settings_display_standard),
+                        host.getString(R.string.settings_display_oled),
+                        host.getString(R.string.settings_display_unknown)}, scheduleAmbient);
+        host.settingsNote(screensaver, host.getString(R.string.settings_display_explanation));
+        host.settingsRow(screensaver, host.getString(R.string.settings_screensaver_delay),
+                screensaverDelay, R.drawable.ic_tab_clock, true, dialog, showDelay);
+        host.settingsSwitch(screensaver, host.getString(R.string.lgt_095),
+                R.drawable.ic_tab_home, MainActivity.KEY_NIGHT_DIM, false);
+
+        LinearLayout general = host.settingsGroup(content, host.getString(R.string.settings_general));
+        host.settingsRow(general, host.getString(R.string.web_settings),
+                webSettingsActive ? host.getString(R.string.web_active) : null,
+                R.drawable.ic_tab_home, true, dialog, showWebSettings);
+        host.settingsStringChooser(general, host.getString(R.string.lang_title),
+                MainActivity.KEY_LANG, "system",
+                new String[]{"system", "ru", "en"},
+                new String[]{host.getString(R.string.lang_system), host.getString(R.string.lang_ru),
+                        host.getString(R.string.lang_en)}, changeLanguage);
+        host.settingsRow(general, host.getString(R.string.lgt_107), receiverName,
+                R.drawable.ic_cc_airplay, true, dialog, showReceiverName);
+        host.settingsRow(general, host.getString(R.string.lgt_110), null,
+                R.drawable.ic_cc_settings, true, dialog, openAppDetails);
+
+        LinearLayout data = host.settingsGroup(content, host.getString(R.string.settings_data));
+        host.settingsNote(data, host.getString(R.string.auto_backup_note));
+        host.settingsRow(data, host.getString(R.string.settings_backup), null,
+                R.drawable.ic_tab_info, false, dialog, backupSettings);
+        host.settingsRow(data, host.getString(R.string.settings_restore), null,
+                R.drawable.ic_tab_info, false, dialog, restoreSettings);
+    }
+
 }
