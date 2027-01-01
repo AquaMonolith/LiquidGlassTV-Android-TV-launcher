@@ -18,6 +18,13 @@ jobs:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: refs/heads/main
+          path: .tv-base
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,8 +33,10 @@ jobs:
         with:
           packages: 'platform-tools'
           log-accepted-android-sdk-licenses: 'false'
-      - name: Build debug APK
+      - name: Build shipped 0.13.25 debug APK
+        working-directory: .tv-base
         run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.base.sha }}"
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
           ./gradlew :app:assembleDebug --no-daemon
       - name: Start official Android TV emulator
@@ -57,7 +66,7 @@ jobs:
           adb shell input keyevent 82
       - name: Exercise actual remote navigation and preview
         run: |
-          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb install .tv-base/app/build/outputs/apk/debug/app-debug.apk
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
@@ -74,7 +83,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pr23-tv-smoke-evidence
+          name: pr23-tv-baseline-evidence
           path: |
             ${{ runner.temp }}/emulator.log
             ${{ runner.temp }}/tv-logcat.txt
