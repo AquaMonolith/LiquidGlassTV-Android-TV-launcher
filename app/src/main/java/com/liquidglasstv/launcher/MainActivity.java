@@ -1,5 +1,7 @@
 package com.liquidglasstv.launcher;
 
+import static com.liquidglasstv.launcher.HomeVisualSettings.*;
+
 import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
@@ -78,7 +80,6 @@ import com.liquidglasstv.launcher.ui.AppArtworkLoader;
 import com.liquidglasstv.launcher.ui.AppGridModel;
 import com.liquidglasstv.launcher.ui.DockOrderEdit;
 import com.liquidglasstv.launcher.ui.DockMenuConfirm;
-import com.liquidglasstv.launcher.ui.VisualPreviewDraft;
 import com.liquidglasstv.launcher.ui.DynamicIslandView;
 import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
@@ -196,45 +197,20 @@ public class MainActivity extends Activity {
     static final String KEY_AMBIENT = "ambient_on";
     static final String KEY_AMBIENT_BEHAVIOR = "display_type";
     private static final String KEY_AMBIENT_DELAY = "ambient_delay";
-    private static final String KEY_CLOCK_24 = "clock_24";
-    private static final String KEY_CLOCK_SIZE = "clock_size_sp";
-    private static final String KEY_CLOCK_STYLE = "clock_style";
-    private static final String KEY_HOME_LAYOUT = "home_layout";
-    static final String KEY_GLASS_OPACITY = "glass_opacity";
-    static final String KEY_GLASS_ADAPTIVE = "glass_adaptive";
-    private static final String KEY_CLOCK_WEIGHT = "clock_weight";
-    private static final String KEY_SHOW_DATE = "show_date";
     static final String KEY_SLIDESHOW = "slideshow";
     private static final String KEY_SLIDESHOW_SET = "slideshow_set";
     static final String KEY_SLIDESHOW_INTERVAL = "slideshow_interval";
     private static final String KEY_WEATHER_MODE = "weather_mode";
-    private static final String KEY_WEATHER_STYLE = "weather_style";
     private static final String KEY_WEATHER_VALUE = "weather_value";
     private static final String KEY_WEATHER_LABEL = "weather_label";
     private static final String KEY_WEATHER_CACHE = "weather_cache";
     private static final String KEY_WEATHER_CACHE_COORDS = "weather_cache_coords";
     private static final String KEY_WEATHER_CACHE_TIME = "weather_cache_time";
-    private static final String KEY_SHOW_WEATHER = "show_weather";
-    private static final String KEY_SHOW_GREETING = "show_greeting";
-    private static final String KEY_SHOW_CLOCK = "show_clock";
-    private static final String KEY_SHOW_WIFI = "show_wifi";
-    private static final String KEY_SHOW_CONTROL_PANEL = "show_control_panel";
-    static final String KEY_GARLAND = "new_year_garland";
-    static final String KEY_TREE = "new_year_tree";
     static final String KEY_LANG = "app_lang";
-    static final String KEY_DOCK_LABELS = "dock_labels";
-    static final String KEY_DOCK_SIZE = "dock_size_dp";
     private static final String KEY_DOCK_BOTTOM = "dock_bottom_dp"; // legacy migration only
-    static final String KEY_DOCK_X = "dock_pos_x_pct";
-    static final String KEY_DOCK_Y = "dock_pos_y_pct";
     private static final String KEY_DOCK_Y_BASELINE = "migrated_dock_y_baseline_v1";
-    private static final String KEY_CLOCK_X = "clock_pos_x_pct";
-    private static final String KEY_CLOCK_Y = "clock_pos_y_pct";
-    private static final String KEY_WEATHER_X = "weather_pos_x_pct";
-    private static final String KEY_WEATHER_Y_PERCENT = "weather_pos_y_pct";
     private static final String KEY_HOME_POSITIONS_V2 = "migrated_display_positions_v2";
     private static final String KEY_CENTER_OFFSET = "center_offset_dp";
-    private static final String KEY_WEATHER_SIZE = "weather_size_pct";
     private static final int WEATHER_SIZE_MIN = WeatherEffectPolicy.SIZE_MIN;
     private static final int WEATHER_SIZE_DEFAULT = WeatherEffectPolicy.SIZE_DEFAULT;
     private static final int WEATHER_SIZE_MAX = WeatherEffectPolicy.SIZE_MAX;
@@ -793,7 +769,7 @@ public class MainActivity extends Activity {
             handler.postDelayed(hubBackgroundCleanup, ControlCenterHomeTransition.BACKGROUND_GRACE_MS);
         }
         if (dynamicIsland != null) dynamicIsland.pauseTicker();
-        finishHomePreview(false, false);
+        homePreviewController.finish(false, false);
         if (dockContextDialog != null) dockContextDialog.dismiss();
         super.onPause();
         handler.removeCallbacks(clockTick);
@@ -1629,7 +1605,7 @@ public class MainActivity extends Activity {
         hubHome.clear();
         handler.removeCallbacks(updateCheckTick);
         weatherFetchGeneration.incrementAndGet();
-        finishHomePreview(false, false);
+        homePreviewController.finish(false, false);
         webSessionGeneration++;
         webProjectionPending = false;
         stopWebSettings();
@@ -1667,7 +1643,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (handleHomePreviewKey(event)) return true;
+        if (homePreviewController.handleKey(event)) return true;
         int powerKey = event.getKeyCode();
         if (powerKey == KeyEvent.KEYCODE_HOME) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) dismissActiveDialogs();
@@ -1752,7 +1728,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (homePreview != null) finishHomePreview(false, true);
+        if (homePreviewController.active()) homePreviewController.finish(false, true);
         else closeControlCenter(false);
     }
 
@@ -1775,7 +1751,7 @@ public class MainActivity extends Activity {
     }
 
     private void dismissActiveDialogs() {
-        finishHomePreview(false, false);
+        homePreviewController.finish(false, false);
         homeGeneration++;
         appsCoordinator().clearCallbacks();
         if (closeControlCenter(true)) return;
@@ -2096,7 +2072,7 @@ public class MainActivity extends Activity {
     private void migrateHomePositions(int width, int height, int clockW, int clockH,
                                       int weatherW, int weatherH, float weatherScale,
                                       int dockW, int dockH) {
-        if (homePreview != null || prefs.getBoolean(KEY_HOME_POSITIONS_V2, false)) return;
+        if (homePreviewController.active() || prefs.getBoolean(KEY_HOME_POSITIONS_V2, false)) return;
         boolean custom = prefs.getBoolean("home_layout_custom_positions", false);
         SharedPreferences.Editor editor = prefs.edit();
         int oldClockY = prefs.getInt(KEY_CENTER_OFFSET, 0);
@@ -2135,7 +2111,7 @@ public class MainActivity extends Activity {
     }
 
     private void migrateDockBaseline(int displayHeight, int oldDockHeight, int dockHeight) {
-        if (homePreview != null || prefs.getBoolean(KEY_DOCK_Y_BASELINE, false)) return;
+        if (homePreviewController.active() || prefs.getBoolean(KEY_DOCK_Y_BASELINE, false)) return;
         SharedPreferences.Editor editor = prefs.edit();
         if (prefs.contains(KEY_DOCK_Y)) {
             int oldPercent = prefs.getInt(KEY_DOCK_Y, DockGeometry.legacyDefaultPercent(homeLayout()));
@@ -2778,7 +2754,7 @@ public class MainActivity extends Activity {
                         // acquisition, not on every settings-preview rebuild. It runs in
                         // all graphics modes, but not when reduced motion disables animation.
                         if (DockGeometry.startFocusReflection(hasFocus, animOn, rebuildingDock,
-                                homePreview != null, hasWindowFocus(), v.getParent() == favoritesContainer)) {
+                                homePreviewController.active(), hasWindowFocus(), v.getParent() == favoritesContainer)) {
                             edge.triggerSweep();
                         }
                         if (hasFocus) frame.setTranslationX(0f);
@@ -3456,7 +3432,7 @@ public class MainActivity extends Activity {
         restart.setOnClickListener(v -> { dialog.dismiss(); recreate(); });
         update.run();
         dialog.setOnDismissListener(d -> {
-            if (homePreview != null && homePreview.dialog == dialog) finishHomePreview(false, false);
+            if (homePreviewController.belongsTo(dialog)) homePreviewController.finish(false, false);
             settingsDialogOpen = false;
             settingsPanelDialog = null;
             resumeEffectsAfterDialog();
@@ -3464,7 +3440,7 @@ public class MainActivity extends Activity {
         });
         final boolean[] sidebarBack = {false};
         dialog.setOnKeyListener((d, code, event) -> {
-            if (handleHomePreviewKey(event)) return true;
+            if (homePreviewController.handleKey(event)) return true;
             if (handleInlineEditBack(event)) return true;
             if (sidebarBack[0] && code == KeyEvent.KEYCODE_BACK) {
                 if (event.getAction() == KeyEvent.ACTION_UP) sidebarBack[0] = false;
@@ -3513,7 +3489,7 @@ public class MainActivity extends Activity {
         lastModalDialog = dialog;
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override public void onDismiss(DialogInterface d) {
-                if (homePreview != null && homePreview.dialog == dialog) finishHomePreview(false, false);
+                if (homePreviewController.belongsTo(dialog)) homePreviewController.finish(false, false);
                 settingsDialogOpen = false;
                 settingsPanelDialog = null;
                 resumeEffectsAfterDialog();
@@ -3522,7 +3498,7 @@ public class MainActivity extends Activity {
         });
         dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
             @Override public boolean onKey(DialogInterface d, int code, KeyEvent event) {
-                if (handleHomePreviewKey(event)) return true;
+                if (homePreviewController.handleKey(event)) return true;
                 if (handleInlineEditBack(event)) return true;
                 if (event.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_HOME) {
                     dismissActiveDialogs();
@@ -3681,7 +3657,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSettingsSection() {
-        if (homePreview != null) return;
+        if (homePreviewController.active()) return;
         if (settingsPanelDialog != null && settingsPanelDialog.isShowing()
                 && settingsTitleRef != null && settingsSubtitleRef != null && settingsContentRef != null) {
             // Keep the focused row on refresh (for example after choosing a preset).
@@ -3714,157 +3690,50 @@ public class MainActivity extends Activity {
         return n + " " + word;
     }
 
-    private static final String PREVIEW_RESET_POSITIONS = "@reset_home_positions";
+    private final HomeSettingsPreviewController homePreviewController =
+            new HomeSettingsPreviewController(this, new HomeSettingsPreviewController.Host() {
+                @Override public boolean isResumed() { return activityResumed; }
+                @Override public boolean isCurrentDialog(AlertDialog dialog) { return settingsPanelDialog == dialog; }
+                @Override public void cancelInlineEdit() {
+                    if (inlineEditCancel != null) inlineEditCancel.run();
+                }
+                @Override public void resumeEffects() { resumeEffectsAfterDialog(); }
+                @Override public void pauseEffects() { pauseEffectsForDialog(); }
+                @Override public int contentWidthPx() { return MainActivity.this.contentWidthPx(); }
+                @Override public Drawable glassSurface(int radius, int opacity) {
+                    return MainActivity.this.glassSurface(radius, opacity);
+                }
+                @Override public boolean captureBeforeChange() { return captureBeforeUiChange(); }
+                @Override public void applyAppearance(String key) { applyPreviewAppearance(key); }
+                @Override public void dismissDialogs() { dismissActiveDialogs(); }
+                @Override public LinearLayout restoreSection(int section, AlertDialog dialog) {
+                    if (settingsContentRef == null || settingsTitleRef == null || settingsSubtitleRef == null)
+                        return null;
+                    renderSettingsSection(section, settingsTitleRef, settingsSubtitleRef, settingsContentRef, dialog);
+                    return settingsContentRef;
+                }
+                @Override public void scheduleAmbient() { MainActivity.this.scheduleAmbient(); }
+            });
 
-    private final class HomePreview {
-        final VisualPreviewDraft draft;
-        final AlertDialog dialog;
-        final int section, rowIndex;
-        final String name;
-        final java.util.function.IntFunction<String> format;
-        final java.util.function.IntConsumer commit;
-        final DockMenuConfirm confirm = new DockMenuConfirm();
-        final boolean vertical;
-        LinearLayout hint;
-        TextView value;
-        boolean backDown;
-        HomePreview(VisualPreviewDraft draft, AlertDialog dialog, int section, int rowIndex,
-                    String name, java.util.function.IntFunction<String> format,
-                    java.util.function.IntConsumer commit) {
-            this.draft = draft;
-            this.dialog = dialog;
-            this.section = section;
-            this.rowIndex = rowIndex;
-            this.name = name;
-            this.format = format;
-            this.commit = commit;
-            String key = draft.key();
-            this.vertical = KEY_CLOCK_Y.equals(key) || KEY_WEATHER_Y_PERCENT.equals(key)
-                    || KEY_DOCK_Y.equals(key);
-        }
-    }
-
-    private HomePreview homePreview;
-
-    private boolean homePositionKey(String key) {
-        return KEY_CLOCK_X.equals(key) || KEY_CLOCK_Y.equals(key) || KEY_WEATHER_X.equals(key)
-                || KEY_WEATHER_Y_PERCENT.equals(key) || KEY_DOCK_X.equals(key) || KEY_DOCK_Y.equals(key);
-    }
-
-    private boolean isHomeVisualKey(String key) {
-        return homePositionKey(key) || KEY_HOME_LAYOUT.equals(key) || KEY_CLOCK_STYLE.equals(key)
-                || KEY_CLOCK_WEIGHT.equals(key) || KEY_CLOCK_SIZE.equals(key) || KEY_CLOCK_24.equals(key)
-                || KEY_WEATHER_STYLE.equals(key) || KEY_WEATHER_SIZE.equals(key) || KEY_DOCK_SIZE.equals(key)
-                || KEY_DOCK_LABELS.equals(key) || KEY_GLASS_OPACITY.equals(key)
-                || KEY_GLASS_ADAPTIVE.equals(key) || KEY_SHOW_CLOCK.equals(key)
-                || KEY_SHOW_GREETING.equals(key) || KEY_SHOW_DATE.equals(key)
-                || KEY_SHOW_WEATHER.equals(key) || KEY_SHOW_WIFI.equals(key)
-                || KEY_SHOW_CONTROL_PANEL.equals(key) || KEY_GARLAND.equals(key) || KEY_TREE.equals(key);
-    }
-
-    /** Read actual home appearance without ever writing draft values to SharedPreferences. */
     private int visualInt(String key, int fallback) {
-        HomePreview preview = homePreview;
-        if (preview == null) return prefs.getInt(key, fallback);
-        VisualPreviewDraft draft = preview.draft;
-        boolean presetDefaults = draft.matches(KEY_HOME_LAYOUT) && draft.changed();
-        boolean positionDefaults = presetDefaults
-                || (draft.matches(PREVIEW_RESET_POSITIONS) && draft.changed());
-        // Preset confirmation also resets custom clock/dock sizes; preview the same geometry.
-        if ((positionDefaults && homePositionKey(key))
-                || (presetDefaults && (KEY_CLOCK_SIZE.equals(key) || KEY_DOCK_SIZE.equals(key)))) {
-            return fallback;
-        }
-        return (Integer) draft.resolve(key, prefs.getInt(key, fallback));
+        return homePreviewController.visualInt(prefs, key, fallback);
     }
 
     private boolean visualBoolean(String key, boolean fallback) {
-        return homePreview == null ? prefs.getBoolean(key, fallback)
-                : (Boolean) homePreview.draft.resolve(key, prefs.getBoolean(key, fallback));
+        return homePreviewController.visualBoolean(prefs, key, fallback);
     }
 
     private String visualString(String key, String fallback) {
-        return homePreview == null ? prefs.getString(key, fallback)
-                : (String) homePreview.draft.resolve(key, prefs.getString(key, fallback));
-    }
-
-    private String previewName(String key, String name) {
-        if (KEY_CLOCK_X.equals(key) || KEY_CLOCK_Y.equals(key)) return getString(R.string.lgt_076) + " — " + name;
-        if (KEY_WEATHER_X.equals(key) || KEY_WEATHER_Y_PERCENT.equals(key)) return getString(R.string.lgt_040) + " — " + name;
-        if (KEY_DOCK_X.equals(key) || KEY_DOCK_Y.equals(key)) return getString(R.string.lgt_041) + " — " + name;
-        return name;
+        return homePreviewController.visualString(prefs, key, fallback);
     }
 
     private void beginHomePreview(View row, String name, String key, int selection,
                                   java.util.function.IntUnaryOperator previous, java.util.function.IntUnaryOperator next,
                                   java.util.function.IntFunction<String> format, java.util.function.IntFunction<Object> value,
                                   java.util.function.IntConsumer commit, boolean previewReset) {
-        AlertDialog dialog = settingsPanelDialog;
-        if (homePreview != null || dialog == null || !dialog.isShowing() || !activityResumed
-                || !(rootView instanceof FrameLayout)) return;
-        if (inlineEditCancel != null) inlineEditCancel.run();
-        int rowIndex = settingsContentRef == null ? -1
-                : settingsContentRef.getFocusables(View.FOCUS_FORWARD).indexOf(row);
-        VisualPreviewDraft draft = new VisualPreviewDraft(key, selection, previous, next, value);
-        if (previewReset) draft.move(1);
-        HomePreview session = new HomePreview(draft, dialog, settingsNavigation.currentIndex(), rowIndex,
-                previewName(key, name), format, commit);
-        homePreview = session;
-        // Keeping the existing dialog instance preserves section, scroll and navigation state.
-        // hide() removes its entire window content including dimming, without dismissing it.
-        dialog.hide();
-        resumeEffectsAfterDialog();
-
-        LinearLayout hint = new LinearLayout(this);
-        hint.setOrientation(LinearLayout.VERTICAL);
-        hint.setGravity(Gravity.CENTER_HORIZONTAL);
-        hint.setPadding(dpToPx(18), dpToPx(10), dpToPx(18), dpToPx(9));
-        hint.setBackground(glassSurface(18, 92));
-        hint.setFocusable(false);
-        hint.setClickable(false);
-        hint.setElevation(dpToPx(64));
-        TextView valueText = new TextView(this);
-        valueText.setGravity(Gravity.CENTER);
-        valueText.setTextSize(17);
-        valueText.setTextColor(0xFFF9FCFF);
-        valueText.setTypeface(null, Typeface.BOLD);
-        valueText.setMaxWidth(Math.min(dpToPx(560), Math.max(dpToPx(150), contentWidthPx() - dpToPx(40))));
-        hint.addView(valueText, new LinearLayout.LayoutParams(-2, -2));
-        TextView controls = new TextView(this);
-        controls.setGravity(Gravity.CENTER);
-        controls.setTextColor(0xFFD8E6F3);
-        controls.setTextSize(12);
-        controls.setMaxWidth(valueText.getMaxWidth());
-        controls.setPadding(0, dpToPx(4), 0, 0);
-        controls.setText(session.vertical ? R.string.home_preview_controls_vertical : R.string.home_preview_controls);
-        hint.addView(controls, new LinearLayout.LayoutParams(-2, -2));
-        session.hint = hint;
-        session.value = valueText;
-        int gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        // Clock/weather often occupy the upper area; keep their hint away from it.
-        if (KEY_CLOCK_X.equals(key) || KEY_CLOCK_Y.equals(key) || KEY_CLOCK_SIZE.equals(key)
-                || KEY_CLOCK_STYLE.equals(key) || KEY_CLOCK_WEIGHT.equals(key) || KEY_CLOCK_24.equals(key)
-                || KEY_WEATHER_X.equals(key) || KEY_WEATHER_Y_PERCENT.equals(key)
-                || KEY_WEATHER_SIZE.equals(key) || KEY_WEATHER_STYLE.equals(key)) {
-            gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        }
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, gravity);
-        lp.setMargins(dpToPx(12), dpToPx(20), dpToPx(12), dpToPx(20));
-        ((FrameLayout) rootView).addView(hint, lp);
-        redrawHomePreview(session);
-        if (KEY_DOCK_LABELS.equals(key) && favoritesContainer != null) {
-            // The label is intentionally focus-only; make one dock app focused in this preview.
-            rootView.post(() -> {
-                if (homePreview == session && favoritesContainer.getChildCount() > 0
-                        && !favoritesContainer.hasFocus()) favoritesContainer.getChildAt(0).requestFocus();
-            });
-        }
-    }
-
-    private void redrawHomePreview(HomePreview session) {
-        if (homePreview != session) return;
-        applyPreviewAppearance(session.draft.key());
-        session.value.setText(VisibleText.normalize(session.name + " — " + session.format.apply(session.draft.selection())));
+        homePreviewController.begin(rootView, favoritesContainer, settingsPanelDialog, settingsContentRef,
+                settingsNavigation.currentIndex(), row, name, key, selection, previous, next,
+                format, value, commit, previewReset);
     }
 
     /** The same actual rendering paths used for persisted settings read a temporary value. */
@@ -3879,7 +3748,7 @@ public class MainActivity extends Activity {
             applyGarland();
         } else if (KEY_TREE.equals(key)) {
             applyTree();
-        } else if (homePositionKey(key) || PREVIEW_RESET_POSITIONS.equals(key) || KEY_WEATHER_SIZE.equals(key)) {
+        } else if (HomeVisualSettings.homePositionKey(key) || HomeVisualSettings.PREVIEW_RESET_POSITIONS.equals(key) || KEY_WEATHER_SIZE.equals(key)) {
             requestHomeLayout();
         } else {
             applyHomeVisibility();
@@ -3890,39 +3759,6 @@ public class MainActivity extends Activity {
             if (activityResumed) clockTick.run();
             requestHomeLayout();
         }
-    }
-
-    private boolean handleHomePreviewKey(KeyEvent event) {
-        HomePreview session = homePreview;
-        if (session == null) return false;
-        int code = event.getKeyCode();
-        if (code == KeyEvent.KEYCODE_POWER || code == KeyEvent.KEYCODE_TV_POWER
-                || code == KeyEvent.KEYCODE_SLEEP || code == KeyEvent.KEYCODE_WAKEUP
-                || code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
-                || code == KeyEvent.KEYCODE_VOLUME_MUTE) return false;
-        if (code == KeyEvent.KEYCODE_HOME) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) dismissActiveDialogs();
-            return true;
-        }
-        if (code == KeyEvent.KEYCODE_BACK) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) session.backDown = true;
-            else if (event.getAction() == KeyEvent.ACTION_UP && session.backDown && !event.isCanceled())
-                finishHomePreview(false, true);
-            return true;
-        }
-        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
-                || code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_BUTTON_A) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) session.confirm.down(event.getDownTime(), event.getRepeatCount());
-            else if (event.getAction() == KeyEvent.ACTION_UP
-                    && session.confirm.up(event.getDownTime(), event.isCanceled())) finishHomePreview(true, true);
-            return true;
-        }
-        int direction = code == KeyEvent.KEYCODE_DPAD_LEFT || (session.vertical && code == KeyEvent.KEYCODE_DPAD_UP) ? -1
-                : code == KeyEvent.KEYCODE_DPAD_RIGHT || (session.vertical && code == KeyEvent.KEYCODE_DPAD_DOWN) ? 1 : 0;
-        if (event.getAction() == KeyEvent.ACTION_DOWN && direction != 0 && session.draft.move(direction))
-            redrawHomePreview(session);
-        // No TV app/action can be launched by a stray key while an edit is active.
-        return true;
     }
 
     /** Every persisted TV-side settings edit gets a recoverable, filtered pre-change snapshot.
@@ -3937,48 +3773,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void finishHomePreview(boolean apply, boolean returnToSettings) {
-        HomePreview session = homePreview;
-        if (session == null) return;
-        Integer changed = session.draft.finish(apply);
-        // Clear the overlay before committing: rendering now reads saved values.
-        homePreview = null;
-        if (session.hint != null && session.hint.getParent() instanceof ViewGroup)
-            ((ViewGroup) session.hint.getParent()).removeView(session.hint);
-        if (changed != null && captureBeforeUiChange()) session.commit.accept(changed);
-        if (!isDestroyed()) applyPreviewAppearance(session.draft.key());
-
-        if (!returnToSettings || !activityResumed || isFinishing() || isDestroyed()
-                || settingsPanelDialog != session.dialog) {
-            // A hidden Dialog may report !isShowing(); explicitly dismiss it on Home/pause.
-            session.dialog.dismiss();
-            return;
-        }
-        session.dialog.show();
-        pauseEffectsForDialog();
-        if (settingsContentRef != null && settingsTitleRef != null && settingsSubtitleRef != null) {
-            renderSettingsSection(session.section, settingsTitleRef, settingsSubtitleRef,
-                    settingsContentRef, session.dialog);
-            java.util.ArrayList<View> rows = settingsContentRef.getFocusables(View.FOCUS_FORWARD);
-            if (session.rowIndex >= 0 && !rows.isEmpty()) {
-                View target = rows.get(Math.min(session.rowIndex, rows.size() - 1));
-                target.requestFocus();
-                target.post(() -> {
-                    if (homePreview == null && settingsPanelDialog == session.dialog && session.dialog.isShowing())
-                        target.requestFocus();
-                });
-            }
-        }
-        scheduleAmbient();
-    }
-
     /** Visual choices move out of the dialog; nonvisual choices retain inline draft editing. */
     private void bindValueEdit(LinearLayout row, TextView label, String name, String key,
                                java.util.function.IntSupplier read,
                                java.util.function.IntUnaryOperator previous, java.util.function.IntUnaryOperator next,
                                java.util.function.IntFunction<String> format, java.util.function.IntFunction<Object> value,
                                java.util.function.IntConsumer commit, java.util.function.IntConsumer sample) {
-        if (!isHomeVisualKey(key)) {
+        if (!HomeVisualSettings.isHomeVisualKey(key)) {
             bindInlineEdit(row, label, read, previous, next, format, commit, sample);
             return;
         }
@@ -4294,7 +4095,7 @@ public class MainActivity extends Activity {
         sw.setTrackTintList(ColorStateList.valueOf(sw.isChecked() ? 0x66FFFFFF : 0x33FFFFFF));
         row.addView(sw, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        if (isHomeVisualKey(prefKey)) {
+        if (HomeVisualSettings.isHomeVisualKey(prefKey)) {
             row.setOnClickListener(v -> beginHomePreview(row, name, prefKey, prefs.getBoolean(prefKey, def) ? 1 : 0,
                     n -> 1 - n, n -> 1 - n,
                     n -> getString(n == 1 ? R.string.lgt_033 : R.string.lgt_034), n -> n == 1,
@@ -4340,6 +4141,14 @@ public class MainActivity extends Activity {
                 homePositionDefault(yKey), 0, 100, 1, this::requestHomeLayout);
     }
 
+    void settingsResetHomePositions(LinearLayout layout, Runnable resetPositions) {
+        String resetName = getString(R.string.settings_reset_positions);
+        LinearLayout reset = settingsRowBase(layout, resetName, null, R.drawable.ic_tab_home, false);
+        reset.setOnClickListener(v -> beginHomePreview(reset, resetName, HomeVisualSettings.PREVIEW_RESET_POSITIONS, 0,
+                n -> 0, n -> 1, n -> getString(n == 1 ? R.string.home_preview_reset_default : R.string.home_preview_reset_current),
+                n -> n, n -> resetPositions.run(), true));
+    }
+
     private void renderSettingsSection(int section, TextView title, TextView subtitle,
                                        final LinearLayout content, final AlertDialog dialog) {
         settingsNavigation.select(section);
@@ -4352,79 +4161,25 @@ public class MainActivity extends Activity {
         content.animate().alpha(1f).translationX(0f).setDuration(AnimPolicy.duration(this, 220L)).start();
 
         if (currentSection == SettingsSection.HOME) {
-            LinearLayout layout = settingsGroup(content, getString(R.string.home_layout_title));
-            settingsStringChooser(layout, getString(R.string.home_layout_title), KEY_HOME_LAYOUT, "cinematic",
-                    new String[]{"cinematic", "control_center", "islands", "classic", "compact", "focus"},
-                    new String[]{getString(R.string.home_layout_cinematic), getString(R.string.home_layout_control_center),
-                        getString(R.string.home_layout_islands), getString(R.string.home_layout_classic),
-                        getString(R.string.home_layout_compact), getString(R.string.home_layout_focus)},
+            SettingsContentSections.renderHome(this, content, dialog,
+                    clockSizeDefaultSp(), clockSizeMinSp(), clockSizeMaxSp(),
+                    weatherLocation.getText().toString(),
                     () -> {
                         // Explicitly choosing a ready-made layout applies that layout's geometry.
                         resetHomePositions();
                         prefs.edit().remove(KEY_CLOCK_SIZE).remove(KEY_DOCK_SIZE).apply();
                         applyHomeLayout();
                         refreshSettingsSection();
+                    }, this::resetHomePositions,
+                    () -> { applyHomeVisibility(); requestHomeLayout(); refreshSettingsSection(); },
+                    this::requestHomeLayout, this::applyWeatherStyle, this::showWeatherDialog,
+                    this::openNotificationListenerSettings, this::showMediaHistoryApps,
+                    () -> {
+                        MediaIslandListener.clearHistory(this);
+                        if (dynamicIsland != null) dynamicIsland.refresh();
+                        refreshSettingsSection();
+                        GlassToast.makeText(this, R.string.di_history_cleared, Toast.LENGTH_SHORT).show();
                     });
-            settingsNote(layout, getString(R.string.settings_position_hint));
-            String resetName = getString(R.string.settings_reset_positions);
-            LinearLayout reset = settingsRowBase(layout, resetName, null, R.drawable.ic_tab_home, false);
-            reset.setOnClickListener(v -> beginHomePreview(reset, resetName, PREVIEW_RESET_POSITIONS, 0,
-                    n -> 0, n -> 1, n -> getString(n == 1 ? R.string.home_preview_reset_default : R.string.home_preview_reset_current),
-                    n -> n, n -> resetHomePositions(), true));
-
-            LinearLayout gc = settingsGroup(content, getString(R.string.lgt_076));
-            settingsSwitch(gc, getString(R.string.lgt_077), R.drawable.ic_tab_clock, KEY_SHOW_CLOCK, true);
-            settingsSwitch(gc, getString(R.string.lgt_078), R.drawable.ic_tab_clock, KEY_SHOW_DATE, true);
-            settingsSwitch(gc, getString(R.string.lgt_079), R.drawable.ic_tab_clock, KEY_SHOW_GREETING, true);
-            settingsSwitch(gc, getString(R.string.clock_format_24), R.drawable.ic_tab_clock, KEY_CLOCK_24, true);
-            settingsStringChooser(gc, getString(R.string.clock_style_title), KEY_CLOCK_STYLE, "classic",
-                    new String[]{"classic", "minimal", "cinematic", "compact"},
-                    new String[]{getString(R.string.clock_classic), getString(R.string.clock_minimal),
-                        getString(R.string.clock_cinematic), getString(R.string.clock_compact)},
-                    () -> { applyHomeVisibility(); requestHomeLayout(); refreshSettingsSection(); });
-            settingsChooser(gc, getString(R.string.lgt_082), KEY_CLOCK_WEIGHT, Typeface.BOLD,
-                    new int[]{Typeface.NORMAL, Typeface.BOLD},
-                    new String[]{getString(R.string.lgt_083), getString(R.string.lgt_084)});
-            settingsSizeChooser(gc, getString(R.string.lgt_080),
-                    KEY_CLOCK_SIZE, clockSizeDefaultSp(), clockSizeMinSp(), clockSizeMaxSp(), () -> requestHomeLayout());
-            settingsPositionPair(gc, KEY_CLOCK_X, KEY_CLOCK_Y);
-
-            LinearLayout gw = settingsGroup(content, getString(R.string.lgt_040));
-            settingsSwitch(gw, getString(R.string.lgt_069), R.drawable.ic_tab_clock, KEY_SHOW_WEATHER, true);
-            settingsStringChooser(gw, getString(R.string.lgt_070), KEY_WEATHER_STYLE, "card",
-                    new String[]{"line", "card", "strip"},
-                    new String[]{getString(R.string.lgt_056), getString(R.string.lgt_058), getString(R.string.lgt_057)},
-                    () -> applyWeatherStyle());
-            settingsSizeChooser(gw, getString(R.string.lgt_071),
-                    KEY_WEATHER_SIZE, WEATHER_SIZE_DEFAULT, WEATHER_SIZE_MIN, WEATHER_SIZE_MAX, () -> requestHomeLayout());
-            settingsPositionPair(gw, KEY_WEATHER_X, KEY_WEATHER_Y_PERCENT);
-            settingsRow(gw, getString(R.string.lgt_074), weatherLocation.getText().toString(),
-                    R.drawable.ic_tab_clock, true, dialog, this::showWeatherDialog);
-
-            LinearLayout gv = settingsGroup(content, getString(R.string.settings_quick_controls));
-            settingsSwitch(gv, getString(R.string.settings_wifi_shortcut), R.drawable.ic_tab_home, KEY_SHOW_WIFI, false);
-            settingsSwitch(gv, getString(R.string.lgt_068), R.drawable.ic_tab_home, KEY_SHOW_CONTROL_PANEL, true);
-
-            LinearLayout media = settingsGroup(content, getString(R.string.settings_media_island));
-            boolean mediaAllowed = MediaIslandListener.hasNotificationAccess(this);
-            settingsRow(media, getString(mediaAllowed ? R.string.di_media_access : R.string.di_grant_access),
-                    getString(mediaAllowed ? R.string.di_permission_on : R.string.di_permission_off),
-                    R.drawable.ic_cc_settings, true, dialog, this::openNotificationListenerSettings);
-            settingsNote(media, getString(R.string.di_access_note));
-            Set<String> historyApps = MediaHistoryStore.selected(this);
-            settingsRow(media, getString(R.string.di_history_select),
-                    historyApps.isEmpty() ? getString(R.string.di_history_disabled)
-                            : getString(R.string.di_history_count, historyApps.size()),
-                    R.drawable.ic_tab_apps, true, dialog, this::showMediaHistoryApps);
-            settingsNote(media, getString(R.string.di_history_description));
-            if (MediaHistoryStore.read(this) != null || MediaHistoryStore.readOpened(this) != null) {
-                settingsRow(media, getString(R.string.di_history_clear), null, 0, false, dialog, () -> {
-                    MediaIslandListener.clearHistory(this);
-                    if (dynamicIsland != null) dynamicIsland.refresh();
-                    refreshSettingsSection();
-                    GlassToast.makeText(this, R.string.di_history_cleared, Toast.LENGTH_SHORT).show();
-                });
-            }
 
         } else if (currentSection == SettingsSection.DOCK) {
             SettingsContentSections.renderDock(this, content, dialog,
@@ -4875,7 +4630,7 @@ public class MainActivity extends Activity {
 
     /** Apply a validated, atomically restored launcher-only snapshot; never re-run privileged operations. */
     private void applyRestoredWebSettings() {
-        finishHomePreview(false, false);
+        homePreviewController.finish(false, false);
         normalizeAmbientBehavior();
         favorites = loadFavorites();
         hidden = loadHidden();
@@ -6138,8 +5893,8 @@ public class MainActivity extends Activity {
         requestHomeLayout();
         appliedHomeLayout = nextLayout;
         if (changed && favoritesContainer != null) renderFavorites();
-        if (changed && homePreview == null && AnimPolicy.enabled(this) && rootView != null) {
-            rootView.post(() -> { if (homePreview == null && nextLayout.equals(homeLayout())) animateHomeLayoutTransition(nextLayout); });
+        if (changed && !homePreviewController.active() && AnimPolicy.enabled(this) && rootView != null) {
+            rootView.post(() -> { if (!homePreviewController.active() && nextLayout.equals(homeLayout())) animateHomeLayoutTransition(nextLayout); });
         }
     }
 
