@@ -91,7 +91,20 @@ adb('shell', 'run-as', PKG, 'mkdir', '-p', 'shared_prefs')
 xml = b'''<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>
 <string name="app_lang">en</string><string name="performance_mode">lite</string><boolean name="receiver_install_asked_v1" value="true"/><boolean name="di_permission_prompted_v1" value="true"/><boolean name="show_clock" value="true"/><boolean name="show_weather" value="false"/><boolean name="new_year_garland" value="false"/><boolean name="new_year_tree" value="false"/><boolean name="ambient_on" value="false"/></map>'''
 adb('shell', 'run-as', PKG, 'sh', '-c', "'cat > " + PREF + "'", input=xml)
-adb('shell', 'cmd', 'package', 'set-home-activity', PKG+'/.MainActivity')
+# This is a throwaway GitHub Actions emulator, never a user's TV.
+# The Google TV home package overrides the preferred activity on this image.
+adb('shell', 'pm', 'disable-user', '--user', '0', 'com.google.android.tvlauncher')
+try:
+    print(adb('shell', 'cmd', 'role', 'add-role-holder', '--user', '0',
+              'android.app.role.HOME', PKG).decode())
+except sp.CalledProcessError as e:
+    print(e.output.decode())
+print(adb('shell', 'cmd', 'package', 'set-home-activity', '--user', '0',
+          PKG+'/.MainActivity').decode())
+resolved = adb('shell', 'cmd', 'package', 'resolve-activity', '--brief', '--user', '0',
+               '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.HOME').decode()
+print('Resolved HOME:', resolved)
+assert PKG in resolved, 'Test emulator has not selected LiquidGlassTV as HOME'
 adb('shell', 'am', 'start', '-W', '-n', PKG+'/.MainActivity')
 wait_for(lambda x: has_id(x, 'clock') and has_id(x, 'settingsButton'), 'Launcher home did not load')
 open_settings()
@@ -118,9 +131,10 @@ key(23)
 wait_for(lambda x: has_id(x, 'appsFilterAll'), 'Apps grid did not open')
 key(4)
 wait_for(lambda x: 'Open all apps' in all_text(x), 'Back did not return to apps settings')
+print('PASS: settings navigation reaches apps grid and Back returns to settings')
 key(3)
 wait_for(lambda x: has_id(x, 'settingsButton') and not has_id(x, 'appsFilterAll'), 'Home did not close the settings and apps dialogs')
-print('PASS: settings navigation reaches apps grid, Back returns to settings, Home closes dialogs')
+print('PASS: Home closes dialogs')
 key(82)
 root = wait_for(lambda x: has_id(x, 'ccUpdates'), 'Update tile missing from panel')
 # Tap solely to open the software-update view, whose content and return path are under test.
