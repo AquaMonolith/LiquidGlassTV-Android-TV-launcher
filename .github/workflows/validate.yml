@@ -1,4 +1,53 @@
-undefined
+name: Validate Android changes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Install Android 34 SDK components
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+      - name: Build debug APK and run unit tests
+        run: ./gradlew assembleDebug testDebugUnitTest --no-daemon
+
+      - name: Check Android lint errors
+        run: |
+          ./gradlew :app:lintDebug --no-daemon
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          issues = ET.parse("app/build/reports/lint-results-debug.xml").getroot().findall("issue")
+          errors = [i for i in issues if i.get("severity") in ("Error", "Fatal")]
+          warnings = [i for i in issues if i.get("severity") == "Warning"]
+          print(f"Android Lint: {len(errors)} errors, {len(warnings)} warnings")
+          for issue in errors:
+              print(issue.get("id"), issue.get("message"))
+          if errors:
+              raise SystemExit(1)
+          PY
+
+      - name: Test mobile web settings controls
+        run: node --test tests/*.test.cjs
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

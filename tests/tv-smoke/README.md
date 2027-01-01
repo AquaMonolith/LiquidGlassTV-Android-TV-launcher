@@ -17,10 +17,13 @@ python3 tests/tv-smoke/smoke.py \
   --fixture-apk /tmp/liquidglass-tv-fixture/fixture.apk
 ```
 
-The smoke automatically selects HOME through the platform package/role commands
-without disabling stock system components. If an emulator refuses to select it,
-`--allow-nondefault-home` explicitly permits a narrower Back-only run; that run
-does not establish real HOME or media-return behavior.
+The smoke first selects HOME through the platform package/role commands. If
+the resolver still selects exactly `com.google.android.tvlauncher`, it rechecks
+that this is an emulator, disables only that stock launcher for user 0, and
+retries selection. Never use this disposable-image test on a physical TV;
+SystemUI and all other system components remain enabled. If selection still
+fails, a narrower Back-only run is attempted with explicit NOT TESTED notices
+and exit status 2; it never counts as passing real HOME or media-return tests.
 
 It refuses to send input unless the operating system reports a focused window
 in both WindowManager and InputDispatcher, and rejects an all-black framebuffer.

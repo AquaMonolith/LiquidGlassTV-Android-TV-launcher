@@ -191,16 +191,35 @@ def try_command(*args):
         print(e.output.decode(errors="replace"), flush=True)
 
 
+def has_resolved_component(result, package):
+    return any(line.strip().startswith(package + "/") for line in result.splitlines())
+
+
 def choose_home():
-    # Keep stock components enabled; exercise the platform's real app selection.
-    try_command("cmd", "package", "set-home-activity", "--user", "0", PKG + "/.MainActivity")
-    if PKG not in home_resolved():
-        try_command("cmd", "role", "add-role-holder", "--user", "0", "android.app.role.HOME", PKG)
+    # Exercise the platform's real app selection before any emulator-only fallback.
+    def select():
         try_command("cmd", "package", "set-home-activity", "--user", "0", PKG + "/.MainActivity")
-        time.sleep(2)
+        if not has_resolved_component(home_resolved(), PKG):
+            try_command("cmd", "role", "add-role-holder", "--user", "0", "android.app.role.HOME", PKG)
+            try_command("cmd", "package", "set-home-activity", "--user", "0", PKG + "/.MainActivity")
+            time.sleep(2)
+
+    select()
     result = home_resolved()
     print("Resolved HOME:", result, flush=True)
-    return PKG in result
+    stock = "com.google.android.tvlauncher"
+    if has_resolved_component(result, stock):
+        # The official TV image can retain its stock HOME despite successful role commands.
+        # Only in the disposable emulator, disable this exact competing launcher; never
+        # disable SystemUI, other packages, or anything on a physical device.
+        if shell("getprop", "ro.kernel.qemu") != "1":
+            raise EnvironmentError("Refusing to disable a launcher on a physical device")
+        print("Emulator-only HOME fallback: disabling " + stock, flush=True)
+        try_command("pm", "disable-user", "--user", "0", stock)
+        select()
+        result = home_resolved()
+        print("Resolved HOME after emulator fallback:", result, flush=True)
+    return has_resolved_component(result, PKG)
 
 
 def home_visible(root):
@@ -350,8 +369,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher-apk", required=True)
     parser.add_argument("--fixture-apk")
-    parser.add_argument("--allow-nondefault-home", action="store_true",
-                        help="Run basic panel/Back smoke even if the image refuses default HOME; never claim HOME/media coverage")
     args = parser.parse_args()
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to alter a physical device: test requires a disposable emulator")
@@ -361,8 +378,8 @@ def main():
         adb("install", "-r", args.fixture_apk)
     write_test_preferences()
     default_home = choose_home()
-    if not default_home and not args.allow_nondefault_home:
-        raise EnvironmentError("Test image refused to select LiquidGlassTV as HOME")
+    if not default_home:
+        print("NOT TESTED: default HOME; running basic panel, Back and preview only", flush=True)
     shell("am", "start", "-W", "-n", PKG + "/.MainActivity")
     wait_input_focus()
     check_rendered()
@@ -374,6 +391,8 @@ def main():
         check_media()
     elif args.fixture_apk:
         print("NOT TESTED: media return via real Home; image refused default HOME", flush=True)
+    if not default_home:
+        raise EnvironmentError("Basic smoke completed, but real HOME/media coverage remains unverified")
 
 
 if __name__ == "__main__":
