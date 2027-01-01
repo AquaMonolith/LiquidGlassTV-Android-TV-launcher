@@ -400,11 +400,7 @@ public class MainActivity extends Activity {
     private AppsCoordinator appsCoordinator;
     private boolean packagesReceiverRegistered;
     private AppArtworkLoader appArtwork;
-    private AlertDialog appsDialog;
-    private Runnable refreshAppsDialog;
-    private AppGridModel.Filter appsFilter = AppGridModel.Filter.ALL;
-    private final Map<AppGridModel.Filter, String> appGridSelections =
-            new EnumMap<>(AppGridModel.Filter.class);
+    private AppsGridController appsGrid;
     private final BroadcastReceiver packageChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             appsCoordinator().markPackagesChanged();
@@ -2379,7 +2375,7 @@ public class MainActivity extends Activity {
                         }
                     }
                     renderFavorites();
-                    if (refreshAppsDialog != null) refreshAppsDialog.run();
+                    if (appsGrid != null && appsGrid.isShowing()) appsGrid.refresh();
                 });
     }
 
@@ -2442,7 +2438,7 @@ public class MainActivity extends Activity {
                         dialog.dismiss();
                         GlassToast.makeText(MainActivity.this,
                                 getString(R.string.sort_applied, labels[which]), Toast.LENGTH_SHORT).show();
-                        if (refreshAppsDialog != null) refreshAppsDialog.run();
+                        if (appsGrid != null && appsGrid.isShowing()) appsGrid.refresh();
                         else if (activityResumed) showAppsGrid();
                     }
                 })
@@ -6681,145 +6677,28 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private Drawable copyAppIcon(Drawable icon) {
-        if (icon == null) return getPackageManager().getDefaultActivityIcon();
-        Drawable.ConstantState state = icon.getConstantState();
-        return state == null ? icon : state.newDrawable(getResources()).mutate();
-    }
-
     private void showAppsGrid() {
-        if (appsDialog != null && appsDialog.isShowing()) return;
+        if (appsGrid != null && appsGrid.isShowing()) return;
         if (!appsCoordinator().isLoaded() && appsCoordinator().isLoading()) {
             appsCoordinator().whenLoaded(() -> {
                 if (activityResumed) showAppsGrid();
             });
             return;
         }
-        View view = LayoutInflater.from(this).inflate(R.layout.dialog_apps_grid, null);
-        GridView grid = view.findViewById(R.id.appsGrid);
-        TextView count = view.findViewById(R.id.appsCount);
-        TextView empty = view.findViewById(R.id.appsEmpty);
-        View hint = view.findViewById(R.id.appsHint);
-        View[] chips = {view.findViewById(R.id.appsFilterAll),
-                view.findViewById(R.id.appsFilterFavorites), view.findViewById(R.id.appsFilterRecent)};
-        AppGridModel.Filter[] filters = AppGridModel.Filter.values();
-        List<AppInfo> visible = new ArrayList<>();
-        int maxW = getResources().getDisplayMetrics().widthPixels - dpToPx(48);
-        int dialogW = Math.min(maxW, dpToPx(900));
-        int columns = Math.max(2, Math.min(6, (dialogW - dpToPx(32)) / dpToPx(132)));
-        grid.setNumColumns(columns);
-
-        BaseAdapter adapter = new BaseAdapter() {
-            @Override public int getCount() { return visible.size(); }
-            @Override public Object getItem(int position) { return visible.get(position); }
-            @Override public long getItemId(int position) { return position; }
-            @Override public View getView(int position, View convertView, ViewGroup parent) {
-                View tile = convertView != null ? convertView
-                        : LayoutInflater.from(MainActivity.this).inflate(R.layout.app_tile, parent, false);
-                AppInfo app = visible.get(position);
-                boolean favorite = favorites.contains(app.key);
-                ((ImageView) tile.findViewById(R.id.appTileIcon)).setImageDrawable(copyAppIcon(app.icon));
-                ((TextView) tile.findViewById(R.id.appTileLabel)).setText(VisibleText.normalize(app.label));
-                tile.findViewById(R.id.appTileFavorite).setVisibility(favorite ? View.VISIBLE : View.GONE);
-                tile.setContentDescription(getString(favorite
-                        ? R.string.apps_open_favorite : R.string.lgt_245, app.label));
-                appArtwork.bind(tile.findViewById(R.id.appTileBanner),
-                        app.launchIntent.getComponent(), app.tvApp);
-                return tile;
-            }
-        };
-        grid.setAdapter(adapter);
-        grid.setEmptyView(empty);
-
-        Runnable refresh = () -> {
-            int previous = grid.getSelectedItemPosition();
-            String key = appGridSelections.get(appsFilter);
-            visible.clear();
-            visible.addAll(AppGridModel.select(apps, favorites, hidden, appsFilter,
-                    prefs.getString(KEY_APP_SORT, "name")));
-            for (int i = 0; i < chips.length; i++) {
-                chips[i].setSelected(filters[i] == appsFilter);
-                chips[i].setNextFocusDownId(visible.isEmpty() ? View.NO_ID : grid.getId());
-            }
-            View activeChip = chips[appsFilter.ordinal()];
-            grid.setNextFocusUpId(activeChip.getId());
-            count.setText(getResources().getQuantityString(
-                    R.plurals.apps_grid_count, visible.size(), visible.size()));
-            empty.setText(appsFilter == AppGridModel.Filter.FAVORITES ? R.string.apps_empty_favorites
-                    : appsFilter == AppGridModel.Filter.RECENT ? R.string.apps_empty_recent : R.string.apps_empty_all);
-            hint.setVisibility(visible.isEmpty() ? View.GONE : View.VISIBLE);
-            int maxHeight = Math.round(getResources().getDisplayMetrics().heightPixels * 0.53f);
-            int rows = Math.max(1, (visible.size() + columns - 1) / columns);
-            ViewGroup.LayoutParams lp = grid.getLayoutParams();
-            lp.height = Math.min(maxHeight, rows * dpToPx(126) + (rows - 1) * dpToPx(8));
-            grid.setLayoutParams(lp);
-            adapter.notifyDataSetChanged();
-            int selection = AppGridModel.selection(visible, key, previous);
-            if (selection >= 0) grid.setSelection(selection);
-            else activeChip.requestFocus();
-        };
-        refreshAppsDialog = refresh;
-        for (int i = 0; i < chips.length; i++) {
-            AppGridModel.Filter filter = filters[i];
-            chips[i].setOnClickListener(v -> {
-                if (appsFilter == filter) return;
-                appsFilter = filter;
-                if (!appGridSelections.containsKey(filter)) grid.setSelection(0);
-                refresh.run();
-            });
+        if (appsGrid == null) {
+            appsGrid = new AppsGridController(this, launcherDialogs, appArtwork,
+                    new AppsGridController.Host() {
+                        @Override public List<AppInfo> apps() { return apps; }
+                        @Override public Set<String> favorites() { return favorites; }
+                        @Override public Set<String> hidden() { return hidden; }
+                        @Override public String sortMode() { return prefs.getString(KEY_APP_SORT, "name"); }
+                        @Override public boolean launch(AppInfo app) { return MainActivity.this.launch(app); }
+                        @Override public void toggleFavorite(AppInfo app) { MainActivity.this.toggleFavorite(app); }
+                        @Override public void onShown() { pauseEffectsForDialog(); }
+                        @Override public void onDismissed() { resumeEffectsAfterDialog(); }
+                    });
         }
-        grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View tile,
-                                                 int position, long id) {
-                if (position >= 0 && position < visible.size() && grid.hasFocus()) {
-                    appGridSelections.put(appsFilter, visible.get(position).key);
-                }
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-        });
-        grid.setOnItemClickListener((parent, tile, position, id) -> {
-            AppInfo app = visible.get(position);
-            appGridSelections.put(appsFilter, app.key);
-            if (launch(app) && appsDialog != null) appsDialog.dismiss();
-        });
-        grid.setOnItemLongClickListener((parent, tile, position, id) -> {
-            AppInfo app = visible.get(position);
-            appGridSelections.put(appsFilter, app.key);
-            toggleFavorite(app);
-            refresh.run();
-            return true;
-        });
-
-        AlertDialog dialog = launcherDialogs.builder(this).setView(view).create();
-        appsDialog = dialog;
-        dialog.setOnDismissListener(d -> {
-            appArtwork.cancelPending();
-            appsDialog = null;
-            refreshAppsDialog = null;
-            resumeEffectsAfterDialog();
-        });
-        refresh.run();
-        dialog.show();
-        pauseEffectsForDialog();
-        if (AnimPolicy.enabled(this)) {
-            view.setTranslationY(dpToPx(18));
-            view.setAlpha(0f);
-            view.animate().translationY(0f).alpha(1f)
-                    .setDuration(AnimPolicy.duration(this, 220L))
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-        }
-        if (!visible.isEmpty()) {
-            grid.requestFocus();
-            grid.setSelection(AppGridModel.selection(visible, appGridSelections.get(appsFilter), 0));
-        } else chips[appsFilter.ordinal()].requestFocus();
-        android.view.Window w = dialog.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            WindowManager.LayoutParams wlp = w.getAttributes();
-            wlp.width = dialogW;
-            wlp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            w.setAttributes(wlp);
-        }
+        appsGrid.show();
     }
 
 }
