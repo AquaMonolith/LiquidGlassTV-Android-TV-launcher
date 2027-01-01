@@ -60,7 +60,7 @@ def dismiss_optional_prompts():
         if "AirPlay / Miracast receiver" in text or "Приёмник AirPlay / Miracast" in text:
             exact_button(("Later", "LATER", "Позже", "ПОЗЖЕ"))
             stable = 0
-        elif "Open settings" in text or "Открыть настройки" in text:
+        elif "Dynamic Island" in text and ("Open settings" in text or "Открыть настройки" in text):
             key(4)
             stable = 0
         elif home_visible(ui):
@@ -171,6 +171,10 @@ def main():
         if installed(NEW_CODE, NEW_VERSION):
             wait_input_focus(timeout=30)
             check_rendered()
+            print("PASS: published 0.13.25/216 installed, the updated launcher regained actual window and input focus without Home or manual launch", flush=True)
+            # A fresh test install may still show its optional permission prompt.
+            # Only dismiss that real launcher dialog, then verify the home UI.
+            dismiss_optional_prompts()
             wait_for(home_visible, "Updated launcher did not restore its home screen")
             print("PASS: actual signed 0.13.24 -> published 0.13.25 install, automatic return to launcher", flush=True)
             return

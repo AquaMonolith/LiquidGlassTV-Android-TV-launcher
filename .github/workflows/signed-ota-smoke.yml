@@ -98,7 +98,7 @@ jobs:
           timeout 240 adb wait-for-device
           timeout 240 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
           adb shell wm dismiss-keyguard || true
-      - name: Exercise actual signed OTA to published 0.13.25
+      - name: Exercise actual signed OTA and dismiss optional first-run prompt
         run: |
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0

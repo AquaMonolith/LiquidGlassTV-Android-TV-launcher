@@ -343,9 +343,39 @@ def has_live_listener(notification_dump):
     return False
 
 
+def require_fixture_selection(stage):
+    path = "shared_prefs/local_media_history_v1.xml"
+    selected = ET.fromstring(adb("exec-out", "run-as", PKG, "cat", path)).find("./set[@name='selected_apps']")
+    if selected is None or {n.text for n in selected.findall("string")} != {FIXTURE}:
+        raise EnvironmentError("Unexpected history opt-in at " + stage)
+    print("Verified exact fixture history opt-in:", stage, flush=True)
+
+
+def check_listener_status_in_settings():
+    # A live framework binding alone does not establish that the launcher
+    # itself recognizes the grant through NotificationManager.
+    open_settings()
+    key(21)
+    seek_focus("Home screen", code=19, count=10)
+    key(22)
+    for _ in range(28):
+        ui = dump()
+        label = focus_label(ui)
+        if "notification access" in label.lower():
+            print("Launcher notification permission UI:", label, flush=True)
+            assert "Access enabled" in label, "Launcher does not recognize the granted listener"
+            break
+        key(20)
+    else:
+        raise EnvironmentError("Could not reach Dynamic Island permission row")
+    key(3)
+    wait_for(home_visible, "Home did not leave permission status settings")
+
+
 def check_media():
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to grant a listener on a physical device")
+    require_fixture_selection("before notification grant")
     try_command("cmd", "notification", "allow_listener", LISTENER)
     # API 34 can bind the granted listener immediately while the deprecated
     # Settings.Secure string remains stale. Require a live framework binding.
@@ -357,12 +387,24 @@ def check_media():
         time.sleep(1)
     else:
         raise EnvironmentError("Notification listener did not establish a live system binding")
+    require_fixture_selection("after notification grant")
+    check_listener_status_in_settings()
     shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity")
     wait_input_focus(FIXTURE)
     check_rendered()
-    session = shell("dumpsys", "media_session")
-    assert FIXTURE in session and TITLE in session, "Fixture did not publish a real MediaSession"
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        session = shell("dumpsys", "media_session")
+        if FIXTURE in session and TITLE in session:
+            break
+        time.sleep(1)
+    else:
+        raise EnvironmentError("Fixture foreground service did not publish a real MediaSession")
+    # Require the selected-app opt-in still present before the actual playback test.
+    require_fixture_selection("before Home")
     key(3, FIXTURE)
+    wait_input_focus()
+    print("Fixture session after Home:", shell("dumpsys", "media_session"), flush=True)
     wait_for(lambda x: TITLE in all_text(x) and has_desc(x, "Pause"),
              "Actual media data/controls did not appear after Home")
     # Panel ↓ island ↓ dock, dock ↑ island ↑ panel.
