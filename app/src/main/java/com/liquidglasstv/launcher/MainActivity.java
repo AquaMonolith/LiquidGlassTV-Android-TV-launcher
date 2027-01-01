@@ -347,7 +347,6 @@ public class MainActivity extends Activity {
     private boolean settingsDialogOpen;
     private AlertDialog settingsPanelDialog;
     // Process-wide gates also prevent duplicate requests during Activity recreation.
-    private static final java.util.concurrent.atomic.AtomicBoolean UPDATE_DOWNLOAD_RUNNING = new java.util.concurrent.atomic.AtomicBoolean();
     private AlertDialog updateScreenDialog;
     private SoftwareUpdateView updateScreen;
     private final Runnable updateCheckTick = this::maybeAutoCheckUpdates;
@@ -4701,7 +4700,7 @@ public class MainActivity extends Activity {
     }
 
     private UpdateCheckPolicy.Status currentUpdateStatus() {
-        return updateCheckCoordinator().currentStatus(UPDATE_DOWNLOAD_RUNNING.get());
+        return updateCheckCoordinator().currentStatus(UpdateInstallController.isRunning());
     }
 
     private void refreshSoftwareUpdateScreen() {
@@ -4723,7 +4722,7 @@ public class MainActivity extends Activity {
                     .putLong(KEY_UPDATE_LAST_ATTEMPT, 0L).remove(KEY_UPDATE_CHECK_RESULT).apply();
         }
         refreshSoftwareUpdateScreen();
-        if (updateCheckCoordinator().isChecking() || UPDATE_DOWNLOAD_RUNNING.get()) {
+        if (updateCheckCoordinator().isChecking() || UpdateInstallController.isRunning()) {
             // Another Activity instance owns the request. Never duplicate it; reobserve the result.
             handler.postDelayed(updateCheckTick, 1000L);
             return;
@@ -4737,7 +4736,7 @@ public class MainActivity extends Activity {
     }
 
     private void checkForUpdates() {
-        updateCheckCoordinator().check(UPDATE_DOWNLOAD_RUNNING::get,
+        updateCheckCoordinator().check(UpdateInstallController::isRunning,
                 this::refreshSoftwareUpdateScreen,
                 () -> {
                     if (isFinishing() || isDestroyed()) return;
@@ -5221,72 +5220,36 @@ public class MainActivity extends Activity {
         maybeAutoCheckUpdates();
     }
 
+    private UpdateInstallController updateInstallController;
+
     private void downloadAndInstallUpdate() {
-        if (!confirmedUpdateAvailable() || !UPDATE_DOWNLOAD_RUNNING.compareAndSet(false,true)) return;
-        // Snapshot the verified version shown to the user. Do not fetch a different release at install time.
+        if (!confirmedUpdateAvailable()) return;
+        // Snapshot the verified version shown to the user; never re-fetch a release at install time.
         final String version = prefs.getString(KEY_UPDATE_VERSION, "");
         final int versionCode = prefs.getInt(KEY_UPDATE_CODE, -1);
         final String url = prefs.getString(KEY_UPDATE_APK_URL, "");
         final String sha256 = prefs.getString(KEY_UPDATE_SHA256, "");
-        final long sizeBytes = prefs.getLong(KEY_UPDATE_SIZE,-1L);
-        UpdateCompletionReceiver.expect(this,version,versionCode);
-        CompanionBridge.Result handoff=CompanionBridge.launch(this,version,versionCode,url,sha256,sizeBytes,APP_VERSION_CODE);
-        if (handoff != CompanionBridge.Result.UNAVAILABLE) {
-            UPDATE_DOWNLOAD_RUNNING.set(false);
-            if(handoff==CompanionBridge.Result.FAILED)
-                GlassToast.makeText(this,R.string.companion_handoff_failed,Toast.LENGTH_LONG).show();
-            // The trusted companion may already own an installer session; never race it with a fallback.
-            return;
+        final long sizeBytes = prefs.getLong(KEY_UPDATE_SIZE, -1L);
+        if (updateInstallController == null) {
+            updateInstallController = new UpdateInstallController(this, handler, launcherDialogs,
+                    GITHUB_REPO, APP_VERSION, APP_VERSION_CODE, new UpdateInstallController.Host() {
+                        @Override public void onDialogOpened(AlertDialog dialog) {
+                            lastModalDialog = dialog;
+                        }
+                        @Override public void onDialogClosed(AlertDialog dialog) {
+                            if (lastModalDialog == dialog) lastModalDialog = null;
+                        }
+                        @Override public void onAlreadyLatest() {
+                            removeConfirmedUpdate(prefs.edit()).putString(KEY_UPDATE_CHECK_RESULT,
+                                    UpdateCheckPolicy.Status.LATEST.name()).apply();
+                        }
+                        @Override public void onFinished() {
+                            refreshSoftwareUpdateScreen();
+                            maybeAutoCheckUpdates();
+                        }
+                    });
         }
-        final com.liquidglasstv.launcher.ui.GlassProgress box = new com.liquidglasstv.launcher.ui.GlassProgress(
-                this, R.string.update_download_title, R.drawable.ic_cc_updates);
-        final AlertDialog progress = launcherDialogs.builder(this).setView(box).setCancelable(true).create();
-        if (progress.getWindow() != null) progress.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        final Updater updater = new Updater(this, GITHUB_REPO);
-        final java.util.concurrent.atomic.AtomicBoolean updateFinished = new java.util.concurrent.atomic.AtomicBoolean(false);
-        progress.setOnCancelListener(d -> updater.cancel());
-        progress.setOnDismissListener(d -> { if (!updateFinished.get()) updater.cancel(); });
-        lastModalDialog = progress;
-        progress.show();
-
-        new Thread(() -> {
-            Updater.Outcome outcome;
-            try {
-                outcome = updater.updateConfirmed(version,versionCode,url,sha256,sizeBytes,percent ->
-                        handler.post(() -> { if (progress.isShowing()) box.setPercent(percent); }));
-            } catch (RuntimeException error) {
-                outcome = Updater.Outcome.FAILED_INSTALL;
-            }
-            final Updater.Outcome result = outcome;
-            updateFinished.set(true);
-            UPDATE_DOWNLOAD_RUNNING.set(false);
-            handler.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                try { progress.dismiss(); } catch (Exception ignored) {}
-                if (lastModalDialog == progress) lastModalDialog = null;
-                if (result == Updater.Outcome.INSTALL_STARTED) {
-                    // Android only opened its installer; the user may still cancel. Keep the badge
-                    // until the package's new version actually starts.
-                    GlassToast.makeText(this, R.string.lgt_151, Toast.LENGTH_LONG).show();
-                } else if (result == Updater.Outcome.UP_TO_DATE) {
-                    removeConfirmedUpdate(prefs.edit()).putString(KEY_UPDATE_CHECK_RESULT,
-                            UpdateCheckPolicy.Status.LATEST.name()).apply();
-                    GlassToast.makeText(this, getString(R.string.update_up_to_date, APP_VERSION), Toast.LENGTH_LONG).show();
-                } else if (result == Updater.Outcome.FAILED_NO_DIGEST) {
-                    GlassToast.makeText(this, R.string.lgt_143, Toast.LENGTH_LONG).show();
-                } else if (result == Updater.Outcome.FAILED_HASH) {
-                    GlassToast.makeText(this, R.string.update_hash_failed, Toast.LENGTH_LONG).show();
-                } else if (result == Updater.Outcome.FAILED_SIGNATURE) {
-                    GlassToast.makeText(this, R.string.lgt_152, Toast.LENGTH_LONG).show();
-                } else if (result == Updater.Outcome.CANCELLED) {
-                    GlassToast.makeText(this, R.string.update_cancelled, Toast.LENGTH_SHORT).show();
-                } else {
-                    GlassToast.makeText(this, R.string.update_failed, Toast.LENGTH_LONG).show();
-                }
-                refreshSoftwareUpdateScreen();
-                maybeAutoCheckUpdates();
-            });
-        },"software-update-download").start();
+        updateInstallController.install(version, versionCode, url, sha256, sizeBytes);
     }
 
     private void backupSettings() {
