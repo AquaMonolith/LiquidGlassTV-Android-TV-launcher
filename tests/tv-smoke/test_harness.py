@@ -1,0 +1,43 @@
+"""Host-only checks of the environment guards; not a substitute for the real emulator smoke."""
+import struct
+import unittest
+
+from smoke import EnvironmentError, assert_rendered_pixels, parse_focus_evidence
+
+
+class HarnessTest(unittest.TestCase):
+    def test_api30_singular_focus(self):
+        actual = parse_focus_evidence(
+            " mCurrentFocus=Window{f6 u0 com.liquidglasstv.launcher/.MainActivity}",
+            "Input Dispatcher State:\n  FocusedWindow: name='com.liquidglasstv.launcher/.MainActivity'\n  DispatcherIsAlive: true")
+        self.assertIn("launcher", actual[0])
+        self.assertIn("launcher", actual[1])
+
+    def test_api36_display_focus_list(self):
+        actual = parse_focus_evidence(
+            "  mCurrentFocus=Window{f6 u0 com.liquidglasstv.launcher/.MainActivity}",
+            "Input Dispatcher State:\n\n  FocusedWindows:\n    displayId=0, name='com.liquidglasstv.launcher/.MainActivity'\n  FocusRequests:\n    displayId=0")
+        self.assertIn("launcher", actual[1])
+        self.assertNotIn("FocusRequests", actual[1])
+
+    def test_focused_view_does_not_make_an_empty_input_window_valid(self):
+        actual = parse_focus_evidence(
+            "  mCurrentFocus=null",
+            "Input Dispatcher State:\n  FocusedWindows:\n  FocusRequests:\n    displayId=0, name='com.liquidglasstv.launcher/.MainActivity'")
+        self.assertEqual(("null", ""), actual)
+
+    def test_opaque_black_rgba_screen_is_rejected(self):
+        header = struct.pack("<IIII", 2, 1, 1, 0)
+        with self.assertRaisesRegex(EnvironmentError, "entirely black"):
+            assert_rendered_pixels(header + bytes([0, 0, 0, 255] * 2))
+        assert_rendered_pixels(header + bytes([0, 0, 0, 255, 0, 9, 0, 255]))
+
+    def test_older_rgb565_and_truncated_screen(self):
+        header = struct.pack("<III", 1, 2, 4)
+        assert_rendered_pixels(header + bytes([0, 0, 8, 0]))
+        with self.assertRaisesRegex(EnvironmentError, "Truncated"):
+            assert_rendered_pixels(header + bytes([0, 0, 8]))
+
+
+if __name__ == "__main__":
+    unittest.main()
