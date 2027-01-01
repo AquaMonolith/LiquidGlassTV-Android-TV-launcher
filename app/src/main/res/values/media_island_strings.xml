@@ -3,7 +3,6 @@
     <string name="di_progress_time">%1$s / %2$s</string>
     <string name="di_history_item">Последнее медиа · %1$s</string>
     <string name="di_buffering">Загрузка · %1$s</string>
-    <string name="di_history_open">Вернуться в приложение</string>
     <string name="di_media_access">Доступ к уведомлениям</string>
     <string name="di_history_select">История выбранных приложений</string>
     <string name="di_history_disabled">Не сохраняется</string>

@@ -3,7 +3,6 @@
     <string name="di_progress_time">%1$s / %2$s</string>
     <string name="di_history_item">Last media · %1$s</string>
     <string name="di_buffering">Buffering · %1$s</string>
-    <string name="di_history_open">Return to app</string>
     <string name="di_media_access">Notification access</string>
     <string name="di_history_select">History for selected apps</string>
     <string name="di_history_disabled">Not saved</string>
