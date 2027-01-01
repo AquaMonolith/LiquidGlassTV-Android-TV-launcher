@@ -542,10 +542,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         IntentFilter homeFilter = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
-        // The API 26 overload accepts flags. Android 13+ enforces NOT_EXPORTED;
-        // earlier releases are protected by requiring the system sender's permission.
+        // Android 13+ enforces NOT_EXPORTED. On older releases, the sender
+        // must still hold the system permission to close dialogs.
         registerReceiver(homeReceiver, homeFilter, "android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS",
-                null, Context.RECEIVER_NOT_EXPORTED);
+                null, Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        ? Context.RECEIVER_NOT_EXPORTED : 0);
         homeReceiverRegistered = true;
         setContentView(R.layout.activity_main);
         // Keep the display active while the launcher (including its own screensaver) is visible.

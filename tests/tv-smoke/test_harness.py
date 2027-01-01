@@ -1,11 +1,25 @@
 """Host-only checks of the environment guards; not a substitute for the real emulator smoke."""
 import struct
 import unittest
+from unittest.mock import patch
 
-from smoke import EnvironmentError, assert_rendered_pixels, parse_focus_evidence
+from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, parse_focus_evidence
 
 
 class HarnessTest(unittest.TestCase):
+    def test_full_window_dump_contains_display_focus(self):
+        def dumpsys(*args):
+            if args == ("dumpsys", "window"):
+                return "Display 0:\n  mCurrentFocus=Window{f6 u0 com.liquidglasstv.launcher/.MainActivity}"
+            if args == ("dumpsys", "input"):
+                return "Input Dispatcher State:\n  FocusedWindows:\n    displayId=0, name='com.liquidglasstv.launcher/.MainActivity'"
+            self.fail("Use full WindowManager dump, not its windows-only section")
+
+        with patch("smoke.shell", side_effect=dumpsys):
+            current, dispatcher = focus_evidence()
+        self.assertIn("launcher", current)
+        self.assertIn("launcher", dispatcher)
+
     def test_api30_singular_focus(self):
         actual = parse_focus_evidence(
             " mCurrentFocus=Window{f6 u0 com.liquidglasstv.launcher/.MainActivity}",

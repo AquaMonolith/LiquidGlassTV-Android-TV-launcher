@@ -54,7 +54,8 @@ def parse_focus_evidence(windows, input_state):
 
 
 def focus_evidence():
-    return parse_focus_evidence(shell("dumpsys", "window", "windows"), shell("dumpsys", "input"))
+    # On official API 30/34, the windows-only dump excludes display focus.
+    return parse_focus_evidence(shell("dumpsys", "window"), shell("dumpsys", "input"))
 
 
 def wait_input_focus(package=PKG, timeout=40):
