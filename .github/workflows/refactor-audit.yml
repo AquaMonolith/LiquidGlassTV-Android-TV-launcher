@@ -22,7 +22,7 @@ jobs:
         env:
           GIT_DEFAULT_HASH: sha256
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: refs/heads/main
           path: .lint-base
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -37,7 +37,9 @@ jobs:
         run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
       - name: Run lint on shipped baseline
         working-directory: .lint-base
-        run: ./gradlew :app:lintDebug --no-daemon
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.base.sha }}"
+          ./gradlew :app:lintDebug --no-daemon
       - name: Run lint on candidate
         run: ./gradlew :app:lintDebug --no-daemon
       - name: Compare lint diagnostics
