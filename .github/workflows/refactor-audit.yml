@@ -1,0 +1,108 @@
+name: Refactor diagnostics
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-compare:
+    if: github.event.pull_request.number == 23
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .lint-base
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Install Android 34 SDK components
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+      - name: Run lint on shipped baseline
+        working-directory: .lint-base
+        run: ./gradlew :app:lintDebug --no-daemon
+      - name: Run lint on candidate
+        run: ./gradlew :app:lintDebug --no-daemon
+      - name: Compare lint diagnostics
+        run: python3 tests/pr23-lint-compare.py .lint-base/app/build/reports/lint-results-debug.xml app/build/reports/lint-results-debug.xml | tee lint-comparison.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr23-lint-reports
+          path: |
+            .lint-base/app/build/reports/lint-results-debug.*
+            app/build/reports/lint-results-debug.*
+            lint-comparison.txt
+          include-hidden-files: true
+  tv-smoke:
+    if: github.event.pull_request.number == 23
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Build debug APK
+        run: |
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          ./gradlew :app:assembleDebug --no-daemon
+      - name: Start official Android TV emulator
+        run: |
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          sdkmanager --install "emulator" "system-images;android-34;android-tv;x86"
+          echo no | avdmanager create avd --force --name liquidglass-tv --package "system-images;android-34;android-tv;x86"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd liquidglass-tv -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb shell input keyevent 82
+      - name: Exercise actual remote navigation and preview
+        run: |
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 tests/pr23-tv-smoke.py
+      - name: Collect emulator evidence
+        if: always()
+        run: |
+          adb logcat -d > "$RUNNER_TEMP/tv-logcat.txt" || true
+          adb exec-out screencap -p > "$RUNNER_TEMP/tv-screen.png" || true
+          adb pull /sdcard/liquidglass-smoke.xml "$RUNNER_TEMP/tv-hierarchy.xml" || true
+          adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr23-tv-smoke-evidence
+          path: |
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/tv-logcat.txt
+            ${{ runner.temp }}/tv-screen.png
+            ${{ runner.temp }}/tv-hierarchy.xml
