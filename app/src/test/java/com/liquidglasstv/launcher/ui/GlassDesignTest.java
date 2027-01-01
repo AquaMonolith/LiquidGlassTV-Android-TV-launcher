@@ -34,4 +34,13 @@ public class GlassDesignTest {
             }
         }
     }
+    @Test public void sharedGlassRimAndControlsFollowOpacityWithoutChangingTint() {
+        assertEquals(0x00FFFFFF, GlassDesign.surfaceRimColor(0));
+        assertEquals(0x21FFFFFF, GlassDesign.surfaceRimColor(50));
+        assertEquals(0x42FFFFFF, GlassDesign.surfaceRimColor(100));
+        assertEquals(0x18FFFFFF, GlassDesign.withOpacity(0x30FFFFFF, 50));
+        assertTrue(GlassDesign.darkGlassInk(true, 0));
+        assertFalse(GlassDesign.darkGlassInk(true, 78));
+        assertFalse(GlassDesign.darkGlassInk(false, 0));
+    }
 }

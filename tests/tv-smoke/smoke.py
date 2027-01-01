@@ -478,6 +478,35 @@ def check_app_only_island():
     print("PASS: recently opened whole card, no media inferred, OK returns to app", flush=True)
 
 
+def fixture_session_state(session_dump, state, title):
+    # Confirm the fixture's own actual framework session, not a title from a
+    # stale accessibility tree or another player's state.
+    match = re.search(r"(?m)^([ \t]*)LiquidGlassTVSmokeSession\s+" + re.escape(FIXTURE)
+                      + r"/[^\n]*$", session_dump)
+    if not match:
+        return False
+    indent = len(match.group(1))
+    lines = []
+    for line in session_dump[match.end():].splitlines():
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip()) <= indent:
+            break
+        lines.append(line)
+    entry = "\n".join(lines)
+    return ("active=true" in entry and title in entry
+            and re.search(r"\bstate=(?:[A-Z_]+\()?" + str(state) + r"(?:\)|,|\s)", entry) is not None)
+
+
+def wait_fixture_state(state, title):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if fixture_session_state(shell("dumpsys", "media_session"), state, title):
+            return
+        time.sleep(.5)
+    raise AssertionError("Fixture real MediaSession did not reach expected playback state/title")
+
+
 def check_media():
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to grant a listener on a physical device")
@@ -514,6 +543,7 @@ def check_media():
     print("Fixture session after Home:", shell("dumpsys", "media_session"), flush=True)
     wait_for(lambda x: TITLE in all_text(x) and has_desc(x, "Pause"),
              "Actual media data/controls did not appear after Home")
+    wait_fixture_state(3, TITLE)
     # Verify a real title, duration, all three reported transport actions,
     # full-capsule focus and no separate open-arrow button.
     media = wait_for(lambda x: TITLE in all_text(x) and has_desc(x, "Previous track")
@@ -534,19 +564,24 @@ def check_media():
     key(23)
     wait_for(lambda x: "Pause" in focus_label(x) and "/dynamicIsland" not in focused(x).get("resource-id", ""),
              "OK on capsule did not enter real playback controls")
+    save_media_screenshot("tv-island-controls.png")
     key(23)
     wait_for(lambda x: has_desc(x, "Play"), "Media toggle did not pause the real fixture session")
+    wait_fixture_state(2, TITLE)
     key(23)
     wait_for(lambda x: has_desc(x, "Pause"), "Media toggle did not resume the real fixture session")
+    wait_fixture_state(3, TITLE)
     key(22)
     wait_for(lambda x: "Next track" in focus_label(x), "Right did not reach next track control")
     key(23)
     wait_for(lambda x: "Smoke Fixture Other Track" in all_text(x), "Next did not switch genuine media metadata")
+    wait_fixture_state(3, "Smoke Fixture Other Track")
     key(21)
     key(21)
     wait_for(lambda x: "Previous track" in focus_label(x), "Left did not reach previous track control")
     key(23)
     wait_for(lambda x: TITLE in all_text(x), "Previous did not switch genuine media metadata")
+    wait_fixture_state(3, TITLE)
     key(4)
     wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Back from controls did not restore whole capsule focus")
     key(19)

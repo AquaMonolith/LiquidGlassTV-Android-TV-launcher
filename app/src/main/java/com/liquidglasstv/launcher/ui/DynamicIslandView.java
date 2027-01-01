@@ -22,6 +22,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -40,7 +41,9 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
     private final ProgressBar progressView;
     private boolean tickerEnabled = true;
     private String renderedKey = "";
-    private final TextView previous, toggle, next;
+    private final ImageButton previous, toggle, next;
+    private int glassTint, glassOpacity = -1;
+    private boolean brightWallpaper;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaIslandListener.State mediaState;
     private String cachedMediaPackage, cachedMediaLabel;
@@ -67,7 +70,7 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         return hasMediaControls() && hasFocus() && !isFocused() && focusAction();
     }
 
-    private int visibleId(TextView button) {
+    private int visibleId(ImageButton button) {
         return button.getVisibility() == VISIBLE ? button.getId() : View.NO_ID;
     }
 
@@ -114,14 +117,10 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         super(ctx);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        setPadding(dp(9), dp(6), dp(9), dp(6));
+        setPadding(dp(12), dp(6), dp(12), dp(6));
         resetControlTraversal();
         setFocusable(true);
         setDefaultFocusHighlightEnabled(false);
-        StateListDrawable cardBackground = new StateListDrawable();
-        cardBackground.addState(new int[]{android.R.attr.state_focused}, cardShape(true));
-        cardBackground.addState(new int[0], cardShape(false));
-        setBackground(cardBackground);
         setOnClickListener(v -> activateCard());
 
         coverView = new ImageView(ctx);
@@ -152,9 +151,9 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         textParams.rightMargin = dp(7);
         addView(textCol, textParams);
 
-        previous = button(ctx, "‹‹", R.string.di_previous);
-        toggle = button(ctx, "▶", R.string.di_play);
-        next = button(ctx, "››", R.string.di_next);
+        previous = button(ctx, R.drawable.ic_media_previous, R.string.di_previous);
+        toggle = button(ctx, R.drawable.ic_media_play, R.string.di_play);
+        next = button(ctx, R.drawable.ic_media_next, R.string.di_next);
         previous.setOnClickListener(v -> {
             if (!MediaIslandListener.skipToPrevious()) MediaIslandListener.refreshNow(getContext());
         });
@@ -164,6 +163,7 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         next.setOnClickListener(v -> {
             if (!MediaIslandListener.skipToNext()) MediaIslandListener.refreshNow(getContext());
         });
+        applyGlass(0xFF1D2533, 78, false);
         setVisibility(GONE);
     }
 
@@ -178,28 +178,16 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         return v;
     }
 
-    private TextView button(Context ctx, String glyph, int description) {
-        TextView v = new TextView(ctx);
+    private ImageButton button(Context ctx, int drawable, int description) {
+        ImageButton v = new ImageButton(ctx);
         v.setId(View.generateViewId());
-        v.setText(glyph);
-        v.setTextSize(17f);
-        v.setGravity(Gravity.CENTER);
-        v.setTypeface(null, Typeface.BOLD);
+        v.setImageResource(drawable);
+        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        v.setPadding(dp(6), dp(6), dp(6), dp(6));
         v.setContentDescription(ctx.getString(description));
         v.setFocusable(true);
         v.setClickable(true);
         v.setDefaultFocusHighlightEnabled(false);
-        StateListDrawable backgrounds = new StateListDrawable();
-        backgrounds.addState(new int[]{android.R.attr.state_focused}, buttonShape(0xF9EDF4FC, 0xFFFFFFFF));
-        backgrounds.addState(new int[0], buttonShape(0x25FFFFFF, 0x33FFFFFF));
-        v.setBackground(backgrounds);
-        v.setOnFocusChangeListener((view, focus) -> {
-            view.animate().cancel();
-            view.animate().scaleX(focus ? 1.10f : 1f).scaleY(focus ? 1.10f : 1f)
-                    .setDuration(AnimPolicy.duration(getContext(), 140L)).start();
-        });
-        v.setTextColor(new ColorStateList(new int[][]{
-                {android.R.attr.state_focused}, new int[0]}, new int[]{0xFF17202A, Color.WHITE}));
         LayoutParams lp = new LayoutParams(dp(36), dp(36));
         lp.leftMargin = dp(4);
         addView(v, lp);
@@ -207,12 +195,49 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         return v;
     }
 
+    /** Exactly the same palette and opacity resolver as the dock; called for live previews too. */
+    public void applyGlass(int tint, int opacity, boolean bright) {
+        opacity = Math.max(0, Math.min(100, opacity));
+        if (glassTint == tint && glassOpacity == opacity && brightWallpaper == bright) return;
+        glassTint = tint;
+        glassOpacity = opacity;
+        brightWallpaper = bright;
+        StateListDrawable cardBackground = new StateListDrawable();
+        cardBackground.addState(new int[]{android.R.attr.state_focused}, cardShape(true));
+        cardBackground.addState(new int[0], cardShape(false));
+        setBackground(cardBackground);
+
+        boolean darkInk = GlassDesign.darkGlassInk(bright, opacity);
+        int ink = darkInk ? 0xFF17202A : Color.WHITE;
+        titleView.setTextColor(ink);
+        subView.setTextColor(darkInk ? 0xDD17202A : 0xD7FFFFFF);
+        timeView.setTextColor(darkInk ? 0xDD17202A : 0xCFFFFFFF);
+        for (TextView label : new TextView[]{titleView, subView, timeView}) {
+            label.setShadowLayer(dp(1.5f), 0f, dp(1), darkInk ? 0x70FFFFFF : 0xA0000000);
+        }
+        progressView.setProgressTintList(ColorStateList.valueOf(darkInk ? 0xFF20557C : 0xFFBBE1FF));
+        progressView.setProgressBackgroundTintList(ColorStateList.valueOf(darkInk ? 0x4617202A : 0x46FFFFFF));
+        for (ImageButton control : new ImageButton[]{previous, toggle, next}) {
+            StateListDrawable backgrounds = new StateListDrawable();
+            backgrounds.addState(new int[]{android.R.attr.state_focused},
+                    buttonShape(0xF9EDF4FC, Color.WHITE));
+            backgrounds.addState(new int[0], buttonShape(
+                    GlassDesign.withOpacity(darkInk ? 0x25000000 : 0x30FFFFFF, opacity),
+                    GlassDesign.surfaceRimColor(opacity)));
+            control.setBackground(backgrounds);
+            control.setImageTintList(new ColorStateList(new int[][]{
+                    {android.R.attr.state_focused}, new int[0]},
+                    new int[]{0xFF17202A, ink}));
+        }
+    }
+
     private GradientDrawable cardShape(boolean focused) {
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                focused ? new int[]{0xF04D5C6B, 0xE42A3846}
-                        : new int[]{0xDC323C46, 0xD519202A});
+                new int[]{GlassDesign.surfaceColor(glassTint, glassOpacity, brightWallpaper, true),
+                        GlassDesign.surfaceColor(glassTint, glassOpacity, brightWallpaper, false)});
         bg.setCornerRadius(dp(24));
-        bg.setStroke(dp(focused ? 2 : 1), focused ? Color.WHITE : 0x65FFFFFF);
+        // Focus is a navigation affordance, independent of decorative glass opacity.
+        bg.setStroke(dp(focused ? 2 : 1), focused ? Color.WHITE : GlassDesign.surfaceRimColor(glassOpacity));
         return bg;
     }
 
@@ -240,23 +265,23 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
 
     public boolean isRightmostAction(View focused) {
         if (focused == this) return true;
-        for (TextView button : new TextView[]{next, toggle, previous}) {
+        for (ImageButton button : new ImageButton[]{next, toggle, previous}) {
             if (button.getVisibility() == VISIBLE) return focused == button;
         }
         return false;
     }
 
     public boolean isLeftmostControl(View focused) {
-        for (TextView button : new TextView[]{previous, toggle, next}) {
+        for (ImageButton button : new ImageButton[]{previous, toggle, next}) {
             if (button.getVisibility() == VISIBLE) return focused == button;
         }
         return false;
     }
 
     private void updateFocusLinks() {
-        TextView[] buttons = {previous, toggle, next};
-        TextView last = null;
-        for (TextView button : buttons) {
+        ImageButton[] buttons = {previous, toggle, next};
+        ImageButton last = null;
+        for (ImageButton button : buttons) {
             if (button.getVisibility() != VISIBLE) continue;
             int id = button.getId();
             button.setNextFocusLeftId(HomeFocusRouting.islandLeft(last == null ? View.NO_ID : last.getId(), getId()));
@@ -423,7 +448,7 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
                 coverView.setImageDrawable(cachedMediaIcon);
             }
             coverView.setVisibility(coverView.getDrawable() == null ? GONE : VISIBLE);
-            toggle.setText(mediaState.playing ? "Ⅱ" : "▶");
+            toggle.setImageResource(mediaState.playing ? R.drawable.ic_media_pause : R.drawable.ic_media_play);
             toggle.setContentDescription(getContext().getString(mediaState.playing ? R.string.di_pause : R.string.di_play));
             controls(!mediaState.history && MediaActions.supports(mediaState.actions, PlaybackState.ACTION_SKIP_TO_PREVIOUS),
                     !mediaState.history && MediaActions.canToggle(mediaState.actions, mediaState.playing),

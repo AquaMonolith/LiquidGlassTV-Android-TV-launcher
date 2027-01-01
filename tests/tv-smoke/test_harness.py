@@ -3,7 +3,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, has_live_listener, parse_focus_evidence, cli_hierarchy, parse_probe_hierarchy
+from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, has_live_listener, parse_focus_evidence, cli_hierarchy, parse_probe_hierarchy, fixture_session_state
 
 
 class HarnessTest(unittest.TestCase):
@@ -48,6 +48,17 @@ class HarnessTest(unittest.TestCase):
                         "INSTRUMENTATION_RESULT: tree=<hierarchy></hierarchy>\nINSTRUMENTATION_CODE: -1"):
             with self.assertRaises(EnvironmentError):
                 parse_probe_hierarchy(invalid)
+
+    def test_session_proof_checks_exact_fixture_and_state_not_another_player(self):
+        session = ("    LiquidGlassTVSmokeSession com.liquidglasstv.smokefixture/LiquidGlassTVSmokeSession (userId=0)\n"
+                   "      active=true\n      state=PlaybackState {state=PLAYING(3), position=0}\n"
+                   "      metadata: size=4, description=Smoke Fixture Title, Artist\n"
+                   "    OtherSession com.other/OtherSession\n      state=PlaybackState {state=PAUSED(2), position=0}")
+        self.assertTrue(fixture_session_state(session, 3, "Smoke Fixture Title"))
+        self.assertTrue(fixture_session_state(session.replace("PLAYING(3)", "3"), 3, "Smoke Fixture Title"))
+        self.assertFalse(fixture_session_state(session, 2, "Smoke Fixture Title"))
+        self.assertFalse(fixture_session_state(session, 3, "Other track"))
+        self.assertFalse(fixture_session_state(session.replace("active=true", "active=false"), 3, "Smoke Fixture Title"))
 
     def test_api30_singular_focus(self):
         actual = parse_focus_evidence(

@@ -26,6 +26,23 @@ public final class GlassDesign {
                 | (shade(tint >> 8, delta) << 8) | shade(tint, delta);
     }
 
+    /** Shared dock and Dynamic Island glass rim, including transparent zero. */
+    public static int surfaceRimColor(int opacity) {
+        return withOpacity(0x42FFFFFF, opacity);
+    }
+
+    /** Scale a decorative glass layer's alpha without changing its tint. */
+    public static int withOpacity(int color, int opacity) {
+        int percent = Math.max(0, Math.min(100, opacity));
+        int alpha = Math.round((color >>> 24) * percent / 100f);
+        return (alpha << 24) | (color & 0x00FFFFFF);
+    }
+
+    /** On a very bright wallpaper and nearly transparent glass, keep foreground readable. */
+    public static boolean darkGlassInk(boolean brightWallpaper, int opacity) {
+        return brightWallpaper && opacity < 35;
+    }
+
     private static int channel(int value) {
         return 17 + Math.max(0, Math.min(255, value)) * 29 / 255;
     }

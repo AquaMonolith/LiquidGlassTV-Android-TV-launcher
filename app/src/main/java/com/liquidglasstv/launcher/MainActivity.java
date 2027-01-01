@@ -2286,16 +2286,19 @@ public class MainActivity extends Activity {
         applyAdaptiveGlass();
     }
 
+    private int glassBase() {
+        return visualBoolean(KEY_GLASS_ADAPTIVE, true) ? wallpaperTint : 0xFF1D2533;
+    }
+
     private GradientDrawable glassSurface(int radius, int opacity) {
-        int base = visualBoolean(KEY_GLASS_ADAPTIVE, true) ? wallpaperTint : 0xFF1D2533;
+        int base = glassBase();
         GradientDrawable surface = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{GlassDesign.surfaceColor(base, opacity, weatherDarkText, true),
                         GlassDesign.surfaceColor(base, opacity, weatherDarkText, false)});
         surface.setCornerRadius(dpToPx(radius));
         // The entire glass surface, including its rim, disappears at zero opacity.
-        int strokeAlpha = Math.round(66f * Math.max(0, Math.min(100, opacity)) / 100f);
-        surface.setStroke(dpToPx(1), (strokeAlpha << 24) | 0x00FFFFFF);
+        surface.setStroke(dpToPx(1), GlassDesign.surfaceRimColor(opacity));
         return surface;
     }
 
@@ -2305,6 +2308,7 @@ public class MainActivity extends Activity {
         if (favoritesContainer != null) {
             favoritesContainer.setBackground(glassSurface(26, opacity));
         }
+        if (dynamicIsland != null) dynamicIsland.applyGlass(glassBase(), opacity, weatherDarkText);
         if (centerBlock != null && "islands".equals(homeLayout())) {
             centerBlock.setBackground(glassSurface(18, opacity));
         }
