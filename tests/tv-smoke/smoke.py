@@ -99,7 +99,18 @@ def assert_rendered_pixels(raw):
 
 
 def check_rendered():
-    assert_rendered_pixels(adb("exec-out", "screencap"))
+    # Window focus can become available before the emulator presents its first
+    # composited frame. Retry the observation, never send keys to a black screen.
+    deadline = time.monotonic() + 20
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            assert_rendered_pixels(adb("exec-out", "screencap"))
+            return
+        except EnvironmentError as error:
+            last = error
+        time.sleep(1)
+    raise EnvironmentError(f"Emulator did not render a valid framebuffer: {last}")
 
 
 def key(code, package=PKG):
