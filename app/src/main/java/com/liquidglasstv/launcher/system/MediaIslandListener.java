@@ -32,6 +32,12 @@ import java.util.Set;
 
 /** MediaSession-only bridge. The notification grant is never used to read notification messages. */
 public class MediaIslandListener extends NotificationListenerService {
+    // Temporary debug-only probe for API34 CI; never log a package name,
+    // media title, artist, artwork, notification content or a user's history.
+    private static void trace(String message) {
+        if (com.liquidglasstv.launcher.BuildConfig.DEBUG) android.util.Log.d("IslandSmoke", message);
+    }
+
     public interface Callback { void onMediaStateChanged(State state); }
 
     public static final class State {
@@ -181,11 +187,15 @@ public class MediaIslandListener extends NotificationListenerService {
     }
 
     private static PlaybackState safePlayback(MediaController controller) {
-        try { return controller.getPlaybackState(); } catch (RuntimeException ignored) { return null; }
+        try { return controller.getPlaybackState(); } catch (RuntimeException error) {
+            trace("getPlaybackState failed: " + error.getClass().getSimpleName()); return null;
+        }
     }
 
     private static MediaMetadata safeMetadata(MediaController controller) {
-        try { return controller.getMetadata(); } catch (RuntimeException ignored) { return null; }
+        try { return controller.getMetadata(); } catch (RuntimeException error) {
+            trace("getMetadata failed: " + error.getClass().getSimpleName()); return null;
+        }
     }
 
     public static void setCallback(Callback cb) {
@@ -306,6 +316,7 @@ public class MediaIslandListener extends NotificationListenerService {
         }
         appContext = app;
         if (!hasNotificationAccess(app)) {
+            trace("refresh: access=false");
             clearObservers();
             clearPublished();
             activeController = null;
@@ -317,12 +328,16 @@ public class MediaIslandListener extends NotificationListenerService {
         try {
             MediaSessionManager manager = app.getSystemService(MediaSessionManager.class);
             if (manager != null) active = manager.getActiveSessions(new ComponentName(app, MediaIslandListener.class));
-        } catch (RuntimeException ignored) {}
+        } catch (RuntimeException error) {
+            trace("getActiveSessions failed: " + error.getClass().getSimpleName());
+        }
+        trace("refresh: access=true connected=" + serviceConnected + " active=" + (active == null ? -1 : active.size()));
         updateFromControllers(app, active);
     }
 
     @Override public void onListenerConnected() {
         super.onListenerConnected();
+        trace("listener connected");
         serviceConnected = true;
         connectedService = this;
         publishedSelection = Collections.emptySet();
@@ -331,10 +346,16 @@ public class MediaIslandListener extends NotificationListenerService {
             MediaSessionManager manager = getSystemService(MediaSessionManager.class);
             if (manager == null) return;
             removeSessionsListener();
-            sessionsListener = controllers -> updateFromControllers(getApplicationContext(), controllers);
+            sessionsListener = controllers -> {
+                trace("active callback size=" + (controllers == null ? -1 : controllers.size()));
+                updateFromControllers(getApplicationContext(), controllers);
+            };
             manager.addOnActiveSessionsChangedListener(sessionsListener,
                     new ComponentName(this, MediaIslandListener.class), MAIN);
-        } catch (RuntimeException ignored) {}
+            trace("active callback registered");
+        } catch (RuntimeException error) {
+            trace("active callback register failed: " + error.getClass().getSimpleName());
+        }
     }
     @Override public void onListenerDisconnected() {
         serviceConnected = false;
@@ -395,7 +416,11 @@ public class MediaIslandListener extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification notification) {
         if (!serviceConnected || !hasNotificationAccess(this) || notification == null) return;
         Set<String> selected = MediaHistoryStore.selected(this);
-        if (selected.contains(notification.getPackageName()) && updatePublished(notification, selected)) refreshNow(this);
+        if (selected.contains(notification.getPackageName())) {
+            boolean changed = updatePublished(notification, selected);
+            trace("selected notification token count=" + published.size() + " changed=" + changed);
+            if (changed) refreshNow(this);
+        }
     }
 
     @Override public void onNotificationRemoved(StatusBarNotification notification) {
@@ -629,6 +654,10 @@ public class MediaIslandListener extends NotificationListenerService {
     private static boolean selectedMoving;
     private static void emit(State state) {
         lastState = state;
+        trace("emit: state=" + (state != null) + " callback=" + (listener != null)
+                + (state == null ? "" : " history=" + state.history + " appOnly=" + state.appOnly
+                + " hasTitle=" + !state.title.isEmpty() + " actions=" + state.actions
+                + " playing=" + state.playing));
         MAIN.removeCallbacks(saveProgress);
         if (selectedMoving && appContext != null && hasNotificationAccess(appContext)) MAIN.postDelayed(saveProgress, 15000L);
         Callback cb = listener;
@@ -643,7 +672,10 @@ public class MediaIslandListener extends NotificationListenerService {
         }
         Set<String> selected = MediaHistoryStore.selected(app);
         syncPublished(app, selected);
+        trace("collect: active=" + (controllers == null ? -1 : controllers.size())
+                + " selected=" + selected.size() + " published=" + published.size());
         controllers = MediaSessionSources.collect(app, controllers, published, selected);
+        trace("collect: total=" + controllers.size());
         controllers.removeIf(controller -> {
             try { return destroyedTokens.contains(controller.getSessionToken()); }
             catch (RuntimeException invalid) { return true; }
@@ -662,8 +694,11 @@ public class MediaIslandListener extends NotificationListenerService {
         if (controllers != null) for (MediaController candidate : controllers) {
             try {
                 PlaybackState ps = safePlayback(candidate);
-                if (ps == null) continue;
+                if (ps == null) { trace("candidate without playback"); continue; }
                 MediaMetadata metadata = safeMetadata(candidate);
+                trace("candidate selected=" + selected.contains(candidate.getPackageName())
+                        + " state=" + ps.getState() + " actions=" + ps.getActions()
+                        + " metadata=" + (metadata != null));
                 boolean local = false;
                 try {
                     MediaController.PlaybackInfo info = candidate.getPlaybackInfo();
@@ -671,6 +706,7 @@ public class MediaIslandListener extends NotificationListenerService {
                 } catch (RuntimeException ignored) {}
                 long updated = ps.getLastPositionUpdateTime();
                 State candidateState = readState(candidate, ps, metadata, false, false);
+                trace("candidate read=" + (candidateState != null));
                 if (selected.contains(candidate.getPackageName())) {
                     // History records independently of the visible player. Even a stopped session
                     // may report an explicit resume point for the app just opened by the user.
@@ -707,6 +743,7 @@ public class MediaIslandListener extends NotificationListenerService {
         activeController = target;
         if (chosen != null) {
             State full = readState(target, true);
+            trace("chosen full read=" + (full != null));
             if (full != null) chosen = full;
             else { chosen = null; activeController = null; }
         }

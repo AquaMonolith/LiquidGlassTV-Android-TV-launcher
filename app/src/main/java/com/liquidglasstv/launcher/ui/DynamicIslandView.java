@@ -393,6 +393,10 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
     @Override public void onMediaStateChanged(final MediaIslandListener.State state) {
         mediaState = state;
         if (!alertShowing) renderState();
+        if (com.liquidglasstv.launcher.BuildConfig.DEBUG)
+            android.util.Log.d("IslandSmoke", "view: state=" + (state != null) + " alert=" + alertShowing
+                    + " visibility=" + getVisibility() + " shown=" + isShown()
+                    + " width=" + getWidth() + " height=" + getHeight());
         if (visibilityChanged != null) visibilityChanged.run();
     }
 
