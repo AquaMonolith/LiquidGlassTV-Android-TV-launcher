@@ -34,8 +34,10 @@ Coverage: Control Center opens and closes with Back/Home; an unrelated
 unprivileged fixture UID cannot close it through a forged broadcast; real
 settings preview stays transient until OK, Back/Home cancel, focus returns;
 Apps grid and the update screen open and close; a genuine test session publishes
-title and actions, remote transport controls receive callbacks, UP/RIGHT route
-to the panel and selected-app history survives session disappearance. The title
+title and actual elapsed/total timeline; whole-card focus and OK in app-only/history,
+remote previous/next/play/pause callbacks, Back to card, UP/RIGHT to panel,
+no arrow, no overlap with the default greeting; selected-app history survives
+session disappearance. CI preserves separate active/history/app-only screenshots. The title
 is deliberately a test-only name; no launcher metadata/history is injected.
 
 No signed OTA is installed and no actual TV, firmware or Kinopoisk behavior is

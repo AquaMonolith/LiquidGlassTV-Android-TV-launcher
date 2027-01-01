@@ -40,7 +40,7 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
     private final ProgressBar progressView;
     private boolean tickerEnabled = true;
     private String renderedKey = "";
-    private final TextView previous, toggle, next, open;
+    private final TextView previous, toggle, next;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaIslandListener.State mediaState;
     private String cachedMediaPackage, cachedMediaLabel;
@@ -51,12 +51,36 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
     private Runnable visibilityChanged;
     public void setVisibilityChanged(Runnable callback) { visibilityChanged = callback; }
     public boolean hasMediaControls() { return mediaState != null && !alertShowing && getVisibility() == VISIBLE; }
+    /** Every entry from the home screen targets the complete capsule. */
     public boolean focusAction() {
         if (!hasMediaControls()) return false;
-        for (TextView button : new TextView[]{toggle, open, previous, next}) {
-            if (button.getVisibility() == VISIBLE && button.requestFocus()) return true;
+        resetControlTraversal();
+        return requestFocus();
+    }
+
+    public void resetControlTraversal() {
+        setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+    }
+
+    /** Back and Left from the first control return to the capsule, not the dock. */
+    public boolean exitControlsIfFocused() {
+        return hasMediaControls() && hasFocus() && !isFocused() && focusAction();
+    }
+
+    private int visibleId(TextView button) {
+        return button.getVisibility() == VISIBLE ? button.getId() : View.NO_ID;
+    }
+
+    private void activateCard() {
+        if (!hasMediaControls()) return;
+        int target = HomeFocusRouting.islandControlEntry(visibleId(toggle), visibleId(previous), visibleId(next));
+        if (target == View.NO_ID) {
+            openCurrent();
+            return;
         }
-        return false;
+        setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
+        View control = findViewById(target);
+        if (control == null || !control.requestFocus()) focusAction();
     }
 
     private final Runnable progressTick = new Runnable() {
@@ -91,15 +115,14 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(dp(9), dp(6), dp(9), dp(6));
-        setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+        resetControlTraversal();
         setFocusable(true);
         setDefaultFocusHighlightEnabled(false);
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xDC323C46, 0xD519202A});
-        bg.setCornerRadius(dp(24));
-        bg.setStroke(dp(1), 0x65FFFFFF);
-        setBackground(bg);
+        StateListDrawable cardBackground = new StateListDrawable();
+        cardBackground.addState(new int[]{android.R.attr.state_focused}, cardShape(true));
+        cardBackground.addState(new int[0], cardShape(false));
+        setBackground(cardBackground);
+        setOnClickListener(v -> activateCard());
 
         coverView = new ImageView(ctx);
         coverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -132,7 +155,6 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         previous = button(ctx, "‹‹", R.string.di_previous);
         toggle = button(ctx, "▶", R.string.di_play);
         next = button(ctx, "››", R.string.di_next);
-        open = button(ctx, "↗", R.string.di_open);
         previous.setOnClickListener(v -> {
             if (!MediaIslandListener.skipToPrevious()) MediaIslandListener.refreshNow(getContext());
         });
@@ -141,13 +163,6 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         });
         next.setOnClickListener(v -> {
             if (!MediaIslandListener.skipToNext()) MediaIslandListener.refreshNow(getContext());
-        });
-        open.setOnClickListener(v -> openCurrent());
-        // Explicit focus links in MainActivity may target the island itself. Redirect to a real action.
-        setOnFocusChangeListener((v, focused) -> {
-            if (focused && v == this) {
-                focusAction();
-            }
         });
         setVisibility(GONE);
     }
@@ -192,6 +207,15 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         return v;
     }
 
+    private GradientDrawable cardShape(boolean focused) {
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                focused ? new int[]{0xF04D5C6B, 0xE42A3846}
+                        : new int[]{0xDC323C46, 0xD519202A});
+        bg.setCornerRadius(dp(24));
+        bg.setStroke(dp(focused ? 2 : 1), focused ? Color.WHITE : 0x65FFFFFF);
+        return bg;
+    }
+
     private GradientDrawable buttonShape(int fill, int stroke) {
         GradientDrawable d = new GradientDrawable();
         d.setCornerRadius(dp(13));
@@ -210,23 +234,32 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         super.setNextFocusUpId(upperId);
         super.setNextFocusRightId(upperId);
         super.setNextFocusDownId(dockId);
+        super.setNextFocusLeftId(getId());
         updateFocusLinks();
     }
 
     public boolean isRightmostAction(View focused) {
-        for (TextView button : new TextView[]{open, next, toggle, previous}) {
-            if (button.getVisibility() == VISIBLE) return focused == button || focused == this;
+        if (focused == this) return true;
+        for (TextView button : new TextView[]{next, toggle, previous}) {
+            if (button.getVisibility() == VISIBLE) return focused == button;
+        }
+        return false;
+    }
+
+    public boolean isLeftmostControl(View focused) {
+        for (TextView button : new TextView[]{previous, toggle, next}) {
+            if (button.getVisibility() == VISIBLE) return focused == button;
         }
         return false;
     }
 
     private void updateFocusLinks() {
-        TextView[] buttons = {previous, toggle, next, open};
+        TextView[] buttons = {previous, toggle, next};
         TextView last = null;
         for (TextView button : buttons) {
             if (button.getVisibility() != VISIBLE) continue;
             int id = button.getId();
-            button.setNextFocusLeftId(last == null ? id : last.getId());
+            button.setNextFocusLeftId(HomeFocusRouting.islandLeft(last == null ? View.NO_ID : last.getId(), getId()));
             button.setNextFocusUpId(HomeFocusRouting.first(upperFocusId, id));
             button.setNextFocusRightId(HomeFocusRouting.islandRight(View.NO_ID, upperFocusId, id));
             button.setNextFocusDownId(HomeFocusRouting.first(exitFocusId, id));
@@ -324,13 +357,16 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         }
     }
 
-    private void controls(boolean showPrevious, boolean showToggle, boolean showNext, boolean showOpen) {
-        boolean hadFocus = hasFocus();
+    private void controls(boolean showPrevious, boolean showToggle, boolean showNext) {
+        // If a player drops the action that currently owns focus, restore the card
+        // before hiding that action. Never leave a remote focus on an invisible view.
+        if (hasFocus() && ((previous.isFocused() && !showPrevious)
+                || (toggle.isFocused() && !showToggle) || (next.isFocused() && !showNext))) {
+            focusAction();
+        }
         previous.setVisibility(showPrevious ? VISIBLE : GONE);
         toggle.setVisibility(showToggle ? VISIBLE : GONE);
         next.setVisibility(showNext ? VISIBLE : GONE);
-        open.setVisibility(showOpen ? VISIBLE : GONE);
-        if (hadFocus && !hasFocus() && showOpen) open.requestFocus();
         updateFocusLinks();
     }
 
@@ -345,8 +381,10 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         coverView.setVisibility(GONE);
         titleView.setText(VisibleText.normalize(title + "  " + badge));
         subView.setText(VisibleText.normalize(subtitle));
-        controls(false, false, false, false);
+        controls(false, false, false);
         setFocusable(false);
+        setClickable(false);
+        resetControlTraversal();
         expand();
         if (visibilityChanged != null) visibilityChanged.run();
         handler.postDelayed(hideAlertTask, 4000L);
@@ -389,9 +427,9 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
             toggle.setContentDescription(getContext().getString(mediaState.playing ? R.string.di_pause : R.string.di_play));
             controls(!mediaState.history && MediaActions.supports(mediaState.actions, PlaybackState.ACTION_SKIP_TO_PREVIOUS),
                     !mediaState.history && MediaActions.canToggle(mediaState.actions, mediaState.playing),
-                    !mediaState.history && MediaActions.supports(mediaState.actions, PlaybackState.ACTION_SKIP_TO_NEXT), true);
-            open.setContentDescription(getContext().getString(mediaState.history ? R.string.di_history_open : R.string.di_open));
+                    !mediaState.history && MediaActions.supports(mediaState.actions, PlaybackState.ACTION_SKIP_TO_NEXT));
             setFocusable(true);
+            setClickable(true);
             expand();
             startTimeline();
         } else {
@@ -404,8 +442,10 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
             handler.removeCallbacks(progressTick);
             progressView.setVisibility(GONE);
             timeView.setVisibility(GONE);
-            controls(false, false, false, false);
+            controls(false, false, false);
             setFocusable(false);
+            setClickable(false);
+            resetControlTraversal();
             collapse();
         }
     }

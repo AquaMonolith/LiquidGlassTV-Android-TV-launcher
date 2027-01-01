@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Real Android TV input smoke; run only on a fresh isolated debug emulator."""
 import argparse
+import os
+from pathlib import Path
 import re
 import struct
 import subprocess as sp
@@ -383,10 +385,66 @@ def check_listener_status_in_settings():
     wait_for(home_visible, "Home did not leave permission status settings")
 
 
+def view_bounds(root, suffix):
+    for node in root.iter("node"):
+        if node.get("resource-id", "").endswith("/" + suffix):
+            values = [int(n) for n in re.findall(r"\d+", node.get("bounds", ""))]
+            if len(values) == 4:
+                return values
+    return None
+
+
+def assert_island_geometry(root):
+    island = view_bounds(root, "dynamicIsland")
+    greeting = view_bounds(root, "greeting")
+    assert island is not None, "Island bounds not visible"
+    _, _, right, bottom = island
+    raw = adb("exec-out", "screencap")
+    width, height, _ = struct.unpack_from("<III", raw)
+    assert 0 <= island[0] < right <= width and 0 <= island[1] < bottom <= height, "Island clips beyond the screen"
+    if greeting is not None:
+        overlap = (max(island[0], greeting[0]) < min(right, greeting[2])
+                   and max(island[1], greeting[1]) < min(bottom, greeting[3]))
+        assert not overlap, "Default home greeting overlaps the island: " + repr((island, greeting))
+
+
+def save_media_screenshot(name):
+    if os.environ.get("RUNNER_TEMP"):
+        (Path(os.environ["RUNNER_TEMP"]) / name).write_bytes(adb("exec-out", "screencap", "-p"))
+
+
+def check_app_only_island():
+    # Before granting notification access, intentionally launch the opted-in
+    # player from the real dock. With no authorized media metadata, only the
+    # fact of opening the app may be shown.
+    seek_focus("settingsButton", code=19, count=8)
+    key(20)
+    seek_focus("Open TV smoke player", code=22, count=12)
+    key(23)
+    wait_input_focus(FIXTURE)
+    key(3, FIXTURE)
+    wait_for(lambda x: "Recently opened" in all_text(x) and "TV smoke player" in all_text(x),
+             "Selected app opening was not shown without media access")
+    seek_focus("settingsButton", code=19, count=8)
+    key(20)
+    card = wait_for(lambda x: "/dynamicIsland" in focus_label(x), "App-only tile did not get whole-card focus")
+    assert TITLE not in all_text(card) and not has_desc(card, "Pause") and not has_desc(card, "Open app"), \
+        "App-only fallback showed unauthorized media data or a separate arrow"
+    assert_island_geometry(card)
+    save_media_screenshot("tv-island-app-only.png")
+    key(23)
+    wait_input_focus(FIXTURE)
+    key(3, FIXTURE)
+    wait_input_focus()
+    adb("shell", "am", "force-stop", FIXTURE)
+    print("PASS: recently opened whole card, no media inferred, OK returns to app", flush=True)
+
+
 def check_media():
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to grant a listener on a physical device")
     require_fixture_selection("before notification grant")
+    check_app_only_island()
     try_command("cmd", "notification", "allow_listener", LISTENER)
     # API 34 can bind the granted listener immediately while the deprecated
     # Settings.Secure string remains stale. Require a live framework binding.
@@ -418,32 +476,63 @@ def check_media():
     print("Fixture session after Home:", shell("dumpsys", "media_session"), flush=True)
     wait_for(lambda x: TITLE in all_text(x) and has_desc(x, "Pause"),
              "Actual media data/controls did not appear after Home")
+    # Verify a real title, duration, all three reported transport actions,
+    # full-capsule focus and no separate open-arrow button.
+    media = wait_for(lambda x: TITLE in all_text(x) and has_desc(x, "Previous track")
+                     and has_desc(x, "Next track") and re.search(r"\d+:\d+ / 2:00", all_text(x)),
+                     "Media title, real timeline or reported skip actions missing")
+    assert not has_desc(media, "Open app"), "Separate arrow action was not removed"
     # Panel ↓ island ↓ dock, dock ↑ island ↑ panel.
     seek_focus("settingsButton", code=19, count=8)
     key(20)
-    wait_for(lambda x: "Pause" in focus_label(x), "Down from panel did not focus media")
+    card = wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Down from panel did not focus whole island")
+    assert_island_geometry(card)
+    save_media_screenshot("tv-island-focused.png")
     key(20)
     wait_for(lambda x: "dockItem" in focus_label(x) or "All apps" in focus_label(x),
              "Down from media did not focus dock")
     key(19)
-    wait_for(lambda x: "Pause" in focus_label(x), "Up from dock did not focus media")
+    wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Up from dock did not focus whole island")
+    key(23)
+    wait_for(lambda x: "Pause" in focus_label(x) and "/dynamicIsland" not in focused(x).get("resource-id", ""),
+             "OK on capsule did not enter real playback controls")
     key(23)
     wait_for(lambda x: has_desc(x, "Play"), "Media toggle did not pause the real fixture session")
     key(23)
     wait_for(lambda x: has_desc(x, "Pause"), "Media toggle did not resume the real fixture session")
-    key(19)
-    wait_for(lambda x: "settingsButton" in focus_label(x), "Up from media did not focus panel")
-    key(20)
-    seek_focus("Open app", code=22, count=3)
     key(22)
-    wait_for(lambda x: "settingsButton" in focus_label(x), "Right from final media button did not focus panel")
+    wait_for(lambda x: "Next track" in focus_label(x), "Right did not reach next track control")
+    key(23)
+    wait_for(lambda x: "Smoke Fixture Other Track" in all_text(x), "Next did not switch genuine media metadata")
+    key(21)
+    key(21)
+    wait_for(lambda x: "Previous track" in focus_label(x), "Left did not reach previous track control")
+    key(23)
+    wait_for(lambda x: TITLE in all_text(x), "Previous did not switch genuine media metadata")
+    key(4)
+    wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Back from controls did not restore whole capsule focus")
+    key(19)
+    wait_for(lambda x: "settingsButton" in focus_label(x), "Up from whole island did not focus panel")
+    key(20)
+    wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Down from panel did not restore whole capsule focus")
+    key(22)
+    wait_for(lambda x: "settingsButton" in focus_label(x), "Right from whole island did not focus panel")
+    key(20); key(23); key(22); key(22)
+    wait_for(lambda x: "settingsButton" in focus_label(x), "Right from last transport button did not focus panel")
     # Destroy the real framework session. Only actual metadata captured by the launcher
     # should remain in the selected-app history; there must be no active playback buttons.
     adb("shell", "am", "force-stop", FIXTURE)
     wait_for(lambda x: TITLE in all_text(x) and "Last media" in all_text(x)
              and not has_desc(x, "Pause") and not has_desc(x, "Play"),
              "Selected media history did not survive the real session's disappearance")
-    print("PASS: real MediaSession title, transport callbacks, both island-to-panel D-pad paths, saved history", flush=True)
+    key(20)
+    history = wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Whole history tile could not receive focus")
+    assert not has_desc(history, "Return to app"), "History still exposes a separate open arrow"
+    assert_island_geometry(history)
+    save_media_screenshot("tv-island-history.png")
+    key(23)
+    wait_input_focus(FIXTURE)
+    print("PASS: whole island, real timeline and skip/play callbacks, Back/Up/Right routes, history OK opens app", flush=True)
 
 
 def main():

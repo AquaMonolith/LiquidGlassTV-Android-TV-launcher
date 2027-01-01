@@ -99,4 +99,5 @@ jobs:
             ${{ runner.temp }}/tv-input.txt
             ${{ runner.temp }}/tv-media.txt
             ${{ runner.temp }}/tv-screen.png
+            ${{ runner.temp }}/tv-island-*.png
             ${{ runner.temp }}/tv-hierarchy.xml

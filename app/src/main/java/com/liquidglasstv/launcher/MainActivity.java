@@ -602,7 +602,7 @@ public class MainActivity extends Activity {
         View homeContainer = uiSafeContainer != null ? uiSafeContainer : rootView;
         homeContainer.setPadding(0, 0, 0, 0);
         dynamicIsland = new DynamicIslandView(this);
-        dynamicIsland.setId(View.generateViewId());
+        dynamicIsland.setId(R.id.dynamicIsland);
         // The island belongs to the foreground of the home UI, above manually positioned cards.
         dynamicIsland.setElevation(dpToPx(12));
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
@@ -1680,11 +1680,15 @@ public class MainActivity extends Activity {
             if (islandActionable() && dynamicIsland.hasFocus()) {
                 if (code == KeyEvent.KEYCODE_DPAD_UP
                         || (code == KeyEvent.KEYCODE_DPAD_RIGHT && dynamicIsland.isRightmostAction(focused))) {
-                    focusUpperHomeControl();
+                    if (focusUpperHomeControl()) dynamicIsland.resetControlTraversal();
                     return true; // No available upper control: stay on the current media action.
                 }
                 if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    requestHomeFocus(firstDockTile());
+                    if (requestHomeFocus(firstDockTile())) dynamicIsland.resetControlTraversal();
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT && dynamicIsland.isLeftmostControl(focused)) {
+                    dynamicIsland.focusAction();
                     return true;
                 }
             }
@@ -1732,6 +1736,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (homePreviewController.active()) homePreviewController.finish(false, true);
+        else if (dynamicIsland != null && dynamicIsland.exitControlsIfFocused()) return;
         else closeControlCenter(false);
     }
 
@@ -5983,6 +5988,7 @@ public class MainActivity extends Activity {
                     1f, 1f, 0f, 0, 0), true);
         }
         int islandH = measureHome(dynamicIsland, usableW, false);
+        HomeComposition.Box islandBox = null;
         if (islandH > 0) {
             // Dynamic Island stays near the center, independently from user-positioned home cards.
             int islandW = dynamicIsland.getMeasuredWidth();
@@ -5990,8 +5996,9 @@ public class MainActivity extends Activity {
             if (controlsH > 0 && islandW + 2 * topButtons.getMeasuredWidth() + dpToPx(8) > usableW) {
                 islandY += controlsH + dpToPx(8);
             }
-            placeHome(dynamicIsland, HomeComposition.fit(headerInset, islandY, usableW,
-                    Math.max(0, height - islandY), islandW, islandH, 1f, .5f, 0f, 0, 0), false);
+            islandBox = HomeComposition.fit(headerInset, islandY, usableW,
+                    Math.max(0, height - islandY), islandW, islandH, 1f, .5f, 0f, 0, 0);
+            placeHome(dynamicIsland, islandBox, false);
         }
 
         int clockGravity = Gravity.TOP | (("cinematic".equals(layout) || "focus".equals(layout)
@@ -6027,8 +6034,12 @@ public class MainActivity extends Activity {
                 actualWeatherScale, dockW, oldDockH);
         migrateDockBaseline(height, oldDockH, dockH);
 
-        placeHome(centerBlock, HomeComposition.place(width, height, clockW, clockH, 1f,
-                homePosition(KEY_CLOCK_X), homePosition(KEY_CLOCK_Y)), true);
+        int clockX = homePosition(KEY_CLOCK_X), clockY = homePosition(KEY_CLOCK_Y);
+        HomeComposition.Box clockBox = HomeComposition.place(width, height, clockW, clockH, 1f, clockX, clockY);
+        boolean defaultClock = !homePreviewController.active()
+                && clockX == homePositionDefault(KEY_CLOCK_X) && clockY == homePositionDefault(KEY_CLOCK_Y);
+        placeHome(centerBlock, HomeComposition.keepDefaultClockBelowHeader(clockBox, islandBox,
+                height, dpToPx(8), defaultClock), true);
         placeHome(weatherPanel, HomeComposition.place(width, height, weatherW, weatherH,
                 preferredWeatherScale, homePosition(KEY_WEATHER_X), homePosition(KEY_WEATHER_Y_PERCENT)), true);
         placeHome(favoritesScroll, DockGeometry.place(width, height, dockW, dockH,

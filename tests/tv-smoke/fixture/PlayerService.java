@@ -21,6 +21,7 @@ public final class PlayerService extends Service {
     private long basePosition;
     private long startedAt;
     private boolean playing;
+    private int track = 0;
 
     private void publishState(boolean play) {
         long now = SystemClock.elapsedRealtime();
@@ -29,14 +30,37 @@ public final class PlayerService extends Service {
         startedAt = now;
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
-                        | PlaybackState.ACTION_PLAY_PAUSE)
+                        | PlaybackState.ACTION_PLAY_PAUSE
+                        | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SKIP_TO_NEXT)
                 .setState(play ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
                         basePosition, play ? 1f : 0f, now).build());
     }
 
-    private final class TransportCallback extends MediaSession.Callback {
-        @Override public void onPlay() { publishState(true); }
-        @Override public void onPause() { publishState(false); }
+    private static final class TransportCallback extends MediaSession.Callback {
+        private final PlayerService service;
+        TransportCallback(PlayerService service) { this.service = service; }
+        @Override public void onPlay() { service.publishState(true); }
+        @Override public void onPause() { service.publishState(false); }
+        @Override public void onSkipToPrevious() { service.switchTrack(-1); }
+        @Override public void onSkipToNext() { service.switchTrack(1); }
+    }
+
+    private void publishTrack() {
+        session.setMetadata(new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "smoke-item-" + track)
+                .putString(MediaMetadata.METADATA_KEY_TITLE,
+                        track == 0 ? "Smoke Fixture Title" : "Smoke Fixture Other Track")
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "Smoke Fixture Artist")
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, 120000L).build());
+    }
+
+    private void switchTrack(int step) {
+        track = (track + step + 2) % 2;
+        boolean wasPlaying = playing;
+        playing = false;
+        basePosition = 15000L;
+        publishTrack();
+        publishState(wasPlaying);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -45,12 +69,8 @@ public final class PlayerService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, PlayerActivity.class), PendingIntent.FLAG_IMMUTABLE);
         session.setSessionActivity(open);
-        session.setCallback(new TransportCallback());
-        session.setMetadata(new MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "smoke-item-1")
-                .putString(MediaMetadata.METADATA_KEY_TITLE, "Smoke Fixture Title")
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, "Smoke Fixture Artist")
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, 120000L).build());
+        session.setCallback(new TransportCallback(this));
+        publishTrack();
         basePosition = 15000L;
         publishState(true);
         session.setActive(true);
