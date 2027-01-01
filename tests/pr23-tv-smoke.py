@@ -77,9 +77,15 @@ def preview():
     wait_for(lambda x: not has_id(x, 'clock'), 'Clock is still visible during the hide-clock preview')
 
 
-def open_settings():
-    key(82)
+def open_control_center():
+    # Use the same D-pad selection as a television user; MENU may be intercepted by the OS.
+    seek_focus('settingsButton', code=19, count=5)
+    key(23)
     wait_for(lambda x: has_id(x, 'ccLauncher'), 'Control Center did not open')
+
+
+def open_settings():
+    open_control_center()
     wait_for(lambda x: 'ccLauncher' in focus_label(x), 'Launcher tile not focused')
     key(23)
     wait_for(lambda x: 'Home screen layout' in all_text(x) or 'Launcher settings' in all_text(x), 'Settings not opened')
@@ -135,7 +141,7 @@ print('PASS: settings navigation reaches apps grid and Back returns to settings'
 key(3)
 wait_for(lambda x: has_id(x, 'settingsButton') and not has_id(x, 'appsFilterAll'), 'Home did not close the settings and apps dialogs')
 print('PASS: Home closes dialogs')
-key(82)
+open_control_center()
 root = wait_for(lambda x: has_id(x, 'ccUpdates'), 'Update tile missing from panel')
 # Tap solely to open the software-update view, whose content and return path are under test.
 n = next(n for n in root.iter('node') if n.get('resource-id', '').endswith('/ccUpdates'))
