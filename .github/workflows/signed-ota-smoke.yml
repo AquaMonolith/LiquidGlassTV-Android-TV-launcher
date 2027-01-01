@@ -1,0 +1,129 @@
+name: Signed OTA smoke
+
+on:
+  push:
+    branches: [refactor/update-check-coordinator]
+    paths: ['.github/workflows/signed-ota-smoke.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  ota-smoke:
+    timeout-minutes: 18
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Build isolated OTA source without changing release marker
+        run: |
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle")
+          s = p.read_text()
+          assert s.count("versionCode 216") == 1 and s.count("versionName '0.13.25'") == 1
+          p.write_text(s.replace("versionCode 216", "versionCode 215").replace("versionName '0.13.25'", "versionName '0.13.24'"))
+          PY
+          ./gradlew :app:assembleRelease :app:testReleaseUnitTest --no-daemon
+      - name: Sign and verify isolated OTA source
+        env:
+          KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH || secrets.KEYSTORE }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS || secrets.KEYPASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.KEYALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS || secrets.KEYPASS }}
+        run: |
+          set -euo pipefail
+          test -n "${KEYSTORE_PATH:-}" && test -n "${KEY_ALIAS:-}"
+          if [ -f "$KEYSTORE_PATH" ]; then
+            KS="$KEYSTORE_PATH"
+          else
+            KS="$RUNNER_TEMP/lgt-test-key.jks"
+            umask 077
+            printf '%s' "$KEYSTORE_PATH" | base64 -d > "$KS"
+            trap 'rm -f "$RUNNER_TEMP/lgt-test-key.jks"' EXIT
+          fi
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          test -f "$APK"
+          OUT="$RUNNER_TEMP/signed-ota-source.apk"
+          "$BUILD_TOOLS/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" --ks-pass "pass:$KEYSTORE_PASS" --key-pass "pass:$KEY_PASS" --out "$OUT" "$APK"
+          CERT=$("$BUILD_TOOLS/apksigner" verify --print-certs "$OUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test "$CERT" = "ef92e2e60bf6fb1191ee82c23789ca4e41790aa3fe059053561386f318e1db21"
+          BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$OUT")
+          grep -q "name='com.liquidglasstv.launcher' versionCode='215' versionName='0.13.24'" <<< "$BADGING"
+          sha256sum "$OUT" | awk '{print $1}' > "${OUT}.sha256"
+          echo "OTA source certificate: $CERT"
+          cat "${OUT}.sha256"
+      - name: Download pinned published helper
+        run: |
+          curl -fL --retry 2 -o "$RUNNER_TEMP/official-helper.apk" https://github.com/AquaMonolith/LiquidGlassTV-Android-TV-launcher/releases/download/updater-2/LiquidGlassTV_Update_2.apk
+          echo "3e7c5aaf1128ea27ba9d25c84a4b98c0d5f68be0ae0b00efb1e20c6d0c24183f  $RUNNER_TEMP/official-helper.apk" | sha256sum --check
+      - name: Start official Android TV API 30 emulator
+        run: |
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE="system-images;android-30;android-tv;x86"
+          sdkmanager --install "emulator" "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-tv-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_DIR="$ANDROID_AVD_HOME/liquidglass-tv.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep -q '"tv_1080p"'; then
+            DEVICE_ARGS=(--device tv_1080p)
+          fi
+          printf 'no\n' | avdmanager create avd --force --name liquidglass-tv --path "$AVD_DIR" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD_DIR/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/liquidglass-tv.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/liquidglass-tv.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx liquidglass-tv
+          adb kill-server || true
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd liquidglass-tv -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb shell wm dismiss-keyguard || true
+      - name: Exercise actual signed OTA to published 0.13.25
+        run: |
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 tests/tv-smoke/ota_smoke.py --launcher-apk "$RUNNER_TEMP/signed-ota-source.apk" --helper-apk "$RUNNER_TEMP/official-helper.apk"
+      - name: Collect evidence and remove private QA source
+        if: always()
+        run: |
+          tail -n 100 "$RUNNER_TEMP/emulator.log" || true
+          timeout 10 adb devices -l || true
+          timeout 20 adb logcat -d > "$RUNNER_TEMP/tv-logcat.txt" || true
+          timeout 15 adb shell dumpsys window > "$RUNNER_TEMP/tv-window.txt" || true
+          timeout 15 adb shell dumpsys input > "$RUNNER_TEMP/tv-input.txt" || true
+          timeout 20 adb exec-out screencap -p > "$RUNNER_TEMP/tv-screen.png" || true
+          timeout 15 adb pull /sdcard/liquidglass-smoke.xml "$RUNNER_TEMP/tv-hierarchy.xml" || true
+          timeout 10 adb emu kill || true
+          rm -f "$RUNNER_TEMP/signed-ota-source.apk" "$RUNNER_TEMP/signed-ota-source.apk.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ota-smoke-evidence
+          path: |
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/tv-logcat.txt
+            ${{ runner.temp }}/tv-window.txt
+            ${{ runner.temp }}/tv-input.txt
+            ${{ runner.temp }}/tv-screen.png
+            ${{ runner.temp }}/tv-hierarchy.xml

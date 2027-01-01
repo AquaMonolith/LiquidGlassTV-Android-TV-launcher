@@ -40,3 +40,30 @@ is deliberately a test-only name; no launcher metadata/history is injected.
 
 No signed OTA is installed and no actual TV, firmware or Kinopoisk behavior is
 verified by this test. Use independent physical-device verification before release.
+
+## Signed OTA smoke (manual, isolated CI)
+
+Use a fresh official API 30 Android TV emulator. Build the candidate source with
+temporary versionName **0.13.24** and versionCode **215**, sign locally with the
+existing official production signing configuration, and do not upload this
+low-version test APK or signing material. Restore the build version afterwards.
+The target must still be the latest published **0.13.25/216**. Download the
+official helper from its published release:
+
+```sh
+curl -fL 'https://github.com/AquaMonolith/LiquidGlassTV-Android-TV-launcher/releases/download/updater-2/LiquidGlassTV_Update_2.apk' -o "$RUNNER_TEMP/official-helper.apk"
+python3 tests/tv-smoke/ota_smoke.py \
+  --launcher-apk "$RUNNER_TEMP/signed-ota-source.apk" \
+  --helper-apk "$RUNNER_TEMP/official-helper.apk"
+```
+
+The test validates the exact package names, source/companion versions and pinned
+production certificate, provisions unknown-sources only for the helper on the
+verified disposable emulator, declines optional first-run prompts via D-pad,
+and opens the actual Control Center update UI. No run-as or direct update APK
+installation is used. It requires independently observed helper foreground,
+Android's native confirmation UI, target version code/name and automatic return
+to the updated launcher without an explicit shell launch. The app itself must
+discover, download, verify and install the real published update. No change to
+GitHub latest, trust pins, or release metadata is needed. The unknown-sources
+permission UI itself is not covered; physical hardware remains unverified.
