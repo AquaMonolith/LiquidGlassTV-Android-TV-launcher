@@ -37,6 +37,7 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/tv-smoke -p 'test_*.py'
           bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/fixture"
+          bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/probe" tests/tv-smoke/probe
       - name: Start official Android TV emulator
         env:
           TV_API: ${{ matrix.api }}
@@ -75,7 +76,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          python3 tests/tv-smoke/smoke.py --launcher-apk app/build/outputs/apk/debug/app-debug.apk --fixture-apk "$RUNNER_TEMP/fixture/fixture.apk"
+          python3 tests/tv-smoke/smoke.py --launcher-apk app/build/outputs/apk/debug/app-debug.apk --fixture-apk "$RUNNER_TEMP/fixture/fixture.apk" --probe-apk "$RUNNER_TEMP/probe/fixture.apk"
       - name: Collect diagnostic evidence
         if: always()
         run: |

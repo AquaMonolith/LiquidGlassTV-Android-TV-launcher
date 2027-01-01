@@ -51,16 +51,8 @@ final class MediaSessionSources {
         if (!selected.isEmpty() && Build.VERSION.SDK_INT >= 33) {
             try {
                 MediaSessionManager manager = context.getSystemService(MediaSessionManager.class);
-                if (manager != null) {
-                    MediaSession.Token token = manager.getMediaKeyEventSession();
-                    if (com.liquidglasstv.launcher.BuildConfig.DEBUG)
-                        android.util.Log.d("IslandSmoke", "media-key session token=" + (token != null));
-                    append(context, result, token, null, selected);
-                }
-            } catch (RuntimeException denied) {
-                if (com.liquidglasstv.launcher.BuildConfig.DEBUG)
-                    android.util.Log.d("IslandSmoke", "media-key session failed: " + denied.getClass().getSimpleName());
-            }
+                if (manager != null) append(context, result, manager.getMediaKeyEventSession(), null, selected);
+            } catch (RuntimeException denied) {}
         }
         for (Published item : published.values()) {
             append(context, result, item.token, item.pkg, selected);

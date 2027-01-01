@@ -14,6 +14,10 @@ FIXTURE = "com.liquidglasstv.smokefixture"
 PREF = "shared_prefs/liquidglasstv_settings.xml"
 TITLE = "Smoke Fixture Title"
 LISTENER = PKG + "/.system.MediaIslandListener"
+PROBE = "com.liquidglasstv.smokeprobe/.SnapshotInstrumentation"
+HIERARCHY = "/sdcard/liquidglass-smoke.xml"
+PROBE_AVAILABLE = False
+PREFER_PROBE = False
 
 
 class EnvironmentError(RuntimeError):
@@ -28,14 +32,48 @@ def shell(*args):
     return adb("shell", *args).decode(errors="replace").strip()
 
 
+def cli_hierarchy():
+    # A failed uiautomator dump can exit successfully without creating a new
+    # file. Never parse the old file: live media redraws may prevent its idle wait.
+    adb("shell", "rm", "-f", HIERARCHY)
+    status = adb("shell", "uiautomator", "dump", HIERARCHY).decode(errors="replace")
+    if "dumped to" not in status.lower() or "error" in status.lower():
+        raise EnvironmentError("UiAutomator did not create a fresh hierarchy: " + status.strip())
+    return ET.fromstring(adb("exec-out", "cat", HIERARCHY))
+
+
+def parse_probe_hierarchy(output):
+    match = re.search(r"INSTRUMENTATION_RESULT: tree=(<hierarchy>.*?</hierarchy>)",
+                      output, re.DOTALL)
+    if not match or not re.search(r"(?m)^INSTRUMENTATION_CODE: -1\s*$", output):
+        raise EnvironmentError("Fresh hierarchy probe did not return a successful snapshot")
+    tree = ET.fromstring(match.group(1))
+    if tree.find("node") is None:
+        raise EnvironmentError("Fresh hierarchy has no active window")
+    return tree
+
+
+def probe_hierarchy():
+    output = shell("am", "instrument", "-w", "-r", PROBE)
+    tree = parse_probe_hierarchy(output)
+    # Keep the actual fresh tree available to CI's existing evidence collection.
+    adb("shell", "sh", "-c", "'cat > " + HIERARCHY + "'", input=ET.tostring(tree, encoding="utf-8"))
+    return tree
+
+
 def dump():
+    global PREFER_PROBE
     for _ in range(3):
         try:
-            adb("shell", "uiautomator", "dump", "/sdcard/liquidglass-smoke.xml")
-            return ET.fromstring(adb("exec-out", "cat", "/sdcard/liquidglass-smoke.xml"))
-        except (sp.SubprocessError, ET.ParseError):
+            if PREFER_PROBE:
+                return probe_hierarchy()
+            return cli_hierarchy()
+        except (sp.SubprocessError, ET.ParseError, EnvironmentError) as error:
+            if PROBE_AVAILABLE and not PREFER_PROBE:
+                print("Fresh UiAutomator dump unavailable; using isolated non-idle snapshot:", error, flush=True)
+                PREFER_PROBE = True
             time.sleep(.5)
-    raise EnvironmentError("Unable to read an Android UI hierarchy")
+    raise EnvironmentError("Unable to read a fresh Android UI hierarchy")
 
 
 def parse_focus_evidence(windows, input_state):
@@ -536,9 +574,11 @@ def check_media():
 
 
 def main():
+    global PROBE_AVAILABLE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher-apk", required=True)
     parser.add_argument("--fixture-apk")
+    parser.add_argument("--probe-apk", help="Isolated non-idle hierarchy instrumentation APK")
     args = parser.parse_args()
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to alter a physical device: test requires a disposable emulator")
@@ -546,6 +586,9 @@ def main():
     adb("install", "-r", args.launcher_apk)
     if args.fixture_apk:
         adb("install", "-r", args.fixture_apk)
+    if args.probe_apk:
+        adb("install", "-r", args.probe_apk)
+        PROBE_AVAILABLE = True
     write_test_preferences()
     default_home = choose_home()
     if not default_home:

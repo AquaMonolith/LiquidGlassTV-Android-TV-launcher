@@ -12,9 +12,11 @@ Android 34 SDK and build-tools 34.0.0, then run:
 ./gradlew :app:assembleDebug --no-daemon
 python3 -m unittest discover -s tests/tv-smoke -p 'test_*.py'
 bash tests/tv-smoke/build-fixture.sh /tmp/liquidglass-tv-fixture
+bash tests/tv-smoke/build-fixture.sh /tmp/liquidglass-tv-probe tests/tv-smoke/probe
 python3 tests/tv-smoke/smoke.py \
   --launcher-apk app/build/outputs/apk/debug/app-debug.apk \
-  --fixture-apk /tmp/liquidglass-tv-fixture/fixture.apk
+  --fixture-apk /tmp/liquidglass-tv-fixture/fixture.apk \
+  --probe-apk /tmp/liquidglass-tv-probe/fixture.apk
 ```
 
 The smoke first selects HOME through the platform package/role commands. If
@@ -24,6 +26,13 @@ retries selection. Never use this disposable-image test on a physical TV;
 SystemUI and all other system components remain enabled. If selection still
 fails, a narrower Back-only run is attempted with explicit NOT TESTED notices
 and exit status 2; it never counts as passing real HOME or media-return tests.
+
+On Android TV 14, the live elapsed timeline can keep UiAutomator from reaching
+its one-second idle window. The smoke deletes the old XML before every normal
+dump and uses a separate self-targeted instrumentation APK for a fresh active
+window snapshot if the normal tool times out. That probe never starts or stops
+the launcher or media fixture; actual D-pad input, window focus and callback
+assertions remain mandatory.
 
 It refuses to send input unless the operating system reports a focused window
 in both WindowManager and InputDispatcher, and rejects an all-black framebuffer.

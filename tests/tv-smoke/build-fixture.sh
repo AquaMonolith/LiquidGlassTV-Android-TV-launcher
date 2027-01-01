@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-src="$(cd "$(dirname "$0")/fixture" && pwd)"
-out="${1:?Usage: build-fixture.sh OUTPUT_DIRECTORY}"
+src="$(cd "${2:-$(dirname "$0")/fixture}" && pwd)"
+out="${1:?Usage: build-fixture.sh OUTPUT_DIRECTORY [SOURCE_DIRECTORY]}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 sdk="${ANDROID_HOME:?ANDROID_HOME must point to Android SDK}"

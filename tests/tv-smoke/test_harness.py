@@ -3,7 +3,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, has_live_listener, parse_focus_evidence
+from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, has_live_listener, parse_focus_evidence, cli_hierarchy, parse_probe_hierarchy
 
 
 class HarnessTest(unittest.TestCase):
@@ -28,6 +28,26 @@ class HarnessTest(unittest.TestCase):
         self.assertFalse(has_live_listener(approved + live_header + component + " (user 10): binder"))
         self.assertTrue(has_live_listener(approved + live_header + component + " (user 0): binder"))
         self.assertFalse(has_live_listener(approved + "\n  Live notification listeners (0):\n  Other section:\n    " + component + " (user 0): binder"))
+
+    def test_stale_uiautomator_file_is_never_read_on_idle_timeout(self):
+        def fake_adb(*args, **kwargs):
+            if args[:3] == ("shell", "rm", "-f"):
+                return b""
+            if args[:3] == ("shell", "uiautomator", "dump"):
+                return b"ERROR: could not get idle state."
+            self.fail("A failed dump must never reuse the previous XML")
+        with patch("smoke.adb", side_effect=fake_adb):
+            with self.assertRaisesRegex(EnvironmentError, "fresh hierarchy"):
+                cli_hierarchy()
+
+    def test_non_idle_probe_requires_successful_new_tree(self):
+        xml = '<hierarchy><node package="example" focused="true" /></hierarchy>'
+        root = parse_probe_hierarchy("INSTRUMENTATION_RESULT: tree=" + xml + "\nINSTRUMENTATION_CODE: -1\n")
+        self.assertEqual(root.find("node").get("package"), "example")
+        for invalid in ("INSTRUMENTATION_CODE: -1", "INSTRUMENTATION_RESULT: tree=" + xml + "\nINSTRUMENTATION_CODE: 0",
+                        "INSTRUMENTATION_RESULT: tree=<hierarchy></hierarchy>\nINSTRUMENTATION_CODE: -1"):
+            with self.assertRaises(EnvironmentError):
+                parse_probe_hierarchy(invalid)
 
     def test_api30_singular_focus(self):
         actual = parse_focus_evidence(
