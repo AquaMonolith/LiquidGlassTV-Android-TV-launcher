@@ -325,11 +325,38 @@ def check_update():
     print("PASS: actual update UI opens/closes, no OTA install performed", flush=True)
 
 
+def has_live_listener(notification_dump):
+    # ManagedServices prints approved/enabled components separately from live
+    # binders. Check only the live notification listeners section, and user 0.
+    section = re.search(r"(?mi)^([ \t]*)Live notification listeners \(\d+\):[ \t]*$", notification_dump)
+    if not section:
+        return False
+    indent = len(section.group(1))
+    full = PKG + "/" + PKG + ".system.MediaIslandListener"
+    for line in notification_dump[section.end():].splitlines():
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip()) <= indent:
+            break
+        if any("{" + name + "}" in line for name in (LISTENER, full)) and "(user 0)" in line:
+            return True
+    return False
+
+
 def check_media():
+    if shell("getprop", "ro.kernel.qemu") != "1":
+        raise EnvironmentError("Refusing to grant a listener on a physical device")
     try_command("cmd", "notification", "allow_listener", LISTENER)
-    enabled = shell("settings", "get", "secure", "enabled_notification_listeners")
-    if PKG not in enabled:
-        raise EnvironmentError("Notification listener grant could not be established")
+    # API 34 can bind the granted listener immediately while the deprecated
+    # Settings.Secure string remains stale. Require a live framework binding.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if has_live_listener(shell("dumpsys", "notification")):
+            print("Notification listener: live system binding for user 0", flush=True)
+            break
+        time.sleep(1)
+    else:
+        raise EnvironmentError("Notification listener did not establish a live system binding")
     shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity")
     wait_input_focus(FIXTURE)
     check_rendered()

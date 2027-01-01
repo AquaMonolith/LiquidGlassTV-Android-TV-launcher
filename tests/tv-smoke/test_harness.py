@@ -3,7 +3,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, parse_focus_evidence
+from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, has_live_listener, parse_focus_evidence
 
 
 class HarnessTest(unittest.TestCase):
@@ -19,6 +19,15 @@ class HarnessTest(unittest.TestCase):
             current, dispatcher = focus_evidence()
         self.assertIn("launcher", current)
         self.assertIn("launcher", dispatcher)
+
+    def test_listener_must_be_live_and_match_component_and_user(self):
+        component = "ComponentInfo{com.liquidglasstv.launcher/com.liquidglasstv.launcher.system.MediaIslandListener}"
+        approved = "  All notification listeners (1) enabled for current profiles:\n    " + component
+        live_header = "\n  Live notification listeners (1):\n    "
+        self.assertFalse(has_live_listener(approved + live_header + "ComponentInfo{other/.Listener} (user 0): binder"))
+        self.assertFalse(has_live_listener(approved + live_header + component + " (user 10): binder"))
+        self.assertTrue(has_live_listener(approved + live_header + component + " (user 0): binder"))
+        self.assertFalse(has_live_listener(approved + "\n  Live notification listeners (0):\n  Other section:\n    " + component + " (user 0): binder"))
 
     def test_api30_singular_focus(self):
         actual = parse_focus_evidence(
