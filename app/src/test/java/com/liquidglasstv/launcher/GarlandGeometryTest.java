@@ -30,8 +30,43 @@ public class GarlandGeometryTest {
     @Test public void reflectionRemainsLocalToEachSmallBulb() {
         assertTrue(GarlandGeometry.TOP_LED_HEIGHT < .18f);
         assertTrue(GarlandGeometry.TREE_LED_HEIGHT < .04f);
-        assertTrue(GarlandGeometry.REFLECTION_RADIUS < 1f);
-        assertTrue(GarlandGeometry.BLOOM_RADIUS < .5f);
+        assertEquals(.82f, GarlandGeometry.REFLECTION_RADIUS, 0f);
+        assertTrue(GarlandGeometry.TREE_REFLECTION_RADIUS > 1f && GarlandGeometry.TREE_REFLECTION_RADIUS < 1.2f);
+        assertEquals(.47f, GarlandGeometry.BLOOM_RADIUS, 0f);
+        assertTrue(GarlandGeometry.TREE_BLOOM_RADIUS > .5f && GarlandGeometry.TREE_BLOOM_RADIUS < .65f);
+    }
+
+    @Test public void reflectionBrightensRealNeedlesButLeavesWallpaperTransparent() {
+        int center = GarlandGeometry.reflectionOpacity(255, .25f, 0f, true);
+        assertTrue(center > 140);
+        assertTrue(center > GarlandGeometry.reflectionOpacity(255, .25f, 0f, false));
+        // Preserve the approved top branch's precise reflection profile.
+        assertEquals(Math.round(142f * (.22f + .78f * .25f * 1.8f)),
+                GarlandGeometry.reflectionOpacity(255, .25f, 0f, false));
+        assertEquals(0, GarlandGeometry.reflectionOpacity(0, 1f, 0f, true));
+        assertEquals(0, GarlandGeometry.reflectionOpacity(255, 1f, 1f, true));
+        assertTrue(center > GarlandGeometry.reflectionOpacity(255, .25f, .5f, true));
+        assertTrue(center > GarlandGeometry.reflectionOpacity(255, .05f, 0f, true));
+    }
+
+    @Test public void starSocketOverlapsTipWhileKeepingOriginalTreeScale() {
+        assertEquals(.092f, GarlandGeometry.STAR_HEADROOM, .0001f);
+        assertTrue(GarlandGeometry.STAR_OVERLAP > .03f);
+        assertTrue(GarlandGeometry.STAR_OVERLAP < GarlandGeometry.STAR_HEIGHT * .5f);
+        assertTrue(GarlandGeometry.STAR_HEADROOM >= GarlandGeometry.STAR_HEIGHT - GarlandGeometry.STAR_OVERLAP);
+    }
+
+    @Test public void horizontalGarlandKeepsExactlyThePreviousAnimationProfile() {
+        for (int group = 0; group < GarlandGeometry.COLOR_COUNT; group++) {
+            float phase = GarlandGeometry.phase(group, 0f);
+            for (int i = 0; i <= 480; i++) {
+                float t = i / 100f;
+                float priorWave = .5f + .5f * (float) Math.cos(
+                        t * (float) (Math.PI * 2) / 4.0f - phase);
+                assertEquals(.18f + .82f * priorWave,
+                        GarlandGeometry.intensity(t, phase, false), 0f);
+            }
+        }
     }
 
     @Test public void lightsHaveVisibleContrastAndSmoothTransitions() {
@@ -40,13 +75,13 @@ public class GarlandGeometryTest {
             float p = GarlandGeometry.phase(group, 0f);
             for (int i = 0; i <= 480; i++) {
                 float t = i / 100f;
-                float v = GarlandGeometry.intensity(t, p);
+                float v = GarlandGeometry.intensity(t, p, true);
                 min = Math.min(min, v); max = Math.max(max, v);
-                assertTrue(v >= .179f && v <= 1.001f);
-                assertTrue(Math.abs(GarlandGeometry.intensity(t+.1f, p)-v) < .1f);
-                assertEquals(v, GarlandGeometry.intensity(t + GarlandGeometry.PERIOD_SECONDS, p), .00001f);
+                assertTrue(v >= GarlandGeometry.TREE_MIN_LED_INTENSITY - .001f && v <= 1.001f);
+                assertTrue(Math.abs(GarlandGeometry.intensity(t+.1f, p, true)-v) < .1f);
+                assertEquals(v, GarlandGeometry.intensity(t + GarlandGeometry.PERIOD_SECONDS, p, true), .00001f);
             }
-            assertTrue(min < .19f && max > .99f);
+            assertTrue(min < .31f && max > .99f);
         }
     }
 
@@ -72,10 +107,10 @@ public class GarlandGeometryTest {
         for (int i = 0; i < 48; i++) {
             float max = 0f, min = 1f;
             for (int group = 0; group < GarlandGeometry.COLOR_COUNT; group++) {
-                float v = GarlandGeometry.intensity(i*.1f, GarlandGeometry.phase(group, 0f));
+                float v = GarlandGeometry.intensity(i*.1f, GarlandGeometry.phase(group, 0f), true);
                 max = Math.max(max, v); min = Math.min(min, v);
             }
-            assertTrue(max > .82f && min < .265f);
+            assertTrue(max > .82f && min < .37f);
         }
     }
 }

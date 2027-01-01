@@ -7,10 +7,15 @@ final class GarlandGeometry {
     static final float PERIOD_SECONDS = 4.0f;
     static final float TOP_LED_HEIGHT = .17f, TREE_LED_HEIGHT = .036f;
     static final float REFLECTION_RADIUS = .82f;
-    // The light bloom is roughly the bulb's width, not an oversized halo.
+    static final float TREE_REFLECTION_RADIUS = 1.08f;
+    // Local optical bloom; the wider reflection is masked to the photographic needles.
     static final float BLOOM_RADIUS = .47f;
+    static final float TREE_BLOOM_RADIUS = .59f;
+    static final float TREE_MIN_LED_INTENSITY = .30f;
     static final float STAR_HEIGHT = .105f;
-    static final float STAR_OVERLAP = .013f;
+    // Keep the exact existing tree dimensions and seat the star socket lower on the tip.
+    static final float STAR_HEADROOM = .092f;
+    static final float STAR_OVERLAP = .038f;
     static final float STAR_PERIOD_SECONDS = 3.6f;
     private static final float TAU = (float) (Math.PI * 2);
     private static final int[] LED_COLORS = {
@@ -31,9 +36,19 @@ final class GarlandGeometry {
     }
 
     /** Controlled smooth group chase; a tiny tinted glass reflection remains when dim. */
-    static float intensity(float elapsedSeconds, float phase) {
+    static float intensity(float elapsedSeconds, float phase, boolean tree) {
         float wave = .5f + .5f * (float) Math.cos(elapsedSeconds * TAU / PERIOD_SECONDS - phase);
-        return .18f + .82f * wave;
+        return tree ? TREE_MIN_LED_INTENSITY + (1f - TREE_MIN_LED_INTENSITY) * wave
+                : .18f + .82f * wave;
+    }
+
+    /** Light follows actual needle texture. Transparent wallpaper receives no spill. */
+    static int reflectionOpacity(int alpha, float luminance, float radiusSquared, boolean tree) {
+        float edge = Math.max(0f, 1f - radiusSquared);
+        if (!tree) return Math.round(142f * (alpha / 255f) * edge * edge
+                * (.22f + .78f * Math.min(1f, luminance * 1.8f)));
+        float needle = .35f + .65f * Math.min(1f, luminance * 2.2f);
+        return Math.round(212f * (alpha / 255f) * edge * edge * needle);
     }
 
     /** Red glass remains visible at its dimmest; pulse is continuous, never a strobe. */

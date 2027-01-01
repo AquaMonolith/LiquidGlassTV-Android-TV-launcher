@@ -84,8 +84,10 @@ import com.liquidglasstv.launcher.ui.FocusScale;
 import com.liquidglasstv.launcher.ui.GlassUiHelper;
 import com.liquidglasstv.launcher.ui.GlassDesign;
 import com.liquidglasstv.launcher.ui.HomeComposition;
+import com.liquidglasstv.launcher.ui.HomeFocusRouting;
 import com.liquidglasstv.launcher.ui.DockGeometry;
 import com.liquidglasstv.launcher.ui.DockFocusLabelView;
+import com.liquidglasstv.launcher.ui.AmbientBehavior;
 import com.liquidglasstv.launcher.ui.AmbientPosition;
 import com.liquidglasstv.launcher.ui.ControlCenterMotion;
 import com.liquidglasstv.launcher.ui.ControlCenterCaption;
@@ -192,7 +194,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SEEDED = "seeded";
     static final String KEY_NIGHT_DIM = "night_dim";
     static final String KEY_AMBIENT = "ambient_on";
-    static final String KEY_DISPLAY_TYPE = "display_type";
+    static final String KEY_AMBIENT_BEHAVIOR = "display_type";
     private static final String KEY_AMBIENT_DELAY = "ambient_delay";
     private static final String KEY_CLOCK_24 = "clock_24";
     private static final String KEY_CLOCK_SIZE = "clock_size_sp";
@@ -285,6 +287,10 @@ public class MainActivity extends Activity {
     private View uiSafeContainer;
     private DynamicIslandView dynamicIsland;
     private boolean activityResumed;
+    private boolean notificationSettingsPending;
+    private final Runnable islandHomeRecheck = () -> {
+        if (activityResumed && dynamicIsland != null) dynamicIsland.refresh();
+    };
 
     private TextView greetingView;
     private TextView clockView;
@@ -573,17 +579,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         DeviceQuirks.applyImmersive(getWindow());
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        // Existing installations keep their current screensaver until the display type is chosen in settings.
-        if (!prefs.contains(KEY_DISPLAY_TYPE)) {
-            boolean fresh = prefs.getAll().isEmpty();
-            try {
-                android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-                fresh = fresh && info.firstInstallTime == info.lastUpdateTime;
-            } catch (PackageManager.NameNotFoundException e) {
-                fresh = false;
-            }
-            prefs.edit().putString(KEY_DISPLAY_TYPE, fresh ? "pending" : "standard").apply();
-        }
+        normalizeAmbientBehavior();
         DeviceProfile.get(this).selectMode(normalizeGraphicsPreference());
         wallpaperLoader = new WallpaperLoader(this);
         migrateLegacyPrefs();
@@ -633,12 +629,14 @@ public class MainActivity extends Activity {
         homeContainer.setPadding(0, 0, 0, 0);
         dynamicIsland = new DynamicIslandView(this);
         dynamicIsland.setId(View.generateViewId());
+        // The island belongs to the foreground of the home UI, above manually positioned cards.
+        dynamicIsland.setElevation(dpToPx(12));
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         dlp.topMargin = dpToPx(2);
         ((ViewGroup) (uiSafeContainer != null ? uiSafeContainer : rootView)).addView(dynamicIsland, dlp);
-        dynamicIsland.setExitFocusId(R.id.settingsButton);
+        dynamicIsland.setHomeFocusLinks(R.id.settingsButton, View.NO_ID);
         dynamicIsland.setVisibilityChanged(() -> {
             handler.post(() -> { refreshHomeFocusLinks(); requestHomeLayout(); });
         });
@@ -727,40 +725,23 @@ public class MainActivity extends Activity {
         scheduleAmbient();
         applyUpdateBadge(confirmedUpdateAvailable());
         if (postUpdateOverlay != null) postUpdateOverlay.bringToFront();
-        handler.post(this::maybePromptDisplayType);
+        handler.post(this::continueInitialPrompts);
     }
 
-    private boolean oledMode() {
-        String type = prefs.getString(KEY_DISPLAY_TYPE, "standard");
-        return "oled".equals(type) || "unknown".equals(type);
+    /** Migrate the old display-type preference without invalidating existing backup files. */
+    private void normalizeAmbientBehavior() {
+        Object raw = prefs.getAll().get(KEY_AMBIENT_BEHAVIOR);
+        String behavior = AmbientBehavior.normalize(raw);
+        if (!behavior.equals(raw)) prefs.edit().putString(KEY_AMBIENT_BEHAVIOR, behavior).apply();
     }
 
-    private void maybePromptDisplayType() {
-        if (isFinishing() || isDestroyed()) return;
-        if (!"pending".equals(prefs.getString(KEY_DISPLAY_TYPE, "standard"))) {
-            continueInitialPrompts();
-            return;
-        }
-        String[] types = {"oled", "standard", "unknown"};
-        AlertDialog dialog = launcherDialogs.builder(this)
-                .setTitle(R.string.display_type_title)
-                .setItems(new String[]{getString(R.string.display_type_oled),
-                        getString(R.string.display_type_standard),
-                        getString(R.string.display_type_unknown)}, (d, which) -> {
-                    if (!captureBeforeUiChange()) return;
-                    prefs.edit().putString(KEY_DISPLAY_TYPE, types[which]).apply();
-                    scheduleAmbient();
-                })
-                .setCancelable(false)
-                .create();
-        dialog.setOnDismissListener(d -> {
-            if (!isFinishing() && !isDestroyed()
-                    && !"pending".equals(prefs.getString(KEY_DISPLAY_TYPE, "standard"))) continueInitialPrompts();
-        });
-        dialog.show();
+    private boolean animatedAmbientMode() {
+        return AmbientBehavior.isAnimated(
+                prefs.getString(KEY_AMBIENT_BEHAVIOR, AmbientBehavior.ANIMATED));
     }
 
     private void continueInitialPrompts() {
+        if (isFinishing() || isDestroyed()) return;
         ensureReceiverInstalled();
         final long request = homeGeneration;
         handler.postDelayed(() -> { if (request == homeGeneration) maybeAskDynamicIslandPermission(); }, 1200L);
@@ -781,7 +762,10 @@ public class MainActivity extends Activity {
             }
         }
         maybeAutoCheckUpdates();
-        if (settingsDialogOpen && CompanionBridge.available(this)) refreshSettingsSection();
+        if (settingsDialogOpen && (notificationSettingsPending || CompanionBridge.available(this))) {
+            refreshSettingsSection();
+        }
+        notificationSettingsPending = false;
         PhoneOptimizer.reconcileOnResume(this);
         if (appsCoordinator().hasPendingPackageChanges() && !appsCoordinator().isLoading()) loadAppsAsync(null);
         handler.removeCallbacks(clockTick);
@@ -797,7 +781,7 @@ public class MainActivity extends Activity {
         scheduleAmbient();
         checkReceiverInstallResult();
         resumeReceiverInstallAfterPermission();
-        if (dynamicIsland != null) dynamicIsland.refresh();
+        refreshIslandAfterHome();
         resumeHomeEffects();
         startAmbientMotion();
     }
@@ -805,6 +789,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        handler.removeCallbacks(islandHomeRecheck);
         handler.removeCallbacks(updateCheckTick);
         if (hubDialog != null && hubDialog.isShowing()) {
             hubHome.pause();
@@ -1544,37 +1529,101 @@ public class MainActivity extends Activity {
         return homeControlPanel != null && homeControlPanel.getVisibility() == View.VISIBLE;
     }
 
-    private void refreshHomeFocusLinks() {
-        if (favoritesContainer == null || favoritesContainer.getChildCount() == 0) return;
-        int firstDock = favoritesContainer.getChildAt(0).getId();
+    private static final int[] INLINE_BOTTOM_IDS =
+            {R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay};
+
+    private static boolean canFocusHome(View view) {
+        return view != null && view.isShown() && view.isEnabled() && view.isFocusable();
+    }
+
+    private static int focusId(View view) {
+        return canFocusHome(view) ? view.getId() : View.NO_ID;
+    }
+
+    private static boolean requestHomeFocus(View view) {
+        return canFocusHome(view) && view.requestFocus();
+    }
+
+    private View inlineEntry(int first, int alternate) {
+        if (!inlineControlCenterVisible()) return null;
+        View preferred = homeControlPanel.findViewById(first);
+        if (canFocusHome(preferred)) return preferred;
+        View fallback = homeControlPanel.findViewById(alternate);
+        if (canFocusHome(fallback)) return fallback;
+        for (int id : INLINE_BOTTOM_IDS) {
+            View button = homeControlPanel.findViewById(id);
+            if (canFocusHome(button)) return button;
+        }
+        return null;
+    }
+
+    private View upperHomeControl() {
+        if (inlineControlCenterVisible()) return inlineEntry(R.id.ccLauncher, R.id.ccSystem);
         View settings = findViewById(R.id.settingsButton);
-        boolean inline = inlineControlCenterVisible();
-        int up = View.NO_ID;
-        if (inline) {
-            up = R.id.ccSystem;
-            for (int id : new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay}) {
+        if (canFocusHome(settings)) return settings;
+        return canFocusHome(wifiButton) ? wifiButton : null;
+    }
+
+    private boolean focusUpperHomeControl() {
+        if (requestHomeFocus(upperHomeControl())) return true;
+        // A visibility change or disabled shortcut must not trap focus in the island.
+        if (inlineControlCenterVisible())
+            return requestHomeFocus(inlineEntry(R.id.ccSystem, R.id.ccLauncher));
+        return requestHomeFocus(wifiButton);
+    }
+
+    private View firstDockTile() {
+        return favoritesContainer == null || favoritesContainer.getChildCount() == 0
+                ? null : favoritesContainer.getChildAt(0);
+    }
+
+    private boolean islandActionable() {
+        return dynamicIsland != null && dynamicIsland.hasMediaControls();
+    }
+
+    private boolean focusIsland() {
+        return islandActionable() && dynamicIsland.focusAction();
+    }
+
+    private void focusIslandOrDock() {
+        if (!focusIsland()) requestHomeFocus(firstDockTile());
+    }
+
+    private boolean isInlineBottom(int id) {
+        if (!inlineControlCenterVisible()) return false;
+        for (int tileId : INLINE_BOTTOM_IDS) if (tileId == id) return true;
+        return false;
+    }
+
+    private void refreshHomeFocusLinks() {
+        if (favoritesContainer == null) return;
+        int firstDock = focusId(firstDockTile());
+        View settings = findViewById(R.id.settingsButton);
+        int island = islandActionable() ? dynamicIsland.getId() : View.NO_ID;
+        int upper = focusId(upperHomeControl());
+        int inlineBottom = focusId(inlineEntry(R.id.ccSystem, R.id.ccLauncher));
+        int up = HomeFocusRouting.dockUp(island, inlineBottom, upper);
+        int down = HomeFocusRouting.panelDown(island, firstDock);
+
+        if (inlineControlCenterVisible()) {
+            for (int id : INLINE_BOTTOM_IDS) {
                 View tile = homeControlPanel.findViewById(id);
-                if (tile != null) tile.setNextFocusDownId(firstDock);
+                if (tile != null) tile.setNextFocusDownId(HomeFocusRouting.first(down, id));
             }
-            if (dynamicIsland != null) dynamicIsland.setExitFocusId(R.id.ccLauncher);
-        } else if (topButtons != null && topButtons.getVisibility() == View.VISIBLE) {
-            if (settings != null && settings.getVisibility() == View.VISIBLE) up = R.id.settingsButton;
-            else if (wifiButton != null && wifiButton.getVisibility() == View.VISIBLE) up = R.id.wifiButton;
-            if (settings != null) settings.setNextFocusDownId(firstDock);
-            if (wifiButton != null) wifiButton.setNextFocusDownId(firstDock);
-            if (dynamicIsland != null) dynamicIsland.setExitFocusId(up == View.NO_ID ? firstDock : up);
-        } else if (dynamicIsland != null && dynamicIsland.getVisibility() == View.VISIBLE) {
-            up = dynamicIsland.getId();
-            dynamicIsland.setExitFocusId(firstDock);
         }
-        if (dynamicIsland != null && dynamicIsland.hasMediaControls()) {
-            up = dynamicIsland.getId();
-            dynamicIsland.setExitFocusId(firstDock);
+        if (settings != null) {
+            settings.setNextFocusDownId(HomeFocusRouting.first(down, settings.getId()));
+            settings.setNextFocusLeftId(HomeFocusRouting.first(focusId(wifiButton), island, settings.getId()));
         }
-        if (settings != null) settings.setNextFocusLeftId(dynamicIsland != null && dynamicIsland.hasMediaControls()
-                ? dynamicIsland.getId() : View.NO_ID);
+        if (wifiButton != null) {
+            wifiButton.setNextFocusDownId(HomeFocusRouting.first(down, wifiButton.getId()));
+            wifiButton.setNextFocusLeftId(HomeFocusRouting.first(island, wifiButton.getId()));
+            wifiButton.setNextFocusRightId(HomeFocusRouting.first(focusId(settings), wifiButton.getId()));
+        }
+        if (dynamicIsland != null) dynamicIsland.setHomeFocusLinks(upper, firstDock);
         for (int i = 0; i < favoritesContainer.getChildCount(); i++) {
-            favoritesContainer.getChildAt(i).setNextFocusUpId(up);
+            View tile = favoritesContainer.getChildAt(i);
+            tile.setNextFocusUpId(HomeFocusRouting.first(up, tile.getId()));
         }
     }
 
@@ -1654,15 +1703,21 @@ public class MainActivity extends Activity {
 
             View focused = getCurrentFocus();
             int id = focused == null ? 0 : focused.getId();
-            if (focused != null && focused.getParent() == favoritesContainer
-                    && code == KeyEvent.KEYCODE_DPAD_UP && dynamicIsland != null
-                    && dynamicIsland.hasMediaControls() && dynamicIsland.focusAction()) {
-                return true;
+            if (islandActionable() && dynamicIsland.hasFocus()) {
+                if (code == KeyEvent.KEYCODE_DPAD_UP
+                        || (code == KeyEvent.KEYCODE_DPAD_RIGHT && dynamicIsland.isRightmostAction(focused))) {
+                    focusUpperHomeControl();
+                    return true; // No available upper control: stay on the current media action.
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    requestHomeFocus(firstDockTile());
+                    return true;
+                }
             }
             if (focused != null && focused.getParent() == favoritesContainer
-                    && code == KeyEvent.KEYCODE_DPAD_UP && inlineControlCenterVisible()) {
-                View tile = homeControlPanel.findViewById(R.id.ccSystem);
-                if (tile != null) tile.requestFocus();
+                    && code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (!focusIsland() && !requestHomeFocus(inlineEntry(R.id.ccSystem, R.id.ccLauncher)))
+                    focusUpperHomeControl();
                 return true;
             }
             if (focused != null && focused.getParent() == favoritesContainer
@@ -1679,22 +1734,21 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
-            View cpBtn = findViewById(R.id.settingsButton);
-            boolean topShown = topButtons != null && topButtons.getVisibility() == View.VISIBLE;
-            boolean cpShown = topShown && cpBtn != null && cpBtn.getVisibility() == View.VISIBLE;
-            boolean wifiShown = topShown && wifiButton != null && wifiButton.getVisibility() == View.VISIBLE;
             if (id == R.id.wifiButton && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (cpShown) cpBtn.requestFocus();
+                requestHomeFocus(findViewById(R.id.settingsButton));
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_LEFT && id == R.id.settingsButton) {
-                if (wifiShown) wifiButton.requestFocus();
+                if (!requestHomeFocus(wifiButton)) focusIsland();
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && id == R.id.wifiButton) {
+                focusIsland();
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_DOWN
-                    && (id == R.id.wifiButton || id == R.id.settingsButton)) {
-                View first = favoritesContainer.getChildCount() > 0 ? favoritesContainer.getChildAt(0) : null;
-                if (first != null) first.requestFocus();
+                    && (id == R.id.wifiButton || id == R.id.settingsButton || isInlineBottom(id))) {
+                focusIslandOrDock();
                 return true;
             }
         }
@@ -1713,8 +1767,16 @@ public class MainActivity extends Activity {
         
         
         dismissActiveDialogs();
-        if (dynamicIsland != null) dynamicIsland.refresh();
+        refreshIslandAfterHome();
         maybeAutoCheckUpdates();
+    }
+
+    private void refreshIslandAfterHome() {
+        if (dynamicIsland == null) return;
+        dynamicIsland.refresh();
+        handler.removeCallbacks(islandHomeRecheck);
+        // Some TV players publish/destroy their session slightly after HOME returns.
+        if (activityResumed) handler.postDelayed(islandHomeRecheck, 650L);
     }
 
     private void dismissActiveDialogs() {
@@ -1763,7 +1825,7 @@ public class MainActivity extends Activity {
 
     private final Runnable ambientMotion = new Runnable() {
         @Override public void run() {
-            if (!activityResumed || !oledMode()
+            if (!activityResumed || !animatedAmbientMode()
                     || ambientView == null || ambientView.getVisibility() != View.VISIBLE) return;
             shiftAmbient(System.currentTimeMillis());
             handler.postDelayed(this, 33L);
@@ -1772,7 +1834,7 @@ public class MainActivity extends Activity {
 
     private void startAmbientMotion() {
         stopAmbientMotion();
-        if (activityResumed && oledMode() && ambientView != null
+        if (activityResumed && animatedAmbientMode() && ambientView != null
                 && ambientView.getVisibility() == View.VISIBLE) handler.post(ambientMotion);
     }
 
@@ -1784,30 +1846,43 @@ public class MainActivity extends Activity {
         if (ambientView == null || ambientClock == null
                 || !(ambientClock.getParent() instanceof View)) return;
         View block = (View) ambientClock.getParent();
-        if (oledMode()) {
+        if (animatedAmbientMode()) {
             float[] offsets = AmbientPosition.offsets(ambientView.getWidth(), ambientView.getHeight(),
                     block.getWidth(), block.getHeight(), dpToPx(32),
                     android.os.SystemClock.elapsedRealtime(), dpToPx(23), dpToPx(17));
             block.setTranslationX(offsets[0]);
             block.setTranslationY(offsets[1]);
         } else {
-            int slot = (int) ((timeMs / 60000L) % 8);
-            block.setTranslationX(dpToPx(new int[]{-12, 0, 12, 12, 12, 0, -12, -12}[slot]));
-            block.setTranslationY(dpToPx(new int[]{-10, -10, -10, 0, 10, 10, 10, 0}[slot]));
+            // No continuous animation in static mode. Keep the existing small pixel shift
+            // once per minute, bounded so it cannot clip text on a compact display.
+            float[] offsets = AmbientPosition.staticOffsets(ambientView.getWidth(), ambientView.getHeight(),
+                    block.getWidth(), block.getHeight(), timeMs, dpToPx(12), dpToPx(10));
+            block.setTranslationX(offsets[0]);
+            block.setTranslationY(offsets[1]);
         }
     }
 
     private void applyAmbientDisplayStyle() {
-        boolean oled = oledMode();
-        int margin = oled ? dpToPx(32) : 0;
+        boolean moving = animatedAmbientMode();
+        int margin = moving ? dpToPx(32) : 0;
         ambientView.setPadding(margin, margin, margin, margin);
-        ambientClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, oled
+        ambientClock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, moving
                 ? Math.min(100, screenHeightDp() * .18f)
                 : Math.min(132, screenHeightDp() * .24f));
-        ambientClock.setTextColor(oled ? 0xFF9A9A9A : 0xFFFFFFFF);
-        ambientDate.setTextColor(oled ? 0xFF808080 : 0xCCFFFFFF);
-        ambientWeather.setTextColor(oled ? 0xFF808080 : weatherColorLocation);
-        ambientHint.setTextColor(oled ? 0xFF666666 : 0xAAFFFFFF);
+        ambientClock.setTextColor(moving ? 0xFF9A9A9A : 0xFFFFFFFF);
+        ambientDate.setTextColor(moving ? 0xFF808080 : 0xCCFFFFFF);
+        ambientWeather.setTextColor(moving ? 0xFF808080 : weatherColorLocation);
+        ambientHint.setTextColor(moving ? 0xFF666666 : 0xAAFFFFFF);
+    }
+
+    private void applyAmbientBehavior() {
+        if (ambientView != null && ambientView.getVisibility() == View.VISIBLE) {
+            applyAmbientDisplayStyle();
+            updateAmbientWeather();
+            shiftAmbient(System.currentTimeMillis());
+            startAmbientMotion();
+        }
+        scheduleAmbient();
     }
 
     private void showAmbient() {
@@ -1886,7 +1961,7 @@ public class MainActivity extends Activity {
     private void updateAmbientWeather() {
         if (ambientWeather == null) return;
         if (lastWeather != null) {
-            ambientWeather.setText((oledMode() ? "" : lastWeather.icon + " ") + VisibleText.temperature(lastWeather.temp) + "° · "
+            ambientWeather.setText((animatedAmbientMode() ? "" : lastWeather.icon + " ") + VisibleText.temperature(lastWeather.temp) + "° · "
                     + lastWeather.condition + " · " + lastWeather.location);
         } else {
             ambientWeather.setText(getString(R.string.lgt_031));
@@ -2212,7 +2287,7 @@ public class MainActivity extends Activity {
         if (lineTemp != null) lineTemp.setTextColor(weatherColorTemp);
         if (lineText != null) lineText.setTextColor(weatherColorCondition);
         if (lineLocation != null) lineLocation.setTextColor(weatherColorLocation);
-        if (ambientWeather != null) ambientWeather.setTextColor(oledMode() ? 0xFF808080 : weatherColorLocation);
+        if (ambientWeather != null) ambientWeather.setTextColor(animatedAmbientMode() ? 0xFF808080 : weatherColorLocation);
         if (weatherStripRow != null) {
             for (int i = 0; i < weatherStripRow.getChildCount(); i++) {
                 View cell = weatherStripRow.getChildAt(i);
@@ -2312,7 +2387,7 @@ public class MainActivity extends Activity {
 
     private List<AppInfo> loadApps() {
         if (applicationCatalog == null) {
-            applicationCatalog = new ApplicationCatalog(this, iconCache);
+            applicationCatalog = new ApplicationCatalog(this, iconCache, prefs);
         }
         Set<String> visualHidden = visualHiddenPackages();
         return applicationCatalog.load(visualHidden, prefs.getBoolean(KEY_HIDE_BLOAT, false),
@@ -2325,6 +2400,8 @@ public class MainActivity extends Activity {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             startActivity(intent);
+            ComponentName launched = intent.getComponent();
+            if (launched != null) MediaHistoryStore.recordOpened(this, launched.getPackageName());
             overridePendingTransition(0, 0);
             int count = prefs.getInt(KEY_LAUNCH_PREFIX + app.key, 0);
             app.launchCount = count == Integer.MAX_VALUE ? count : count + 1;
@@ -2442,7 +2519,7 @@ public class MainActivity extends Activity {
         panel.setPadding(dpToPx(14), dpToPx(12), dpToPx(14), dpToPx(12));
 
         TextView title = new TextView(this);
-        title.setText(app.label);
+        title.setText(VisibleText.normalize(app.label));
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setTextSize(20);
@@ -3400,6 +3477,9 @@ public class MainActivity extends Activity {
             }
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (code == KeyEvent.KEYCODE_HOME) { dismissActiveDialogs(); return true; }
+            // Android's geometric FocusFinder can jump columns beyond the first/last row.
+            // Keep each vertical direction in its own column, even after a section refresh.
+            if (moveSettingsColumn(body, code) || moveSettingsColumn(nav, code)) return true;
             if ((code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_BACK)
                     && body.hasFocus() && inlineEditCancel == null) {
                 rememberRight.run();
@@ -3453,7 +3533,8 @@ public class MainActivity extends Activity {
                     dismissActiveDialogs();
                     return true;
                 }
-                return false;
+                // The compact accordion is one column, including section headers.
+                return event.getAction() == KeyEvent.ACTION_DOWN && moveSettingsColumn(content, code);
             }
         });
 
@@ -3591,6 +3672,19 @@ public class MainActivity extends Activity {
     }
 
     
+    private boolean moveSettingsColumn(ViewGroup column, int keyCode) {
+        if (keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+        if (!column.hasFocus()) return false;
+        java.util.ArrayList<View> rows = column.getFocusables(View.FOCUS_FORWARD);
+        int current = rows.indexOf(column.findFocus());
+        int target = com.liquidglasstv.launcher.ui.VerticalSettingsFocus.target(current, rows.size(),
+                keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
+        if (target < 0) return false;
+        if (target != current) rows.get(target).requestFocus();
+        // Consume even at the boundary or when a transient layout prevents requestFocus().
+        return true;
+    }
+
     private void refreshSettingsSection() {
         if (homePreview != null) return;
         if (settingsPanelDialog != null && settingsPanelDialog.isShowing()
@@ -3775,7 +3869,7 @@ public class MainActivity extends Activity {
     private void redrawHomePreview(HomePreview session) {
         if (homePreview != session) return;
         applyPreviewAppearance(session.draft.key());
-        session.value.setText(session.name + " — " + session.format.apply(session.draft.selection()));
+        session.value.setText(VisibleText.normalize(session.name + " — " + session.format.apply(session.draft.selection())));
     }
 
     /** The same actual rendering paths used for persisted settings read a temporary value. */
@@ -3893,7 +3987,7 @@ public class MainActivity extends Activity {
             bindInlineEdit(row, label, read, previous, next, format, commit, sample);
             return;
         }
-        label.setText(format.apply(read.getAsInt()) + "  ·  " + getString(R.string.home_preview_start));
+        label.setText(VisibleText.normalize(format.apply(read.getAsInt()) + "  ·  " + getString(R.string.home_preview_start)));
         if (sample != null) sample.accept(read.getAsInt());
         row.setOnClickListener(v -> beginHomePreview(row, name, key, read.getAsInt(), previous, next,
                 format, value, commit, false));
@@ -3924,9 +4018,9 @@ public class MainActivity extends Activity {
         final com.liquidglasstv.launcher.ui.InlineEdit edit = new com.liquidglasstv.launcher.ui.InlineEdit();
         final Runnable update = () -> {
             int value = edit.isEditing() ? edit.draft() : read.getAsInt();
-            label.setText(edit.isEditing()
+            label.setText(VisibleText.normalize(edit.isEditing()
                     ? "‹ " + format.apply(value) + " ›\n" + getString(R.string.inline_edit_save)
-                    : format.apply(value) + "  ·  " + getString(R.string.inline_edit_start));
+                    : format.apply(value) + "  ·  " + getString(R.string.inline_edit_start)));
             label.setTextColor(edit.isEditing() ? 0xFFE5F5FF : 0xFFFFFFFF);
             if (preview != null) preview.accept(value);
         };
@@ -4000,7 +4094,7 @@ public class MainActivity extends Activity {
         final View glassPreview = preview;
         bindValueEdit(row, val, name, prefKey, () -> Math.max(min, Math.min(max, prefs.getInt(prefKey, def))),
                 v -> Math.max(min, v - step), v -> Math.min(max, v + step),
-                v -> v + suffix, v -> v, v -> {
+                v -> VisibleText.number(v) + suffix, v -> v, v -> {
                     prefs.edit().putInt(prefKey, v).apply();
                     applyHomeVisibility();
                     if (onChange != null) onChange.run();
@@ -4317,17 +4411,18 @@ public class MainActivity extends Activity {
             settingsSwitch(gv, getString(R.string.lgt_068), R.drawable.ic_tab_home, KEY_SHOW_CONTROL_PANEL, true);
 
             LinearLayout media = settingsGroup(content, getString(R.string.settings_media_island));
-            settingsRow(media, getString(R.string.di_media_access),
-                    MediaIslandListener.hasNotificationAccess(MainActivity.this)
-                            ? getString(R.string.di_permission_on) : getString(R.string.di_permission_off),
+            boolean mediaAllowed = MediaIslandListener.hasNotificationAccess(this);
+            settingsRow(media, getString(mediaAllowed ? R.string.di_media_access : R.string.di_grant_access),
+                    getString(mediaAllowed ? R.string.di_permission_on : R.string.di_permission_off),
                     R.drawable.ic_cc_settings, true, dialog, this::openNotificationListenerSettings);
+            settingsNote(media, getString(R.string.di_access_note));
             Set<String> historyApps = MediaHistoryStore.selected(this);
             settingsRow(media, getString(R.string.di_history_select),
                     historyApps.isEmpty() ? getString(R.string.di_history_disabled)
                             : getString(R.string.di_history_count, historyApps.size()),
                     R.drawable.ic_tab_apps, true, dialog, this::showMediaHistoryApps);
             settingsNote(media, getString(R.string.di_history_description));
-            if (MediaHistoryStore.read(this) != null) {
+            if (MediaHistoryStore.read(this) != null || MediaHistoryStore.readOpened(this) != null) {
                 settingsRow(media, getString(R.string.di_history_clear), null, 0, false, dialog, () -> {
                     MediaIslandListener.clearHistory(this);
                     if (dynamicIsland != null) dynamicIsland.refresh();
@@ -4358,7 +4453,7 @@ public class MainActivity extends Activity {
         } else if (currentSection == SettingsSection.GENERAL) {
             SettingsContentSections.renderGeneral(this, content, dialog,
                     ambientDelayLabel(), webSettingsSession != null && webSettingsSession.isOpen(),
-                    receiverName(), this::scheduleAmbient, this::showAmbientDelayDialog,
+                    receiverName(), this::applyAmbientBehavior, this::showAmbientDelayDialog,
                     this::showWebSettings, this::recreate, this::showReceiverNameDialog,
                     () -> {
                         try {
@@ -4786,6 +4881,7 @@ public class MainActivity extends Activity {
     /** Apply a validated, atomically restored launcher-only snapshot; never re-run privileged operations. */
     private void applyRestoredWebSettings() {
         finishHomePreview(false, false);
+        normalizeAmbientBehavior();
         favorites = loadFavorites();
         hidden = loadHidden();
         applyGraphicsMode();
@@ -4799,7 +4895,7 @@ public class MainActivity extends Activity {
         applyTree();
         applyNightDim();
         scheduleSlideshow();
-        scheduleAmbient();
+        applyAmbientBehavior();
         loadWeather();
         if (activityResumed) clockTick.run();
         refreshSettingsSection();
@@ -4951,10 +5047,13 @@ public class MainActivity extends Activity {
         model.category(getString(SettingsSection.GENERAL.title));
         model.group(getString(R.string.settings_screensaver))
                 .toggle(KEY_AMBIENT, getString(R.string.settings_screensaver), true, this::scheduleAmbient)
-                .choices(KEY_DISPLAY_TYPE, getString(R.string.display_type_title), "standard",
-                        new String[]{"standard", "oled", "unknown"},
-                        remoteStrings(R.string.settings_display_standard, R.string.settings_display_oled,
-                                R.string.settings_display_unknown), false, this::scheduleAmbient)
+                .choices(KEY_AMBIENT_BEHAVIOR, getString(R.string.ambient_behavior_title),
+                        AmbientBehavior.ANIMATED,
+                        new String[]{AmbientBehavior.STATIC,
+                                AmbientBehavior.ANIMATED},
+                        remoteStrings(R.string.ambient_behavior_static, R.string.ambient_behavior_animated),
+                        false, this::applyAmbientBehavior)
+                .hint(KEY_AMBIENT_BEHAVIOR, getString(R.string.ambient_behavior_explanation))
                 .toggle(KEY_NIGHT_DIM, getString(R.string.lgt_095), false, this::applyNightDim);
         return model;
     }
@@ -5028,19 +5127,33 @@ public class MainActivity extends Activity {
     }
 
     private boolean companionBootstrapRunning;
+    int companionStatusText() {
+        switch (CompanionBridge.status(this)) {
+            case READY: return R.string.companion_installed;
+            case OUTDATED: return R.string.companion_update_available;
+            case UNAVAILABLE: return R.string.companion_incompatible;
+            default: return R.string.companion_missing;
+        }
+    }
     private void showCompanionInstall() {
-        if(CompanionBridge.available(this)){
+        CompanionBridge.Status status=CompanionBridge.status(this);
+        if(status==CompanionBridge.Status.READY){
             GlassToast.makeText(this,R.string.companion_installed,Toast.LENGTH_SHORT).show();return;
         }
-        if(CompanionBridge.installedTrusted(this)){
+        if(status==CompanionBridge.Status.UNAVAILABLE){
             GlassToast.makeText(this,R.string.companion_incompatible,Toast.LENGTH_LONG).show();return;
         }
         if(companionBootstrapRunning)return;
-        launcherDialogs.builder(this).setTitle(R.string.companion_title).setMessage(R.string.companion_description)
-                .setPositiveButton(R.string.companion_install,(d,which)->installCompanion()).show();
+        boolean update=status==CompanionBridge.Status.OUTDATED;
+        launcherDialogs.builder(this).setTitle(R.string.companion_title)
+                .setMessage(update?R.string.companion_update_description:R.string.companion_description)
+                .setPositiveButton(update?R.string.companion_update:R.string.companion_install,
+                        (d,which)->installCompanion()).show();
     }
     private void installCompanion() {
-        if(companionBootstrapRunning||CompanionBridge.available(this))return;
+        if(companionBootstrapRunning)return;
+        CompanionBridge.Status status=CompanionBridge.status(this);
+        if(status!=CompanionBridge.Status.MISSING && status!=CompanionBridge.Status.OUTDATED)return;
         if(!getPackageManager().canRequestPackageInstalls()){
             try{startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}
             catch(RuntimeException ignored){}
@@ -5237,11 +5350,6 @@ public class MainActivity extends Activity {
 
     /** History is explicit, per application, off by default, stored on the TV only. */
     private void showMediaHistoryApps() {
-        if (!MediaIslandListener.hasNotificationAccess(this)) {
-            GlassToast.makeText(this, R.string.di_permission_off, Toast.LENGTH_SHORT).show();
-            openNotificationListenerSettings();
-            return;
-        }
         java.util.LinkedHashMap<String, String> packages = new java.util.LinkedHashMap<>();
         for (AppInfo app : apps) {
             String key = app.key;
@@ -5294,36 +5402,25 @@ public class MainActivity extends Activity {
     }
 
     private void openNotificationListenerSettings() {
-        String[] actions = {
-                Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
-                "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"
-        };
+        // Package visibility can make resolveActivity() return null even when startActivity succeeds.
+        if (Build.VERSION.SDK_INT >= 30 && tryOpenNotificationSettings(
+                new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                                new ComponentName(this, MediaIslandListener.class).flattenToString()))) return;
+        if (tryOpenNotificationSettings(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) return;
+        // Some TV firmwares omit dedicated screens. Explain the manual route instead of silently doing nothing.
+        GlassToast.makeText(this, R.string.di_settings_manual, Toast.LENGTH_LONG).show();
+        tryOpenNotificationSettings(new Intent(Settings.ACTION_SETTINGS));
+    }
+
+    private boolean tryOpenNotificationSettings(Intent intent) {
         try {
-            Intent i;
-            if (Build.VERSION.SDK_INT >= 30) {
-                i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
-                i.putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                        new ComponentName(this, MediaIslandListener.class).flattenToString());
-            } else {
-                i = new Intent(actions[0]);
-            }
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (i.resolveActivity(getPackageManager()) != null) {
-                startActivity(i);
-                return;
-            }
-        } catch (Exception ignored) {
-        }
-        for (String action : actions) {
-            try {
-                Intent i = new Intent(action);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if (i.resolveActivity(getPackageManager()) != null) {
-                    startActivity(i);
-                    return;
-                }
-            } catch (Exception ignored) {
-            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            notificationSettingsPending = true;
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
         }
     }
 
@@ -6518,7 +6615,7 @@ public class MainActivity extends Activity {
             final AppInfo app = apps.get(i);
             View row = LayoutInflater.from(this).inflate(R.layout.fav_manager_item, null);
             ((ImageView) row.findViewById(R.id.favItemIcon)).setImageDrawable(app.icon);
-            ((TextView) row.findViewById(R.id.favItemLabel)).setText(app.label);
+            ((TextView) row.findViewById(R.id.favItemLabel)).setText(VisibleText.normalize(app.label));
             final CheckBox check = (CheckBox) row.findViewById(R.id.favItemCheck);
             check.setChecked(favorites.contains(app.key));
             check.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -6622,7 +6719,7 @@ public class MainActivity extends Activity {
                 AppInfo app = visible.get(position);
                 boolean favorite = favorites.contains(app.key);
                 ((ImageView) tile.findViewById(R.id.appTileIcon)).setImageDrawable(copyAppIcon(app.icon));
-                ((TextView) tile.findViewById(R.id.appTileLabel)).setText(app.label);
+                ((TextView) tile.findViewById(R.id.appTileLabel)).setText(VisibleText.normalize(app.label));
                 tile.findViewById(R.id.appTileFavorite).setVisibility(favorite ? View.VISIBLE : View.GONE);
                 tile.setContentDescription(getString(favorite
                         ? R.string.apps_open_favorite : R.string.lgt_245, app.label));

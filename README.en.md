@@ -16,7 +16,20 @@ Lite mode reduces the load from visual effects. The dedicated Speed Up Android t
 
 **Install LiquidGlassTV. Let the Home button open your world every evening.**
 
-Current release: 0.13.23 (build 214).
+Current release: 0.13.25 (build 216).
+
+## New in 0.13.25
+
+- Remote navigation: press Up from any island action or Right at the island's right edge to reach Control Center, and return using Down.
+- Improved preservation of actual media information from selected apps. Title and progress are displayed when the app provides them to Android; otherwise the recently opened app card is used.
+
+## New in 0.13.24
+
+- Dynamic Island: clear notification access control, recently opened selected apps after Home, and a bounded media session refresh. If a player supplies no metadata, the island honestly shows the recent app without inventing playback progress.
+- The logo gently flexes in a traveling wave like a leaf in the wind. Optional Update companion 2.0 is a separate upgrade; version 1.0 remains compatible.
+- More pronounced tree LEDs, a star seated on the treetop, additional glass ornaments and delicate silver and gold tinsel. The upper fir branch and gifts remain unchanged.
+- Remote focus stays at section boundaries; visible typography is polished.
+- Screensaver behavior now offers Static or Animated instead of a display hardware type. Existing settings and backups remain compatible.
 
 ## New in 0.13.23
 

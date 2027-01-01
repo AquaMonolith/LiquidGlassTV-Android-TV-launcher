@@ -1,6 +1,7 @@
 package com.liquidglasstv.launcher;
 
 import android.app.AlertDialog;
+import com.liquidglasstv.launcher.ui.AmbientBehavior;
 
 import com.liquidglasstv.launcher.update.CompanionBridge;
 import android.widget.LinearLayout;
@@ -36,9 +37,7 @@ final class SettingsContentSections {
                 R.drawable.ic_tab_info, true, dialog, showQr);
         host.settingsRow(group, host.getString(R.string.check_update), null,
                 R.drawable.ic_cc_updates, false, dialog, checkUpdates);
-        int companionStatus = CompanionBridge.available(host) ? R.string.companion_installed
-                : CompanionBridge.installedTrusted(host) ? R.string.companion_incompatible
-                : R.string.companion_missing;
+        int companionStatus = host.companionStatusText();
         host.settingsRow(group, host.getString(R.string.companion_title),
                 host.getString(companionStatus), R.drawable.ic_cc_updates, true,
                 dialog, installCompanion);
@@ -109,13 +108,12 @@ final class SettingsContentSections {
         LinearLayout screensaver = host.settingsGroup(content, host.getString(R.string.settings_screensaver));
         host.settingsSwitch(screensaver, host.getString(R.string.settings_screensaver),
                 R.drawable.ic_tab_clock, MainActivity.KEY_AMBIENT, true);
-        host.settingsStringChooser(screensaver, host.getString(R.string.display_type_title),
-                MainActivity.KEY_DISPLAY_TYPE, "standard",
-                new String[]{"standard", "oled", "unknown"},
-                new String[]{host.getString(R.string.settings_display_standard),
-                        host.getString(R.string.settings_display_oled),
-                        host.getString(R.string.settings_display_unknown)}, scheduleAmbient);
-        host.settingsNote(screensaver, host.getString(R.string.settings_display_explanation));
+        host.settingsStringChooser(screensaver, host.getString(R.string.ambient_behavior_title),
+                MainActivity.KEY_AMBIENT_BEHAVIOR, AmbientBehavior.ANIMATED,
+                new String[]{AmbientBehavior.STATIC, AmbientBehavior.ANIMATED},
+                host.remoteStrings(R.string.ambient_behavior_static, R.string.ambient_behavior_animated),
+                scheduleAmbient);
+        host.settingsNote(screensaver, host.getString(R.string.ambient_behavior_explanation));
         host.settingsRow(screensaver, host.getString(R.string.settings_screensaver_delay),
                 screensaverDelay, R.drawable.ic_tab_clock, true, dialog, showDelay);
         host.settingsSwitch(screensaver, host.getString(R.string.lgt_095),

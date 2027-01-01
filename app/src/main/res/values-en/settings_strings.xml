@@ -15,10 +15,10 @@
     <string name="settings_restore_hidden">Restore hidden apps</string>
     <string name="settings_screensaver">Screensaver</string>
     <string name="settings_screensaver_delay">Screensaver delay</string>
-    <string name="settings_display_standard">LCD / LED</string>
-    <string name="settings_display_oled">OLED</string>
-    <string name="settings_display_unknown">Not sure</string>
-    <string name="settings_display_explanation">OLED and Not sure — dim moving screensaver to reduce burn-in risk.\nLCD / LED — standard screensaver.</string>
+    <string name="ambient_behavior_title">Screensaver behavior</string>
+    <string name="ambient_behavior_static">Static</string>
+    <string name="ambient_behavior_animated">Animated</string>
+    <string name="ambient_behavior_explanation">Static — no continuous movement, with a small shift once a minute.\nAnimated — dim text moves smoothly. Animated is recommended for OLED; burn-in risk reduction is not guaranteed.</string>
     <string name="settings_data">Backup</string>
     <string name="inline_edit_start">OK — edit</string>
     <string name="inline_edit_save">OK — save</string>

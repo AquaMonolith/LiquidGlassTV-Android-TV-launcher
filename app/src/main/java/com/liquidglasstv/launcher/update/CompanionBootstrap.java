@@ -13,6 +13,7 @@ public final class CompanionBootstrap {
     private CompanionBootstrap(){}
     /** Explicit user invocation only; fixed tag and asset, digest and actual signer/package/version verified. */
     public static boolean install(Context c,VerifiedPayload.Listener listener) throws Exception {
+        if (!canInstall(c)) return false;
         HttpsURLConnection conn=(HttpsURLConnection)new URL("https://api.github.com/repos/"+BridgeContract.REPOSITORY
                 +"/releases/tags/"+BridgeContract.HELPER_TAG).openConnection();
         String sha=null;long size=-1L;
@@ -42,7 +43,15 @@ public final class CompanionBootstrap {
             if(!VerifiedPayload.download(BridgeContract.helperUrl(),sha,size,apk,listener))return false;
             if(listener.cancelled()||!TrustedPackage.exactTrusted(TrustedPackage.archive(c,apk),BridgeContract.HELPER,
                     BridgeContract.HELPER_CODE,BridgeContract.HELPER_VERSION)||!TrustedPackage.matchesSha(apk,sha))return false;
-            return !listener.cancelled() && ApkInstaller.install(c,apk);
+            return !listener.cancelled() && canInstall(c) && ApkInstaller.install(c,apk);
         }finally{apk.delete();}
+    }
+    // Never attempt replacement of an unknown/newer helper, even if a stale
+    // confirmation dialog survived while another update was installed.
+    private static boolean canInstall(Context c) {
+        android.content.pm.PackageInfo installed=TrustedPackage.installed(c,BridgeContract.HELPER);
+        return installed == null || (BridgeContract.HELPER.equals(installed.packageName)
+                && BridgeContract.outdatedHelperVersion(TrustedPackage.code(installed),installed.versionName)
+                && TrustedPackage.trusted(installed) && TrustedPackage.sameSignedInstalled(c,BridgeContract.HELPER));
     }
 }

@@ -2,6 +2,7 @@ package com.liquidglasstv.launcher;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -21,11 +22,13 @@ import java.util.Set;
 /** Discovers launcher activities and builds the sorted app catalog. */
 final class ApplicationCatalog {
     private final Context context;
+    private final SharedPreferences prefs;
     private final LruCache<String, Drawable> iconCache;
 
-    ApplicationCatalog(Context context, LruCache<String, Drawable> iconCache) {
+    ApplicationCatalog(Context context, LruCache<String, Drawable> iconCache, SharedPreferences prefs) {
         this.context = context.getApplicationContext();
         this.iconCache = iconCache;
+        this.prefs = prefs;
     }
 
     List<AppInfo> load(Set<String> visuallyHiddenPackages, boolean hideRecommendedApps, String sortMode) {
@@ -75,6 +78,8 @@ final class ApplicationCatalog {
             } catch (Exception ignored) {
                 app.firstInstallTime = 0;
             }
+            app.launchCount = prefs.getInt("app_launches_" + app.key, 0);
+            app.lastLaunchTime = prefs.getLong("app_last_launch_" + app.key, 0);
             result.add(app);
         }
         return AppGridModel.select(result, Collections.emptySet(), Collections.emptySet(),

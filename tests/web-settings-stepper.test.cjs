@@ -17,6 +17,7 @@ class Element {
         this.classList = {add() {}, remove() {}, toggle() {}};
     }
     append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children=children; }
     setAttribute(k,v) { this.attributes[k] = String(v); }
     removeAttribute(k) { delete this.attributes[k]; }
     addEventListener(name,fn) { this.listeners[name] = fn; }
@@ -32,8 +33,8 @@ function find(root, predicate) {
 const script = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/web-settings.html'),'utf8')
     .split('<script>')[1].split('</script>')[0];
 
-function setup(value, step=1) {
-    const data = {id:'test_range',label:'Положение',group:'Clock',category:'Home',type:'range',min:0,max:100,step,suffix:'%',value};
+function setup(value, step=1, overrides={}) {
+    const data = {id:'test_range',label:'Положение',group:'Clock',category:'Home',type:'range',min:0,max:100,step,suffix:'%',value,...overrides};
     const snapshot = {preview:'screen',settings:[data]};
     const nodes = new Map(), posts = [];
     let pending = null;
@@ -53,7 +54,7 @@ function setup(value, step=1) {
     // Keep the embedded script's actual helpers, startup state and handlers; avoid its real page polling loop.
     const startup=script.lastIndexOf('(async()=>{');
     assert(startup>0);
-    vm.runInContext(script.slice(0,startup)+'\nglobalThis.testAPI={render, stepRangeValue};',context);
+    vm.runInContext(script.slice(0,startup)+'\nglobalThis.testAPI={render, stepRangeValue,presentText};',context);
     context.testAPI.render(snapshot);
     const controls=context.document.getElementById('controls');
     const minus=find(controls,n=>n.tagName==='button'&&n.textContent==='−');
@@ -118,4 +119,35 @@ test('phone settings expose the same named categories and keep controls in their
     assert(find(category,n=>n.tagName==='h3'&&n.textContent==='Clock'));
     assert(find(nav,n=>n.tagName==='button'&&n.textContent==='Home'));
     assert(find(category,n=>n===s.thumb));
+});
+
+test('display punctuation uses em dash and true minus without changing IDs or signed numeric API values',async()=>{
+    const s=setup(-25,1,{min:-100,label:'Положение - экрана'});
+    assert.equal(s.minus.attributes['aria-label'],'Уменьшить — Положение — экрана');
+    assert.equal(s.output.textContent,'−25%');
+    const label=find(s.controls,n=>n.tagName==='label'&&n.textContent==='Положение — экрана');
+    assert(label);
+    assert.equal(s.helpers.presentText('Wi-Fi, QR-код, com.example.app-1'),'Wi-Fi, QR-код, com.example.app-1');
+    assert.equal(s.helpers.presentText('A – B'),'A — B');
+    assert.equal(s.helpers.presentText('-'),'—');
+    s.minus.click();assert.deepEqual(s.posts.at(-1),{id:'test_range',value:-26});
+    await s.complete();
+    assert.equal(s.output.textContent,'−26%');
+});
+
+test('screensaver choice renders both presentation modes and explanatory hint, not hardware types',async()=>{
+    const data=setup("oled",1,{id:'display_type',type:'choice',label:'Поведение заставки',
+        hint:'Для OLED рекомендуется анимация',options:[{label:'Статичная',value:'standard'},
+            {label:'С анимацией',value:'oled'}]});
+    const select=find(data.controls,n=>n.tagName==='select');
+    assert(select);
+    assert.deepEqual(select.children.map(n=>n.textContent),['Статичная','С анимацией']);
+    assert.equal(select.value,'"oled"');
+    const hint=find(data.controls,n=>n.className==='setting-hint');
+    assert.equal(hint.textContent,'Для OLED рекомендуется анимация');
+    assert.equal(select.attributes['aria-describedby'],hint.id);
+    select.value='"standard"';select.dispatch('change');
+    assert.deepEqual(data.posts.at(-1),{id:'display_type',value:'standard'});
+    await data.complete();
+    assert.equal(select.value,'"standard"');
 });

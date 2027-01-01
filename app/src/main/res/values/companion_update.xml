@@ -1,6 +1,9 @@
 <resources>
     <string name="companion_title">LiquidGlassTV Update</string>
     <string name="companion_installed">Помощник обновлений установлен</string>
+    <string name="companion_update_available">Доступно обновление помощника</string>
+    <string name="companion_update_description">Обновлена анимация логотипа. Текущий помощник продолжит работать, если вы решите обновить его позже. Установка выполняется с подтверждением Android.</string>
+    <string name="companion_update">Обновить помощника</string>
     <string name="companion_missing">Установить помощник обновлений</string>
     <string name="companion_description">Отдельный маленький помощник сохраняет фирменный экран во время замены лаунчера и после проверки результата возвращает в LiquidGlassTV. Установка помощника выполняется один раз с подтверждением Android. Без помощника обновление продолжит работать обычным способом.</string>
     <string name="companion_install">Установить помощник</string>

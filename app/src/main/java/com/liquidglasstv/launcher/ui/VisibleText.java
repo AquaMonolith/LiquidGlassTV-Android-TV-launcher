@@ -10,7 +10,14 @@ public final class VisibleText {
         if (text == null) return null;
         String old = text.toString();
         String normalized = SEPARATOR.matcher(old).replaceAll(" — ");
+        // Placeholder strings are not negative numbers or word-internal hyphens.
+        if ("-".equals(normalized) || "--".equals(normalized) || "–".equals(normalized)) normalized = "—";
         return old.equals(normalized) ? text : normalized;
+    }
+    /** Render a signed numeric value without changing the value stored or sent to Android. */
+    public static String number(int value) {
+        String text = Integer.toString(value);
+        return value < 0 ? "−" + text.substring(1) : text;
     }
     /** Unknown temperatures are a real em dash; negative temperatures use a true minus. */
     public static String temperature(String value) {

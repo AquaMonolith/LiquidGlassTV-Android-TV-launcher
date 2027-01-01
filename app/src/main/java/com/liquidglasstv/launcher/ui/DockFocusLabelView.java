@@ -72,7 +72,7 @@ public final class DockFocusLabelView extends View {
         int requestedBottom = Math.max(dockLocation[1] + dock.getHeight(),
                 iconLocation[1] + iconHeight) - origin[1];
         // App label line breaks don't make a second line in this single-line style.
-        String singleLine = text.replace('\n', ' ').replace('\r', ' ');
+        String singleLine = VisibleText.normalize(text.replace('\n', ' ').replace('\r', ' ')).toString();
         if (!singleLine.equals(label) || center != requestedCenter || occupiedTop != requestedTop
                 || occupiedBottom != requestedBottom) {
             label = singleLine;
