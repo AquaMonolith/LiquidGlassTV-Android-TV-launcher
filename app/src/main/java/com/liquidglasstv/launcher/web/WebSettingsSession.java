@@ -19,6 +19,8 @@ import android.view.View;
 
 import org.json.JSONObject;
 
+import com.liquidglasstv.launcher.system.MediaIslandListener;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -105,6 +107,11 @@ public final class WebSettingsSession implements AutoCloseable {
                     }
                     @Override public byte[] adbStatus() throws Exception { return adbOptimizer.snapshot(); }
                     @Override public byte[] adbRequest(String body) throws Exception { return adbOptimizer.request(body); }
+                    @Override public byte[] mediaDiagnostics() throws Exception {
+                        return runOnMain(() -> new JSONObject()
+                                .put("report", MediaIslandListener.diagnosticsReport(activity))
+                                .toString().getBytes(StandardCharsets.UTF_8));
+                    }
                     @Override public byte[] frame() throws Exception {
                         return fullScreen ? ScreenProjectionService.running() ? ScreenProjectionService.frame() : null
                                 : launcherFrame();

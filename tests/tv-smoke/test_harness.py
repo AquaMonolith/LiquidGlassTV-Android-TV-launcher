@@ -3,7 +3,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, has_live_listener, parse_focus_evidence, cli_hierarchy, parse_probe_hierarchy, fixture_session_state
+from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, has_live_listener, parse_focus_evidence, cli_hierarchy, parse_probe_hierarchy, fixture_session_state, return_from_fixture
 
 
 class HarnessTest(unittest.TestCase):
@@ -59,6 +59,19 @@ class HarnessTest(unittest.TestCase):
         self.assertFalse(fixture_session_state(session, 2, "Smoke Fixture Title"))
         self.assertFalse(fixture_session_state(session, 3, "Other track"))
         self.assertFalse(fixture_session_state(session.replace("active=true", "active=false"), 3, "Smoke Fixture Title"))
+        self.assertTrue(fixture_session_state(session.replace("active=true", "active=false"),
+                                              3, "Smoke Fixture Title", active=False))
+        self.assertFalse(fixture_session_state(session, 3, "Smoke Fixture Title", active=False))
+
+    def test_explicit_media_return_never_dispatches_home(self):
+        with patch("smoke.key") as key, patch("smoke.shell") as shell, patch("smoke.wait_input_focus"):
+            return_from_fixture(False)
+            key.assert_not_called()
+            shell.assert_called_once_with("am", "start", "-W", "-n", "com.liquidglasstv.launcher/.MainActivity")
+        with patch("smoke.key") as key, patch("smoke.shell") as shell, patch("smoke.wait_input_focus"):
+            return_from_fixture(True)
+            key.assert_called_once_with(3, "com.liquidglasstv.smokefixture")
+            shell.assert_not_called()
 
     def test_api30_singular_focus(self):
         actual = parse_focus_evidence(
