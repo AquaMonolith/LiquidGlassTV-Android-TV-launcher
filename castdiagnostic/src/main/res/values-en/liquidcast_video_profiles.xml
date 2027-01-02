@@ -1,0 +1,6 @@
+<resources>
+    <string name="cast_profile_checking">Checking declared local AVC capabilities…</string>
+    <string name="cast_profile_unknown">not reported</string>
+    <string name="cast_profile_result">Active display: %1$d × %2$d · Reported AVC ceiling: %3$s · Hardware: %4$s. This is a capability estimate; the offline test remains 720p. Actual reception is not verified.</string>
+    <string name="cast_profile_unavailable">AVC capability information unavailable. The offline test remains 720p.</string>
+</resources>

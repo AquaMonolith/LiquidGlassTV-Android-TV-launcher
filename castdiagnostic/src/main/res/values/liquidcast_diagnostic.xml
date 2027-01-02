@@ -1,0 +1,22 @@
+<resources>
+    <string name="cast_diag_title">LiquidCast 0.14.2 · Диагностика</string>
+    <string name="cast_diag_intro">Проверяет декодеры на собственном тестовом изображении и тихом сигнале. Подключение телефона и сеть не используются.</string>
+    <string name="cast_diag_wait_surface">Подготовка экрана…</string>
+    <string name="cast_diag_idle">Готово к локальному тесту.</string>
+    <string name="cast_diag_start">Начать тест</string>
+    <string name="cast_diag_stop">Стоп</string>
+    <string name="cast_diag_running">Локальная проверка запущена…</string>
+    <string name="cast_diag_video">Видео передаётся на экран.</string>
+    <string name="cast_diag_audio">PCM-данные передаются аудиовыходу.</string>
+    <string name="cast_diag_result">Локальный тест: видео %1$d, PCM %2$d, сбросы аудио %3$d, пропущено видео %4$d, кодеки AAC/AVC %5$d/%6$d. Это не подтверждение соединения Miracast.</string>
+    <string name="cast_diag_error">Локальный тест не завершён: %1$s</string>
+    <string name="cast_diag_stopped">Локальный тест остановлен.</string>
+    <string name="cast_diag_releasing">Предыдущий тест завершает освобождение декодеров.</string>
+    <string name="cast_diag_unavailable">Локальная проверка недоступна.</string>
+
+    <string name="cast_diag_start_long">Тест 30 сек.</string>
+    <string name="close">Назад</string>
+    <string name="cast_diag_evidence">Время %1$d ms · AVC %2$d · Фактические метки %3$d · Пропуск %4$d · Неверные метки %5$d · Δ %6$d ms</string>
+    <string name="cast_diag_no_audio">Нет данных PCM</string>
+    <string name="cast_diag_pcm">PCM записано %1$d · проиграно %2$d · сброс %3$d · underruns %4$d</string>
+</resources>

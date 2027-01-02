@@ -1,0 +1,136 @@
+name: LiquidCast 0.14.2 standalone diagnostic
+on:
+  push:
+    branches: [prototype/liquidcast-0142-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Stage exact codec sources and original long fixture
+        run: |
+          set -euo pipefail
+          python3 castdiagnostic/stage.py
+          if ! command -v ffmpeg || ! command -v ffprobe; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          python3 tests/liquidcast-miracast/generate_long_stress.py --out castdiagnostic/build/staged/res/raw/liquidcast_wfd_long.ts --manifest "$RUNNER_TEMP/long.json"
+          ./gradlew :castdiagnostic:assembleRelease --no-daemon
+      - name: Sign with ephemeral dedicated preview certificate and verify package
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          mkdir -p "$RUNNER_TEMP/delivery"
+          KS="$RUNNER_TEMP/diagnostic.jks"
+          PW="$(openssl rand -hex 24)"
+          keytool -genkeypair -alias diagnostic -keyalg RSA -keysize 3072 -validity 365 -dname 'CN=LiquidCast 0.14.2 Diagnostic Test' -keystore "$KS" -storepass "$PW" -keypass "$PW"
+          "$BT/zipalign" -f -p 4 castdiagnostic/build/outputs/apk/release/castdiagnostic-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          APK="$RUNNER_TEMP/delivery/LiquidCast-0.14.2-test.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias diagnostic --ks-pass "pass:$PW" --key-pass "pass:$PW" --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out "$APK" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$APK.idsig" "$KS" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/delivery/certificate.txt"
+          grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/delivery/certificate.txt"
+          grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/delivery/certificate.txt"
+          "$BT/aapt" dump badging "$APK" | tee "$RUNNER_TEMP/delivery/manifest.txt"
+          "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml | tee -a "$RUNNER_TEMP/delivery/manifest.txt"
+          grep -F "package: name='com.liquidglasstv.castdiagnostic' versionCode='1' versionName='0.14.2-test'" "$RUNNER_TEMP/delivery/manifest.txt"
+          grep -F "sdkVersion:'28'" "$RUNNER_TEMP/delivery/manifest.txt"
+          grep -F 'android.intent.category.LEANBACK_LAUNCHER' "$RUNNER_TEMP/delivery/manifest.txt"
+          ! grep -E 'uses-permission|android.intent.category.HOME|android.permission.INTERNET|application-debuggable|E: service|E: receiver|E: provider' "$RUNNER_TEMP/delivery/manifest.txt"
+          (cd "$RUNNER_TEMP/delivery"; sha256sum LiquidCast-0.14.2-test.apk | tee LiquidCast-0.14.2-test.apk.sha256; wc -c LiquidCast-0.14.2-test.apk)
+          mkdir -p "$RUNNER_TEMP/delivery/licenses"
+          cp castdiagnostic/src/main/assets/licenses/*.txt "$RUNNER_TEMP/delivery/licenses/"
+          cp "$RUNNER_TEMP/long.json" "$RUNNER_TEMP/delivery/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liquidcast-0142-diagnostic-build
+          path: ${{ runner.temp }}/delivery/
+          if-no-files-found: error
+          retention-days: 7
+  tv:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 30, 34]
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: liquidcast-0142-diagnostic-build
+          path: ${{ runner.temp }}/delivery
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Boot disposable Android TV
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE="system-images;android-${API};android-tv;x86"
+          sdkmanager --install emulator "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/tv"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD="$ANDROID_AVD_HOME/diagnostic.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then DEVICE_ARGS=(--device tv_1080p); fi
+          printf 'no\n' | avdmanager create avd --force --name diagnostic --path "$AVD" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/diagnostic.ini"; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$AVD" "$API" > "$ANDROID_AVD_HOME/diagnostic.ini"; fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd diagnostic -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 300 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$API"
+          adb shell pm list features | grep 'android.software.leanback'
+          adb shell wm dismiss-keyguard || true
+      - name: Install exact signed APK, exercise TV start/stop/exit
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/delivery"; sha256sum -c LiquidCast-0.14.2-test.apk.sha256)
+          adb install "$RUNNER_TEMP/delivery/LiquidCast-0.14.2-test.apk"
+          adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.liquidglasstv.castdiagnostic
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 castdiagnostic/smoke.py | tee "$RUNNER_TEMP/smoke.log"
+      - name: Collect diagnostic evidence
+        if: always()
+        run: |
+          timeout 20 adb logcat -d -s LiquidCastDiagnostic LiquidCastAudio AndroidRuntime > "$RUNNER_TEMP/runtime.log" || true
+          timeout 10 adb exec-out screencap -p > "$RUNNER_TEMP/screen.png" || true
+          timeout 10 adb emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: liquidcast-0142-tv-api-${{ matrix.api }}
+          path: |
+            ${{ runner.temp }}/smoke.log
+            ${{ runner.temp }}/runtime.log
+            ${{ runner.temp }}/screen.png
+          retention-days: 7

@@ -1,0 +1,24 @@
+
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.liquidglasstv.castdiagnostic'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.liquidglasstv.castdiagnostic'
+        minSdk 28
+        targetSdk 34
+        versionCode 1
+        versionName '0.14.2-test'
+    }
+    sourceSets {
+        main {
+            java.srcDirs += ["$buildDir/staged/java"]
+            res.srcDirs += ["$buildDir/staged/res"]
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
