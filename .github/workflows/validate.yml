@@ -30,5 +30,26 @@ jobs:
       - name: Build debug APK and run unit tests
         run: ./gradlew assembleDebug testDebugUnitTest --no-daemon
 
+      - name: Check Android lint errors
+        run: |
+          ./gradlew :app:lintDebug --no-daemon
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          issues = ET.parse("app/build/reports/lint-results-debug.xml").getroot().findall("issue")
+          errors = [i for i in issues if i.get("severity") in ("Error", "Fatal")]
+          warnings = [i for i in issues if i.get("severity") == "Warning"]
+          print(f"Android Lint: {len(errors)} errors, {len(warnings)} warnings")
+          for issue in errors:
+              print(issue.get("id"), issue.get("message"))
+          if errors:
+              raise SystemExit(1)
+          PY
+
       - name: Test mobile web settings controls
         run: node --test tests/*.test.cjs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-lint-report
+          path: app/build/reports/lint-results-debug.xml

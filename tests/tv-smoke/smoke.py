@@ -1,0 +1,651 @@
+#!/usr/bin/env python3
+"""Real Android TV input smoke; run only on a fresh isolated debug emulator."""
+import argparse
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess as sp
+import time
+import xml.etree.ElementTree as ET
+
+PKG = "com.liquidglasstv.launcher"
+FIXTURE = "com.liquidglasstv.smokefixture"
+PREF = "shared_prefs/liquidglasstv_settings.xml"
+TITLE = "Smoke Fixture Title"
+LISTENER = PKG + "/.system.MediaIslandListener"
+PROBE = "com.liquidglasstv.smokeprobe/.SnapshotInstrumentation"
+HIERARCHY = "/sdcard/liquidglass-smoke.xml"
+PROBE_AVAILABLE = False
+PREFER_PROBE = False
+
+
+class EnvironmentError(RuntimeError):
+    """The emulator cannot deliver real input; not evidence of an application regression."""
+
+
+def adb(*args, input=None):
+    return sp.check_output(["adb", *args], input=input, stderr=sp.STDOUT, timeout=45)
+
+
+def shell(*args):
+    return adb("shell", *args).decode(errors="replace").strip()
+
+
+def cli_hierarchy():
+    # A failed uiautomator dump can exit successfully without creating a new
+    # file. Never parse the old file: live media redraws may prevent its idle wait.
+    adb("shell", "rm", "-f", HIERARCHY)
+    status = adb("shell", "uiautomator", "dump", HIERARCHY).decode(errors="replace")
+    if "dumped to" not in status.lower() or "error" in status.lower():
+        raise EnvironmentError("UiAutomator did not create a fresh hierarchy: " + status.strip())
+    return ET.fromstring(adb("exec-out", "cat", HIERARCHY))
+
+
+def parse_probe_hierarchy(output):
+    match = re.search(r"INSTRUMENTATION_RESULT: tree=(<hierarchy>.*?</hierarchy>)",
+                      output, re.DOTALL)
+    if not match or not re.search(r"(?m)^INSTRUMENTATION_CODE: -1\s*$", output):
+        raise EnvironmentError("Fresh hierarchy probe did not return a successful snapshot")
+    tree = ET.fromstring(match.group(1))
+    if tree.find("node") is None:
+        raise EnvironmentError("Fresh hierarchy has no active window")
+    return tree
+
+
+def probe_hierarchy():
+    output = shell("am", "instrument", "-w", "-r", PROBE)
+    tree = parse_probe_hierarchy(output)
+    # Keep the actual fresh tree available to CI's existing evidence collection.
+    adb("shell", "sh", "-c", "'cat > " + HIERARCHY + "'", input=ET.tostring(tree, encoding="utf-8"))
+    return tree
+
+
+def dump():
+    global PREFER_PROBE
+    for _ in range(3):
+        try:
+            if PREFER_PROBE:
+                return probe_hierarchy()
+            return cli_hierarchy()
+        except (sp.SubprocessError, ET.ParseError, EnvironmentError) as error:
+            if PROBE_AVAILABLE and not PREFER_PROBE:
+                print("Fresh UiAutomator dump unavailable; using isolated non-idle snapshot:", error, flush=True)
+                PREFER_PROBE = True
+            time.sleep(.5)
+    raise EnvironmentError("Unable to read a fresh Android UI hierarchy")
+
+
+def parse_focus_evidence(windows, input_state):
+    current = re.search(r"(?m)^[ \t]*mCurrentFocus[ \t]*=[ \t]*(.+)", windows)
+    match = re.search(r"(?m)^([ \t]*)FocusedWindow(?:s)?:([^\n]*)", input_state)
+    focus = ""
+    if match:
+        # Android 11 and older use singular FocusedWindow, newer releases a per-display list.
+        focus = match.group(2).strip()
+        base_indent = len(match.group(1).replace("\n", ""))
+        for line in input_state[match.end():].splitlines():
+            if not line.strip():
+                continue
+            if len(line) - len(line.lstrip()) <= base_indent:
+                break
+            focus += "\n" + line.strip()
+    return current.group(1).strip() if current else "", focus.strip()
+
+
+def focus_evidence():
+    # On official API 30/34, the windows-only dump excludes display focus.
+    return parse_focus_evidence(shell("dumpsys", "window"), shell("dumpsys", "input"))
+
+
+def wait_input_focus(package=PKG, timeout=40):
+    """A focused accessibility View alone does not establish InputDispatcher window focus."""
+    end = time.monotonic() + timeout
+    current, real = "", ""
+    while time.monotonic() < end:
+        current, real = focus_evidence()
+        if current and current not in ("null", "none") and real and real not in ("null", "none", "<none>"):
+            if package in current and package in real:
+                return
+            # A dialog can use a non-package title. Verify the actual window title reported
+            # by InputDispatcher and the focused UI's package, rather than send a blind key.
+            window_title = re.search(r"Window\{\S+ u\d+ (.*?)\}", current)
+            if window_title and window_title.group(1) and window_title.group(1) in real:
+                root = dump()
+                if any(n.get("package") == package and n.get("focused") == "true"
+                       for n in root.iter("node")):
+                    return
+        time.sleep(1)
+    raise EnvironmentError(f"No actual input focus for {package}: window={current!r}; input={real!r}")
+
+
+def assert_rendered_pixels(raw):
+    """Reject the black framebuffer observed on the broken API 36 TV emulator."""
+    if len(raw) < 12:
+        raise EnvironmentError("Empty emulator framebuffer")
+    width, height, fmt = struct.unpack_from("<III", raw)
+    # RGBA_8888 / RGBX_8888 / RGB_888 / RGB_565; newer releases add a data-space header.
+    channels = {1: 4, 2: 4, 3: 3, 4: 2}.get(fmt)
+    if not channels or not (1 <= width <= 8192 and 1 <= height <= 8192):
+        raise EnvironmentError(f"Unknown framebuffer layout {width}x{height}, format {fmt}")
+    size = width * height * channels
+    if len(raw) < size + 12:
+        raise EnvironmentError("Truncated emulator framebuffer")
+    pixels = memoryview(raw)[-size:]
+    rgb = min(channels, 3)
+    # Check every pixel's color bytes, ignoring the opaque alpha in a black RGBA screenshot.
+    if not any(any(pixels[i::channels]) for i in range(rgb)):
+        raise EnvironmentError("Emulator framebuffer is entirely black; input smoke is invalid")
+
+
+def check_rendered():
+    # Window focus can become available before the emulator presents its first
+    # composited frame. Retry the observation, never send keys to a black screen.
+    deadline = time.monotonic() + 20
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            assert_rendered_pixels(adb("exec-out", "screencap"))
+            return
+        except EnvironmentError as error:
+            last = error
+        time.sleep(1)
+    raise EnvironmentError(f"Emulator did not render a valid framebuffer: {last}")
+
+
+def key(code, package=PKG):
+    wait_input_focus(package)
+    adb("shell", "input", "keyevent", str(code))
+    time.sleep(.4)
+
+
+def all_text(node):
+    return " ".join(n.get("text", "") + " " + n.get("content-desc", "") for n in node.iter("node"))
+
+
+def focused(root):
+    return next((n for n in root.iter("node") if n.get("focused") == "true"), None)
+
+
+def focus_label(root):
+    n = focused(root)
+    return "" if n is None else n.get("resource-id", "") + " " + all_text(n)
+
+
+def has_id(root, suffix):
+    return any(n.get("resource-id", "").endswith("/" + suffix) for n in root.iter("node"))
+
+
+def has_desc(root, description):
+    return any(n.get("content-desc") == description for n in root.iter("node"))
+
+
+def wait_for(predicate, message, timeout=30):
+    end = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < end:
+        last = dump()
+        if predicate(last):
+            return last
+        time.sleep(.5)
+    print("Window/input focus:", focus_evidence(), flush=True)
+    if last is not None:
+        print(ET.tostring(last, encoding="unicode"), flush=True)
+    raise AssertionError(message)
+
+
+def seek_focus(text, code=20, count=12):
+    for _ in range(count):
+        root = dump()
+        if text in focus_label(root):
+            return root
+        key(code)
+    raise AssertionError("Could not reach focus " + text + ": " + focus_label(dump()))
+
+
+def read_pref(file, name, default=None):
+    try:
+        data = ET.fromstring(adb("exec-out", "run-as", PKG, "cat", file))
+    except sp.CalledProcessError:
+        return default
+    node = next((n for n in data if n.get("name") == name), None)
+    if node is None:
+        return default
+    return node.get("value", node.text)
+
+
+def write_test_preferences():
+    adb("shell", "am", "force-stop", PKG)
+    adb("shell", "run-as", PKG, "mkdir", "-p", "shared_prefs")
+    xml = b"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>
+<string name="app_lang">en</string><string name="performance_mode">lite</string><string name="home_layout">cinematic</string>
+<boolean name="receiver_install_asked_v1" value="true"/><boolean name="di_permission_prompted_v1" value="true"/>
+<boolean name="show_clock" value="true"/><boolean name="show_weather" value="false"/>
+<boolean name="show_wifi" value="false"/><boolean name="show_control_panel" value="true"/>
+<boolean name="new_year_garland" value="false"/><boolean name="new_year_tree" value="false"/><boolean name="ambient_on" value="false"/>
+</map>"""
+    adb("shell", "run-as", PKG, "sh", "-c", "'cat > " + PREF + "'", input=xml)
+    # Seed only the user's opt-in selection; title/state/history must come from the MediaSession.
+    media_xml = ('<?xml version="1.0" encoding="utf-8"?><map><set name="selected_apps">'
+                 f'<string>{FIXTURE}</string></set></map>').encode()
+    adb("shell", "run-as", PKG, "sh", "-c", "'cat > shared_prefs/local_media_history_v1.xml'", input=media_xml)
+
+
+def home_resolved():
+    return shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
+                 "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+
+
+def try_command(*args):
+    try:
+        print(shell(*args), flush=True)
+    except sp.CalledProcessError as e:
+        print(e.output.decode(errors="replace"), flush=True)
+
+
+def has_resolved_component(result, package):
+    return any(line.strip().startswith(package + "/") for line in result.splitlines())
+
+
+def choose_home():
+    # Exercise the platform's real app selection before any emulator-only fallback.
+    def select():
+        try_command("cmd", "package", "set-home-activity", "--user", "0", PKG + "/.MainActivity")
+        if not has_resolved_component(home_resolved(), PKG):
+            try_command("cmd", "role", "add-role-holder", "--user", "0", "android.app.role.HOME", PKG)
+            try_command("cmd", "package", "set-home-activity", "--user", "0", PKG + "/.MainActivity")
+            time.sleep(2)
+
+    select()
+    result = home_resolved()
+    print("Resolved HOME:", result, flush=True)
+    stock = "com.google.android.tvlauncher"
+    if has_resolved_component(result, stock):
+        # The official TV image can retain its stock HOME despite successful role commands.
+        # Only in the disposable emulator, disable this exact competing launcher; never
+        # disable SystemUI, other packages, or anything on a physical device.
+        if shell("getprop", "ro.kernel.qemu") != "1":
+            raise EnvironmentError("Refusing to disable a launcher on a physical device")
+        print("Emulator-only HOME fallback: disabling " + stock, flush=True)
+        try_command("pm", "disable-user", "--user", "0", stock)
+        select()
+        result = home_resolved()
+        print("Resolved HOME after emulator fallback:", result, flush=True)
+    return has_resolved_component(result, PKG)
+
+
+def home_visible(root):
+    return has_id(root, "settingsButton") and not has_id(root, "ccLauncher")
+
+
+def open_panel():
+    seek_focus("settingsButton", code=19, count=7)
+    key(23)
+    wait_for(lambda x: has_id(x, "ccLauncher"), "Control Center did not open")
+    wait_for(lambda x: "ccLauncher" in focus_label(x), "Launcher tile did not receive focus")
+
+
+def open_settings():
+    open_panel()
+    key(23)
+    wait_for(lambda x: "Home screen layout" in all_text(x) or "Launcher settings" in all_text(x),
+             "Launcher Settings did not open")
+
+
+def preview():
+    key(23)
+    wait_for(lambda x: "Back" in all_text(x) and "cancel" in all_text(x).lower(),
+             "Preview hint not visible")
+    key(22)
+    assert read_pref(PREF, "show_clock", "true") == "true", "Draft persisted before confirm"
+    wait_for(lambda x: not has_id(x, "clock"), "Clock remained visible during hide-clock preview")
+
+
+def check_preview(default_home):
+    open_settings()
+    key(22)
+    seek_focus("Show clock")
+    preview()
+    key(4)
+    wait_for(lambda x: "Show clock" in focus_label(x), "Back did not restore edited row focus")
+    assert read_pref(PREF, "show_clock") == "true", "Cancel changed saved preference"
+    preview()
+    key(23)
+    wait_for(lambda x: "Show clock" in focus_label(x), "OK did not restore edited row focus")
+    assert read_pref(PREF, "show_clock") == "false", "Confirm did not save visibility"
+    key(23); key(22); key(23)
+    wait_for(lambda x: "Show clock" in focus_label(x), "Second OK did not restore focus")
+    assert read_pref(PREF, "show_clock") == "true", "Restore failed"
+    if default_home:
+        preview()
+        key(3)
+        wait_for(home_visible, "Home did not close the active draft")
+        assert read_pref(PREF, "show_clock") == "true", "Home persisted a cancelled draft"
+        open_settings(); key(22); seek_focus("Show clock")
+    key(21)
+    # Apps is farther down in the section list; do not activate any external app.
+    seek_focus("Apps", count=10)
+    key(22)
+    seek_focus("Open all apps", count=5)
+    key(23)
+    wait_for(lambda x: has_id(x, "appsFilterAll"), "Apps grid did not open")
+    key(4)
+    wait_for(lambda x: "Open all apps" in all_text(x), "Back did not return to Apps settings")
+    if default_home:
+        key(3)
+        wait_for(home_visible, "Home did not close the settings dialog stack")
+    else:
+        key(4); key(4)
+        wait_for(home_visible, "Back did not return to launcher")
+    print("PASS: real settings navigation, transient preview, Back/OK and focus restoration", flush=True)
+
+
+def check_panel(default_home, fixture_installed):
+    open_panel()
+    if fixture_installed:
+        # This command executes in a separate fixture UID without system permissions.
+        result = shell("am", "broadcast", "-n", FIXTURE + "/.HomeBroadcastProbe",
+                       "-a", FIXTURE + ".PROBE")
+        print(result, flush=True)
+        assert re.search(r"result=(1|2)\b", result), "Unprivileged receiver probe did not execute"
+        time.sleep(1)
+        assert has_id(dump(), "ccLauncher"), "An unprivileged close-dialog broadcast dismissed the panel"
+    key(4)
+    wait_for(home_visible, "Back did not close Control Center")
+    if default_home:
+        open_panel()
+        key(3)
+        wait_for(home_visible, "Real Home key did not close Control Center")
+        print("PASS: default HOME launcher opens Control Center, Back and Home close it", flush=True)
+    else:
+        print("PASS: Control Center opens and Back closes it (not default HOME)", flush=True)
+
+
+def check_update():
+    open_panel()
+    key(20)
+    seek_focus("ccSound", count=3)
+    key(22)
+    seek_focus("ccSleep", count=3)
+    key(20)
+    seek_focus("ccUpdates", count=4)
+    key(23)
+    wait_for(lambda x: "Software update" in all_text(x), "Software update screen did not open")
+    key(4)
+    wait_for(home_visible, "Back from update screen did not return to launcher")
+    print("PASS: actual update UI opens/closes, no OTA install performed", flush=True)
+
+
+def has_live_listener(notification_dump):
+    # ManagedServices prints approved/enabled components separately from live
+    # binders. Check only the live notification listeners section, and user 0.
+    section = re.search(r"(?mi)^([ \t]*)Live notification listeners \(\d+\):[ \t]*$", notification_dump)
+    if not section:
+        return False
+    indent = len(section.group(1))
+    full = PKG + "/" + PKG + ".system.MediaIslandListener"
+    for line in notification_dump[section.end():].splitlines():
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip()) <= indent:
+            break
+        if any("{" + name + "}" in line for name in (LISTENER, full)) and "(user 0)" in line:
+            return True
+    return False
+
+
+def require_fixture_selection(stage):
+    path = "shared_prefs/local_media_history_v1.xml"
+    selected = ET.fromstring(adb("exec-out", "run-as", PKG, "cat", path)).find("./set[@name='selected_apps']")
+    if selected is None or {n.text for n in selected.findall("string")} != {FIXTURE}:
+        raise EnvironmentError("Unexpected history opt-in at " + stage)
+    print("Verified exact fixture history opt-in:", stage, flush=True)
+
+
+def check_listener_status_in_settings():
+    # A live framework binding alone does not establish that the launcher
+    # itself recognizes the grant through NotificationManager.
+    open_settings()
+    key(21)
+    seek_focus("Home screen", code=19, count=10)
+    key(22)
+    for _ in range(28):
+        ui = dump()
+        label = focus_label(ui)
+        if "notification access" in label.lower():
+            print("Launcher notification permission UI:", label, flush=True)
+            assert "Access enabled" in label, "Launcher does not recognize the granted listener"
+            break
+        key(20)
+    else:
+        raise EnvironmentError("Could not reach Dynamic Island permission row")
+    key(3)
+    wait_for(home_visible, "Home did not leave permission status settings")
+
+
+def view_bounds(root, suffix):
+    for node in root.iter("node"):
+        if node.get("resource-id", "").endswith("/" + suffix):
+            values = [int(n) for n in re.findall(r"\d+", node.get("bounds", ""))]
+            if len(values) == 4:
+                return values
+    return None
+
+
+def assert_island_geometry(root):
+    island = view_bounds(root, "dynamicIsland")
+    greeting = view_bounds(root, "greeting")
+    assert island is not None, "Island bounds not visible"
+    _, _, right, bottom = island
+    raw = adb("exec-out", "screencap")
+    width, height, _ = struct.unpack_from("<III", raw)
+    assert 0 <= island[0] < right <= width and 0 <= island[1] < bottom <= height, "Island clips beyond the screen"
+    if greeting is not None:
+        overlap = (max(island[0], greeting[0]) < min(right, greeting[2])
+                   and max(island[1], greeting[1]) < min(bottom, greeting[3]))
+        assert not overlap, "Default home greeting overlaps the island: " + repr((island, greeting))
+
+
+def save_media_screenshot(name):
+    if os.environ.get("RUNNER_TEMP"):
+        (Path(os.environ["RUNNER_TEMP"]) / name).write_bytes(adb("exec-out", "screencap", "-p"))
+
+
+def check_app_only_island():
+    # Before granting notification access, intentionally launch the opted-in
+    # player from the real dock. With no authorized media metadata, only the
+    # fact of opening the app may be shown.
+    seek_focus("settingsButton", code=19, count=8)
+    key(20)
+    seek_focus("Open TV smoke player", code=22, count=12)
+    key(23)
+    wait_input_focus(FIXTURE)
+    key(3, FIXTURE)
+    wait_for(lambda x: "Recently opened" in all_text(x) and "TV smoke player" in all_text(x),
+             "Selected app opening was not shown without media access")
+    seek_focus("settingsButton", code=19, count=8)
+    key(20)
+    card = wait_for(lambda x: "/dynamicIsland" in focus_label(x), "App-only tile did not get whole-card focus")
+    assert TITLE not in all_text(card) and not has_desc(card, "Pause") and not has_desc(card, "Open app"), \
+        "App-only fallback showed unauthorized media data or a separate arrow"
+    assert_island_geometry(card)
+    save_media_screenshot("tv-island-app-only.png")
+    key(23)
+    wait_input_focus(FIXTURE)
+    key(3, FIXTURE)
+    wait_input_focus()
+    adb("shell", "am", "force-stop", FIXTURE)
+    print("PASS: recently opened whole card, no media inferred, OK returns to app", flush=True)
+
+
+def fixture_session_state(session_dump, state, title):
+    # Confirm the fixture's own actual framework session, not a title from a
+    # stale accessibility tree or another player's state.
+    match = re.search(r"(?m)^([ \t]*)LiquidGlassTVSmokeSession\s+" + re.escape(FIXTURE)
+                      + r"/[^\n]*$", session_dump)
+    if not match:
+        return False
+    indent = len(match.group(1))
+    lines = []
+    for line in session_dump[match.end():].splitlines():
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip()) <= indent:
+            break
+        lines.append(line)
+    entry = "\n".join(lines)
+    return ("active=true" in entry and title in entry
+            and re.search(r"\bstate=(?:[A-Z_]+\()?" + str(state) + r"(?:\)|,|\s)", entry) is not None)
+
+
+def wait_fixture_state(state, title):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if fixture_session_state(shell("dumpsys", "media_session"), state, title):
+            return
+        time.sleep(.5)
+    raise AssertionError("Fixture real MediaSession did not reach expected playback state/title")
+
+
+def check_media():
+    if shell("getprop", "ro.kernel.qemu") != "1":
+        raise EnvironmentError("Refusing to grant a listener on a physical device")
+    require_fixture_selection("before notification grant")
+    check_app_only_island()
+    try_command("cmd", "notification", "allow_listener", LISTENER)
+    # API 34 can bind the granted listener immediately while the deprecated
+    # Settings.Secure string remains stale. Require a live framework binding.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if has_live_listener(shell("dumpsys", "notification")):
+            print("Notification listener: live system binding for user 0", flush=True)
+            break
+        time.sleep(1)
+    else:
+        raise EnvironmentError("Notification listener did not establish a live system binding")
+    require_fixture_selection("after notification grant")
+    check_listener_status_in_settings()
+    shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity")
+    wait_input_focus(FIXTURE)
+    check_rendered()
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        session = shell("dumpsys", "media_session")
+        if FIXTURE in session and TITLE in session:
+            break
+        time.sleep(1)
+    else:
+        raise EnvironmentError("Fixture foreground service did not publish a real MediaSession")
+    # Require the selected-app opt-in still present before the actual playback test.
+    require_fixture_selection("before Home")
+    key(3, FIXTURE)
+    wait_input_focus()
+    print("Fixture session after Home:", shell("dumpsys", "media_session"), flush=True)
+    wait_for(lambda x: TITLE in all_text(x) and has_desc(x, "Pause"),
+             "Actual media data/controls did not appear after Home")
+    wait_fixture_state(3, TITLE)
+    # Verify a real title, duration, all three reported transport actions,
+    # full-capsule focus and no separate open-arrow button.
+    media = wait_for(lambda x: TITLE in all_text(x) and has_desc(x, "Previous track")
+                     and has_desc(x, "Next track") and re.search(r"\d+:\d+ / 2:00", all_text(x)),
+                     "Media title, real timeline or reported skip actions missing")
+    assert not has_desc(media, "Open app"), "Separate arrow action was not removed"
+    # Panel ↓ island ↓ dock, dock ↑ island ↑ panel.
+    seek_focus("settingsButton", code=19, count=8)
+    key(20)
+    card = wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Down from panel did not focus whole island")
+    assert_island_geometry(card)
+    save_media_screenshot("tv-island-focused.png")
+    key(20)
+    wait_for(lambda x: "dockItem" in focus_label(x) or "All apps" in focus_label(x),
+             "Down from media did not focus dock")
+    key(19)
+    wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Up from dock did not focus whole island")
+    key(23)
+    wait_for(lambda x: "Pause" in focus_label(x) and "/dynamicIsland" not in focused(x).get("resource-id", ""),
+             "OK on capsule did not enter real playback controls")
+    save_media_screenshot("tv-island-controls.png")
+    key(23)
+    wait_for(lambda x: has_desc(x, "Play"), "Media toggle did not pause the real fixture session")
+    wait_fixture_state(2, TITLE)
+    key(23)
+    wait_for(lambda x: has_desc(x, "Pause"), "Media toggle did not resume the real fixture session")
+    wait_fixture_state(3, TITLE)
+    key(22)
+    wait_for(lambda x: "Next track" in focus_label(x), "Right did not reach next track control")
+    key(23)
+    wait_for(lambda x: "Smoke Fixture Other Track" in all_text(x), "Next did not switch genuine media metadata")
+    wait_fixture_state(3, "Smoke Fixture Other Track")
+    key(21)
+    key(21)
+    wait_for(lambda x: "Previous track" in focus_label(x), "Left did not reach previous track control")
+    key(23)
+    wait_for(lambda x: TITLE in all_text(x), "Previous did not switch genuine media metadata")
+    wait_fixture_state(3, TITLE)
+    key(4)
+    wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Back from controls did not restore whole capsule focus")
+    key(19)
+    wait_for(lambda x: "settingsButton" in focus_label(x), "Up from whole island did not focus panel")
+    key(20)
+    wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Down from panel did not restore whole capsule focus")
+    key(22)
+    wait_for(lambda x: "settingsButton" in focus_label(x), "Right from whole island did not focus panel")
+    key(20); key(23); key(22); key(22)
+    wait_for(lambda x: "settingsButton" in focus_label(x), "Right from last transport button did not focus panel")
+    # Destroy the real framework session. Only actual metadata captured by the launcher
+    # should remain in the selected-app history; there must be no active playback buttons.
+    adb("shell", "am", "force-stop", FIXTURE)
+    wait_for(lambda x: TITLE in all_text(x) and "Last media" in all_text(x)
+             and not has_desc(x, "Pause") and not has_desc(x, "Play"),
+             "Selected media history did not survive the real session's disappearance")
+    key(20)
+    history = wait_for(lambda x: "/dynamicIsland" in focus_label(x), "Whole history tile could not receive focus")
+    assert not has_desc(history, "Return to app"), "History still exposes a separate open arrow"
+    assert_island_geometry(history)
+    save_media_screenshot("tv-island-history.png")
+    key(23)
+    wait_input_focus(FIXTURE)
+    print("PASS: whole island, real timeline and skip/play callbacks, Back/Up/Right routes, history OK opens app", flush=True)
+
+
+def main():
+    global PROBE_AVAILABLE
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--launcher-apk", required=True)
+    parser.add_argument("--fixture-apk")
+    parser.add_argument("--probe-apk", help="Isolated non-idle hierarchy instrumentation APK")
+    args = parser.parse_args()
+    if shell("getprop", "ro.kernel.qemu") != "1":
+        raise EnvironmentError("Refusing to alter a physical device: test requires a disposable emulator")
+    print("Android SDK:", shell("getprop", "ro.build.version.sdk"), flush=True)
+    adb("install", "-r", args.launcher_apk)
+    if args.fixture_apk:
+        adb("install", "-r", args.fixture_apk)
+    if args.probe_apk:
+        adb("install", "-r", args.probe_apk)
+        PROBE_AVAILABLE = True
+    write_test_preferences()
+    default_home = choose_home()
+    if not default_home:
+        print("NOT TESTED: default HOME; running basic panel, Back and preview only", flush=True)
+    shell("am", "start", "-W", "-n", PKG + "/.MainActivity")
+    wait_input_focus()
+    check_rendered()
+    wait_for(lambda x: has_id(x, "clock") and has_id(x, "settingsButton"), "Launcher home did not load")
+    check_panel(default_home, bool(args.fixture_apk))
+    check_preview(default_home)
+    check_update()
+    if args.fixture_apk and default_home:
+        check_media()
+    elif args.fixture_apk:
+        print("NOT TESTED: media return via real Home; image refused default HOME", flush=True)
+    if not default_home:
+        raise EnvironmentError("Basic smoke completed, but real HOME/media coverage remains unverified")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except EnvironmentError as error:
+        print("EMULATOR ENVIRONMENT BLOCKED:", error, flush=True)
+        raise SystemExit(2)

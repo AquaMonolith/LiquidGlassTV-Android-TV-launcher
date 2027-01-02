@@ -116,6 +116,18 @@ public final class HomeComposition {
                 pixelAtPercent(travel(displayH, actualH), yPercent), naturalW, naturalH, scale);
     }
 
+    /** Protect a preset clock's greeting from the transient header, never
+     * constrain a manually positioned clock or persist an adjusted position. */
+    public static Box keepDefaultClockBelowHeader(Box clock, Box header, int displayH, int gap,
+                                                   boolean atPreset) {
+        if (!atPreset || header == null || clock.scale <= 0f || header.scale <= 0f
+                || clock.x >= header.right() || clock.right() <= header.x
+                || clock.bottom() <= header.y || clock.y >= header.bottom() + gap) return clock;
+        int target = header.bottom() + Math.max(0, gap);
+        if (target + clock.bottom() - clock.y > displayH) return clock;
+        return new Box(clock.x, target, clock.width, clock.height, clock.scale);
+    }
+
     public static Box fit(int x, int y, int w, int h, int naturalW, int naturalH,
                           float preferredScale, float alignX, float alignY, int dx, int dy) {
         float scale = scaleToFit(w, h, naturalW, naturalH, preferredScale);

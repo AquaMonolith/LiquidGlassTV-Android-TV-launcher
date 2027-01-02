@@ -39,6 +39,19 @@ public class HomeCompositionTest {
     }
 
     @Test
+    public void transientIslandKeepsDefaultGreetingClearButDoesNotRepositionManualClock() {
+        HomeComposition.Box island = new HomeComposition.Box(595, 24, 730, 124, 1f);
+        HomeComposition.Box clock = HomeComposition.place(1920, 1080, 640, 310, 1f, 50, 12);
+        assertTrue(clock.y < island.bottom());
+        HomeComposition.Box preset = HomeComposition.keepDefaultClockBelowHeader(clock, island, 1080, 16, true);
+        assertEquals(island.bottom() + 16, preset.y);
+        assertEquals(clock.x, preset.x);
+        assertSame(clock, HomeComposition.keepDefaultClockBelowHeader(clock, island, 1080, 16, false));
+        assertSame(clock, HomeComposition.keepDefaultClockBelowHeader(clock, null, 1080, 16, true));
+        assertSame(clock, HomeComposition.keepDefaultClockBelowHeader(clock, island, 300, 16, true));
+    }
+
+    @Test
     public void independentPercentTravelIsMonotonicAndClamped() {
         int travel = HomeComposition.travel(1280, 340);
         for (int i = 1; i <= 100; i++) {

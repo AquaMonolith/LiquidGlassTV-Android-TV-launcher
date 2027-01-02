@@ -506,7 +506,6 @@
     <string name="di_play">Воспроизвести</string>
     <string name="di_pause">Пауза</string>
     <string name="di_next">Следующий трек</string>
-    <string name="di_open">Открыть приложение</string>
     <string name="di_resume_app">Продолжить в приложении</string>
     <string name="wallpaper_selected_count">Выбрано %1$d из %2$d</string>
     <string name="wallpaper_gallery_back">Назад</string>

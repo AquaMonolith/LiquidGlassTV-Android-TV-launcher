@@ -21,6 +21,16 @@ public final class HomeFocusRouting {
         return first(island, dock);
     }
 
+    /** OK enters only visible transport controls, preferring Play/Pause. */
+    public static int islandControlEntry(int toggle, int previous, int next) {
+        return first(toggle, previous, next);
+    }
+
+    /** Left from the first visible control returns to the complete island. */
+    public static int islandLeft(int previousAction, int island) {
+        return first(previousAction, island);
+    }
+
     /** Lateral motion stays inside the island until its rightmost displayed action. */
     public static int islandRight(int nextAction, int upperControl, int currentAction) {
         return first(nextAction, upperControl, currentAction);
