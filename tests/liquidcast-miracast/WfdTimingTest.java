@@ -87,6 +87,123 @@ public final class WfdTimingTest{
         equal(q.dropped,0,"continuous PCM not skipped to catch wall clock");
         byte[] expected=new byte[8192];Arrays.fill(expected,(byte)47);yes(Arrays.equals(expected,out.toByteArray()),"exact PCM byte continuity");
     }
+    static void retainedQueue()throws Exception{
+        PcmPlayoutQueue q=new PcmPlayoutQueue(true);
+        byte[] full=new byte[PcmPlayoutQueue.MAX_BYTES],extra={1,2,3,4};
+        yes(q.offerRetained(full,100*MS),"retained full allocation");
+        yes(!q.offerRetained(extra,500*MS),"retained block waits rather than lost on full allocation");
+        q.pump(100*MS,(b,o,len)->4);
+        yes(!q.offerRetained(extra,500*MS),"partially accepted allocation remains owned");
+        q.pump(100*MS,(b,o,len)->len);
+        yes(q.offerRetained(extra,500*MS),"same held block resumes after capacity opens");
+        q.pump(500*MS,(b,o,len)->len);
+        equal(q.writtenFrames,(full.length+extra.length)/4,"no lost retained sample");
+        equal(q.dropped,0,"backpressure is not a drop");
+        equal(q.backpressureEvents,2,"backpressure separately measured");
+        equal(q.peakAllocatedBytes,PcmPlayoutQueue.MAX_BYTES,"FIFO allocation cap");
+        PcmPlayoutQueue concurrent=new PcmPlayoutQueue(true);
+        yes(concurrent.offerRetained(extra,100*MS),"concurrency fixture first block");
+        java.util.concurrent.CountDownLatch writing=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<Throwable> error=new java.util.concurrent.atomic.AtomicReference<>();
+        Thread consumer=new Thread(()->{
+            try{concurrent.pump(100*MS,(b,o,len)->{
+                writing.countDown();
+                try{if(!release.await(5,java.util.concurrent.TimeUnit.SECONDS))throw new AssertionError("test release timeout");}
+                catch(InterruptedException e){throw new AssertionError(e);}
+                return len;
+            });}catch(Throwable t){error.set(t);}
+        });
+        consumer.start();
+        yes(writing.await(5,java.util.concurrent.TimeUnit.SECONDS),"consumer enters native-write model");
+        java.util.concurrent.CountDownLatch appended=new java.util.concurrent.CountDownLatch(1);
+        Thread producer=new Thread(()->{
+            try{if(!concurrent.offerRetained(extra,101*MS))throw new AssertionError("concurrent producer rejected");}
+            catch(Throwable t){error.set(t);}
+            finally{appended.countDown();}
+        });
+        producer.start();
+        boolean appendWhileSinkBlocked=appended.await(2,java.util.concurrent.TimeUnit.SECONDS);
+        release.countDown();consumer.join(5000);producer.join(5000);
+        yes(appendWhileSinkBlocked,"producer not locked out while sink native call stalls");
+        yes(!consumer.isAlive()&&!producer.isAlive()&&error.get()==null,"concurrent ownership workers terminate");
+        equal(concurrent.writtenFrames,2,"both blocks accepted exactly once");
+    }
+    static void sustainedPcm(){
+        // 60.01 s of exact sequential PCM, finite 360 ms hardware sink,
+        // recurring 277 ms producer or consumer stalls and independent worker progress.
+        final int blocks=2813,framesPerBlock=1024,capacity=PcmPlayoutQueue.RATE*PcmPlayoutQueue.REQUESTED_BUFFER_MS/1000;
+        final long total=(long)blocks*framesPerBlock;
+        PcmPlayoutQueue q=new PcmPlayoutQueue(true);
+        long[] written={0},played={0};long produced=0,minReserve=Long.MAX_VALUE;
+        byte[] retained=null;
+        PcmPlayoutQueue.Sink sink=(bytes,offset,count)->{
+            int writable=(int)Math.min(count/4,capacity-(written[0]-played[0]))*4;
+            if(writable<0)throw new AssertionError("virtual sink overfilled");
+            for(int i=0;i<writable;i++){
+                byte want=(byte)((written[0]*4+i)*31+7);
+                if(bytes[offset+i]!=want)throw new AssertionError("PCM byte continuity at "+(written[0]*4+i));
+            }
+            written[0]+=writable/4;
+            return writable;
+        };
+        int underruns=0;
+        for(int ms=0;ms<62_000&&played[0]<total;ms++){
+            boolean producerStall=(ms>=3000&&ms<3277)||(ms>=17000&&ms<17277)||(ms>=47000&&ms<47277);
+            boolean writerStall=(ms>=8000&&ms<8277)||(ms>=32000&&ms<32277)||(ms>=53000&&ms<53277);
+            long availableBlocks=Math.min(blocks,((long)(ms+PcmPlayoutQueue.START_RESERVE_MS)*PcmPlayoutQueue.RATE/1000)/framesPerBlock);
+            if(!producerStall){
+                for(int limit=0;limit<24&&produced/framesPerBlock<availableBlocks;limit++){
+                    if(retained==null){
+                        retained=new byte[framesPerBlock*4];
+                        for(int i=0;i<retained.length;i++)retained[i]=(byte)((produced*4+i)*31+7);
+                    }
+                    if(!q.offerRetained(retained,100*MS+produced*1_000_000_000L/PcmPlayoutQueue.RATE))break;
+                    produced+=framesPerBlock;retained=null;
+                }
+            }
+            if(!writerStall&&ms%4==0)q.pump(ms*MS,sink);
+            if(ms==0)equal(written[0],PcmPlayoutQueue.START_RESERVE_FRAMES,"real start reserve matches 277ms + two AAC frames");
+            long demand=Math.min(48,total-played[0]);
+            if(produced<total)minReserve=Math.min(minReserve,written[0]-played[0]);
+            if(written[0]-played[0]<demand){underruns++;break;}
+            played[0]+=demand;
+        }
+        equal(produced,total,"60 s producer exact sample count");
+        equal(written[0],total,"60 s exact sink write count");
+        equal(played[0],total,"60 s actual virtual sink playback count");
+        equal(q.dropped,0,"60 s zero lost PCM blocks");
+        equal(underruns,0,"60 s zero virtual sink underruns across 277ms stalls");
+        equal(q.pendingBytes(),0,"60 s drained FIFO");
+        yes(q.peakAllocatedBytes<=PcmPlayoutQueue.MAX_BYTES,"60 s fixed FIFO memory bound");
+        System.out.println("Sustained 60s model: frames="+played[0]+" underruns="+underruns+" minReserveFrames="+minReserve+" pkQueueBytes="+q.peakAllocatedBytes+" backpressure="+q.backpressureEvents);
+    }
+    static void framePacingAndHistoricalTiming(){
+        VideoFramePacer p=new VideoFramePacer();
+        equal(p.plan(1000*MS,1100*MS),1100*MS,"overdue frame gets a render slot");
+        p.submitted(1100*MS);
+        long second=p.plan(1033*MS,1100*MS);
+        equal(second,1100*MS+VideoFramePacer.MIN_SLOT_NS,"overdue frame never shares a VSYNC slot");
+        p.submitted(second);
+        equal(p.plan(1066*MS,1100*MS),VideoFramePacer.WAIT,"third overdue frame waits rather than queueing same-vsync burst");
+        long third=p.plan(1066*MS,1105*MS);
+        equal(third,second+VideoFramePacer.MIN_SLOT_NS,"bounded catch-up preserves spacing");
+        p.submitted(third);
+        equal(p.plan(900*MS,1105*MS),VideoFramePacer.DROP,"genuinely late video still fails");
+        equal(p.plan(1500*MS,1105*MS),VideoFramePacer.WAIT,"future output waits");
+        equal(p.plan(2501*MS,1105*MS),VideoFramePacer.DROP,"impossible future timestamp remains bounded");
+        p.clear();
+        equal(p.plan(1200*MS,1190*MS),1200*MS,"new codec has no old release slot");
+        PlayoutClock c=new PlayoutClock(true,true);c.observe(1_000_000,0);c.decoderReady(false,100*MS);c.decoderReady(true,300*MS);
+        c.anchorAudio(460*MS,530*MS);
+        equal(c.measuredPresentationErrorNs(1_050_000,590*MS,false),PlayoutClock.INVALID,"wait for audio bracket");
+        c.anchorAudio(560*MS,640*MS);c.anchorAudio(660*MS,750*MS);c.anchorAudio(760*MS,880*MS);
+        equal(c.measuredPresentationErrorNs(1_050_000,590*MS,false),5*MS,"delayed callback uses historical actual audio bracket");
+        equal(c.measuredPresentationErrorNs(1_200_000,750*MS,false),0,"exact audio anchor");
+        equal(c.measuredPresentationErrorNs(1_320_000,908*MS,false),PlayoutClock.INVALID,"future sample not painted as measured");
+        equal(c.measuredPresentationErrorNs(1_320_000,908*MS,true),2*MS,"bounded final extrapolation from real neighboring anchors");
+        equal(c.measuredPresentationErrorNs(1_550_000,1200*MS,true),PlayoutClock.INVALID,"unobserved future audio cannot be claimed");
+    }
     static void queue(){
         PcmPlayoutQueue q=new PcmPlayoutQueue();
         byte[] payload=new byte[480*4];for(int i=0;i<payload.length;i++)payload[i]=(byte)i;
@@ -234,7 +351,7 @@ public final class WfdTimingTest{
         equal(videoIn.pendingUnits()+audioIn.pendingUnits()+q.pendingBytes(),0,"startup simulation drains all queues");
     }
     public static void main(String[] args)throws Exception{
-        clock();startup();strictPriming();audioMaster();queue();compressedQueue();mailbox();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
+        clock();startup();strictPriming();audioMaster();framePacingAndHistoricalTiming();retainedQueue();sustainedPcm();queue();compressedQueue();mailbox();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
         System.out.println("PASS clock/PCM timing checks="+checks);
     }
 }

@@ -5,9 +5,6 @@ on:
     branches: [main]
     paths:
       - '.github/release-version'
-    tags:
-      - '0.*'
-      - '1.*'
   workflow_dispatch:
     inputs:
       publish_version:
@@ -25,6 +22,7 @@ permissions:
 
 jobs:
   build:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,7 +56,12 @@ jobs:
           PUBLISH_VERSION: ${{ github.event.inputs.publish_version || '' }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+          # Production signing and publication are confined to main; never sign a tag/preview branch.
+          if [ "$GITHUB_REPOSITORY" != "AquaMonolith/LiquidGlassTV-Android-TV-launcher" ] || [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production signing requires the official main branch" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             PUBLISH_VERSION=$(cat .github/release-version)
             if [ -z "$PUBLISH_VERSION" ]; then
               echo "::error::Release version is empty" >&2
@@ -91,12 +94,8 @@ jobs:
             echo "::error::Could not determine APK version" >&2
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$VERSION_NAME" ]]; then
-            echo "::error::Tag does not match the APK version" >&2
-            exit 1
-          fi
           if [ -n "$PUBLISH_VERSION" ]; then
-            if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$PUBLISH_VERSION" != "$VERSION_NAME" ]; then
+            if [ "$PUBLISH_VERSION" != "$VERSION_NAME" ] || [ "$PUBLISH_VERSION" != "$(cat .github/release-version)" ]; then
               echo "::error::Publication requires main and an exact APK version match" >&2
               exit 1
             fi
@@ -120,7 +119,7 @@ jobs:
             echo "::error::APK signing certificate differs from the published release" >&2
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/tags/* || -n "$PUBLISH_VERSION" ]]; then
+          if [ -n "$PUBLISH_VERSION" ]; then
             echo "PUBLISH_RELEASE=true" >> "$GITHUB_ENV"
           fi
           sha256sum "$OUT" | awk '{print $1}' > "${OUT}.sha256"
@@ -129,12 +128,14 @@ jobs:
           echo "RELEASE_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
 
       - name: Create GitHub release
-        if: env.PUBLISH_RELEASE == 'true'
+        if: env.PUBLISH_RELEASE == 'true' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_VERSION }}
           target_commitish: ${{ github.sha }}
           name: LiquidGlassTV ${{ env.RELEASE_VERSION }}
+          draft: false
+          prerelease: false
           make_latest: true
           fail_on_unmatched_files: true
           generate_release_notes: false

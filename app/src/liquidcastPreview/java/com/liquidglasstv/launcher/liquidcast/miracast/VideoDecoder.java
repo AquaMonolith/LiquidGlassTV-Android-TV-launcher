@@ -7,44 +7,54 @@ import java.nio.ByteBuffer;
 import java.util.*;
 
 final class VideoDecoder implements WfdDemux.Video{
-        final Surface surface;final PlayoutClock clock;final Runnable started;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped,inputBusy,codecStarts,invalidTargets;
+        final Surface surface;final PlayoutClock clock;final Runnable started;final VideoProfile profile;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped,inputBusy,codecStarts,invalidTargets;
+        boolean realtimeHints,lowLatencyHint;
         final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
         private int primedOutput=-1;private long primedPts;
         private android.os.HandlerThread frameThread;
+        private android.os.Handler frameHandler;
+        private boolean prioritySet;
+        private final VideoFramePacer pacer=new VideoFramePacer();
+        private final Object renderLock=new Object();
+        private final LinkedHashMap<Long,Long> renderObservations=new LinkedHashMap<>();
+        private final LinkedHashSet<Long> seenRenderPts=new LinkedHashSet<>();
+        final java.util.concurrent.atomic.AtomicInteger rawRenderCallbacks=new java.util.concurrent.atomic.AtomicInteger(),unmeasuredRenderSamples=new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicLong maxVideoPredictionErrorNs=new java.util.concurrent.atomic.AtomicLong();
         final java.util.concurrent.atomic.AtomicInteger actualRenderSamples=new java.util.concurrent.atomic.AtomicInteger();
         final java.util.concurrent.atomic.AtomicLong maxVideoClockErrorNs=new java.util.concurrent.atomic.AtomicLong();
         final EncodedInputQueue encoded=new EncodedInputQueue(2*WfdDemux.MAX_PES,48);
-        VideoDecoder(Surface surface,PlayoutClock clock,Runnable started){this.surface=surface;this.clock=clock;this.started=started;}
-        private List<byte[]> units(byte[] a){
-            List<byte[]> out=new ArrayList<>();int start=-1,startCode=0;
-            for(int i=0;i+3<a.length;i++){
-                int length=a[i]==0&&a[i+1]==0&&a[i+2]==1?3:(a[i]==0&&a[i+1]==0&&a[i+2]==0&&a[i+3]==1?4:0);
-                if(length==0)continue;
-                if(start>=0&&i>start+startCode)out.add(Arrays.copyOfRange(a,start+startCode,i));
-                start=i;startCode=length;i+=length-1;
-            }
-            if(start>=0&&a.length>start+startCode)out.add(Arrays.copyOfRange(a,start+startCode,a.length));return out;
-        }
-        private byte[] csd(byte[] nal){byte[] a=new byte[nal.length+4];a[3]=1;System.arraycopy(nal,0,a,4,nal.length);return a;}
+        VideoDecoder(Surface surface,PlayoutClock clock,Runnable started,VideoProfile profile){this.surface=surface;this.clock=clock;this.started=started;this.profile=profile;}
         @Override public void accessUnit(byte[] data,long pts){
-            boolean key=false;
-            for(byte[] nal:units(data)){if(nal.length==0)continue;int type=nal[0]&31;if(type==7&&nal.length<4096)sps=csd(nal);else if(type==8&&nal.length<4096)pps=csd(nal);else if(type==5)key=true;}
-            if(awaitKey&&!key)return;
+            AvcAccessUnit.Scan nal=AvcAccessUnit.scan(data);
+            if(nal.sps!=null)sps=nal.sps;if(nal.pps!=null)pps=nal.pps;
+            if(awaitKey&&!nal.key)return;
             try{
+                if(!prioritySet){
+                    prioritySet=true;
+                    try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}
+                    catch(RuntimeException ignored){/* device policy may retain normal priority */}
+                }
                 if(codec==null){
                     if(sps==null||pps==null||!surface.isValid())return;
                     clock.observe(pts,System.nanoTime());
-                    MediaFormat format=MediaFormat.createVideoFormat("video/avc",1280,720);
-                    format.setByteBuffer("csd-0",ByteBuffer.wrap(sps));format.setByteBuffer("csd-1",ByteBuffer.wrap(pps));
-                    format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,WfdDemux.MAX_PES);
+                    MediaFormat base=VideoCodecConfiguration.format(profile,sps,pps,false,false);
                     MediaCodecList list=new MediaCodecList(MediaCodecList.REGULAR_CODECS);
-                    String name=list.findDecoderForFormat(format);if(name==null)throw new IOException("Нет AVC-декодера 720p");
-                    codec=MediaCodec.createByCodecName(name);codec.configure(format,surface,null,0);codec.start();codecStarts++;
+                    String name=VideoCodecConfiguration.decoder(list,base);if(name==null)throw new IOException("No AVC decoder for "+profile);
+                    codec=MediaCodec.createByCodecName(name);
+                    lowLatencyHint=VideoCodecConfiguration.lowLatency(codec.getCodecInfo());realtimeHints=true;
+                    try{codec.configure(VideoCodecConfiguration.format(profile,sps,pps,true,lowLatencyHint),surface,null,0);}
+                    catch(RuntimeException unsupportedHints){
+                        // Some vendor components reject optional real-time hints. Re-create the
+                        // unstarted codec once, with the same exact mode and no optional hints.
+                        try{codec.release();}finally{codec=null;}
+                        if(!surface.isValid())throw unsupportedHints;
+                        realtimeHints=false;lowLatencyHint=false;
+                        codec=MediaCodec.createByCodecName(name);codec.configure(base,surface,null,0);
+                    }
                     frameThread=new android.os.HandlerThread("lgt-video-render-time");frameThread.start();
-                    codec.setOnFrameRenderedListener((owner,presentationTimeUs,nanoTime)->{
-                        long e=clock.presentationErrorNs(presentationTimeUs,nanoTime);
-                        if(e!=PlayoutClock.INVALID){actualRenderSamples.incrementAndGet();maxVideoClockErrorNs.accumulateAndGet(Math.abs(e),Math::max);}
-                    },new android.os.Handler(frameThread.getLooper()));
+                    frameHandler=new android.os.Handler(frameThread.getLooper());
+                    codec.setOnFrameRenderedListener((owner,presentationTimeUs,nanoTime)->observeRender(presentationTimeUs,nanoTime),frameHandler);
+                    codec.start();codecStarts++;
                 }
                 clock.observe(pts,System.nanoTime());
                 if(!encoded.offer(data,pts)){dropped++;gap();return;}
@@ -53,6 +63,7 @@ final class VideoDecoder implements WfdDemux.Video{
         }
         void pump(){
             if(codec==null)return;
+            measureRenderObservations(false);
             drain();
             encoded.pump(8,(data,pts)->{
                 if(!clock.canSubmit(pts,System.nanoTime()))return false;
@@ -64,42 +75,83 @@ final class VideoDecoder implements WfdDemux.Video{
             });
             drain();
         }
-        private void render(int output,long pts){
-            long now=System.nanoTime(),target=clock.target(pts,now);
-            if(target==PlayoutClock.INVALID){codec.releaseOutputBuffer(output,false);dropped++;invalidTargets++;return;}
-            codec.releaseOutputBuffer(output,Math.max(now,target));rendered++;
-            if(first){first=false;started.run();}
+        private void observeRender(long pts,long actualNs){
+            if(pts<0||actualNs<=0){unmeasuredRenderSamples.incrementAndGet();return;}
+            long predictionError=clock.presentationErrorNs(pts,actualNs);
+            if(predictionError!=PlayoutClock.INVALID)maxVideoPredictionErrorNs.accumulateAndGet(Math.abs(predictionError),Math::max);
+            synchronized(renderLock){
+                // Only count unique, actual callbacks. No scheduled buffer is a rendered-frame sample.
+                if(!seenRenderPts.add(pts))return;
+                rawRenderCallbacks.incrementAndGet();
+                while(seenRenderPts.size()>512){Iterator<Long> it=seenRenderPts.iterator();it.next();it.remove();}
+                if(renderObservations.size()>=256){Iterator<Long> it=renderObservations.keySet().iterator();it.next();it.remove();unmeasuredRenderSamples.incrementAndGet();}
+                renderObservations.put(pts,actualNs);
+            }
         }
-        private boolean readyToRender(long pts){
-            long now=System.nanoTime();
-            if(!clock.started(now)||!clock.audioMasterReady())return false;
-            long t=clock.target(pts,now);
-            // Hold only the next output buffer. This avoids submitting video far ahead of
-            // the measured audio clock, while compressed input remains bounded.
-            return t==PlayoutClock.INVALID||t-now<=30_000_000L;
+        private void measureRenderObservations(boolean finishing){
+            synchronized(renderLock){
+                Iterator<Map.Entry<Long,Long>> it=renderObservations.entrySet().iterator();
+                while(it.hasNext()){
+                    Map.Entry<Long,Long> item=it.next();
+                    long error=clock.measuredPresentationErrorNs(item.getKey(),item.getValue(),finishing);
+                    if(error!=PlayoutClock.INVALID){
+                        actualRenderSamples.incrementAndGet();
+                        maxVideoClockErrorNs.accumulateAndGet(Math.abs(error),Math::max);
+                        it.remove();
+                    }else if(finishing){unmeasuredRenderSamples.incrementAndGet();it.remove();}
+                }
+            }
+        }
+        private boolean renderWhenReady(int output,long pts){
+            long now=System.nanoTime(),target=clock.videoTarget(pts,now);
+            long slot=pacer.plan(target,now);
+            if(slot==VideoFramePacer.WAIT)return false;
+            if(slot==VideoFramePacer.DROP){codec.releaseOutputBuffer(output,false);dropped++;invalidTargets++;return true;}
+            // MediaCodec's timed release can coalesce same-vsync buffers. This slot is distinct
+            // from the previous release, even if the worker woke after several frames became due.
+            codec.releaseOutputBuffer(output,slot);pacer.submitted(slot);rendered++;
+            if(first){first=false;started.run();}
+            return true;
         }
         private void drain(){
             if(primedOutput>=0){
-                if(!readyToRender(primedPts))return;
-                int output=primedOutput;primedOutput=-1;render(output,primedPts);
+                if(!renderWhenReady(primedOutput,primedPts))return;
+                primedOutput=-1;
             }
             for(int n=0;n<8;n++){
                 int output=codec.dequeueOutputBuffer(info,0);
                 if(output==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
                     MediaFormat f=codec.getOutputFormat();
-                    if(f.getInteger(MediaFormat.KEY_WIDTH)>1280||f.getInteger(MediaFormat.KEY_HEIGHT)>720)throw new IllegalStateException("Неразрешённое разрешение");
+                    VideoCodecConfiguration.validateOutput(f,profile);
                     continue;
                 }
                 if(output<0)break;
                 if((info.size==0&&(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)||(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0){codec.releaseOutputBuffer(output,false);continue;}
                 long now=System.nanoTime();
                 if(!clock.started(now))clock.decoderReady(false,now);
-                if(!readyToRender(info.presentationTimeUs)){
+                if(!renderWhenReady(output,info.presentationTimeUs)){
                     primedOutput=output;primedPts=info.presentationTimeUs;return;
                 }
-                render(output,info.presentationTimeUs);
             }
         }
         @Override public void gap(){awaitKey=true;close();}
-        void close(){dropped+=encoded.clear();if(primedOutput>=0){dropped++;primedOutput=-1;}if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}codec=null;}if(frameThread!=null){frameThread.quitSafely();try{frameThread.join(500);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}frameThread=null;}}
+        void close(){
+            dropped+=encoded.clear();if(primedOutput>=0){dropped++;primedOutput=-1;}
+            if(codec!=null){
+                // On API34 render callbacks are only guaranteed while the codec is still executing.
+                // Allow a recent scheduled slot to be presented and drain already-enqueued callbacks
+                // before stopping; cancellation is bounded to 150 ms, never wait on codec callbacks indefinitely.
+                long last=pacer.lastSubmitted(),now=System.nanoTime();
+                if(last!=PlayoutClock.INVALID&&rawRenderCallbacks.get()<rendered){
+                    long waitMs=Math.min(100,Math.max(0,(last+80_000_000L-now+999_999L)/1_000_000L));
+                    try{if(waitMs>0)Thread.sleep(waitMs);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
+                }
+                if(frameHandler!=null){java.util.concurrent.CountDownLatch barrier=new java.util.concurrent.CountDownLatch(1);
+                    if(frameHandler.post(barrier::countDown))try{barrier.await(50,java.util.concurrent.TimeUnit.MILLISECONDS);}
+                    catch(InterruptedException interrupted){Thread.currentThread().interrupt();}}
+                try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}codec=null;
+            }
+            if(frameThread!=null){frameThread.quitSafely();try{frameThread.join(150);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}frameThread=null;frameHandler=null;}
+            measureRenderObservations(true);pacer.clear();
+        }
     }

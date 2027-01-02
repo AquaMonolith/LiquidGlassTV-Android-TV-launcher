@@ -1,0 +1,87 @@
+name: LiquidCast video profile capability
+on:
+  push:
+    branches: [prototype/liquidcast-ten-rounds]
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Test negotiated mode policy and compile isolated preview
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          SRC=app/src/liquidcastPreview/java/com/liquidglasstv/launcher/liquidcast/miracast
+          mkdir -p "$RUNNER_TEMP/profiles"
+          javac -source 8 -target 8 -d "$RUNNER_TEMP/profiles" "$SRC/VideoProfile.java" tests/liquidcast-miracast/VideoProfileTest.java
+          java -cp "$RUNNER_TEMP/profiles" com.liquidglasstv.launcher.liquidcast.miracast.VideoProfileTest
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest -PliquidCastPreview=true --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/preview.apk"
+          bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/probe" tests/tv-smoke/probe
+          python3 -m venv "$RUNNER_TEMP/profile-python"
+          source "$RUNNER_TEMP/profile-python/bin/activate"
+          pip install --quiet 'Pillow==11.3.0'
+      - name: Start official disposable TV14
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE='system-images;android-34;android-tv;x86'
+          sdkmanager --install emulator "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-tv-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_DIR="$ANDROID_AVD_HOME/liquidcast-profile.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then
+            DEVICE_ARGS=(--device tv_1080p)
+          fi
+          printf 'no\n' | avdmanager create avd --force --name liquidcast-profile --path "$AVD_DIR" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD_DIR/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/liquidcast-profile.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/liquidcast-profile.ini"
+          fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd liquidcast-profile -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 300 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+          # Capture feature listing first, do not depend on a truncated pipe.
+          for i in {1..5}; do
+            if features=$(adb shell pm list features 2>/dev/null) && grep -Fq 'android.software.leanback' <<< "$features"; then break; fi
+            sleep 2
+          done
+          grep -Fq 'android.software.leanback' <<< "${features:-}"
+          adb shell wm dismiss-keyguard || true
+      - name: Read capability through real D-pad path; no cast session
+        run: |
+          set -euo pipefail
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          source "$RUNNER_TEMP/profile-python/bin/activate"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/tv-smoke/liquidcast_video_profile_smoke.py --apk "$RUNNER_TEMP/preview.apk" --probe "$RUNNER_TEMP/probe/fixture.apk"
+      - name: Stop disposable emulator; no APK uploaded
+        if: always()
+        run: timeout 10 adb emu kill || true

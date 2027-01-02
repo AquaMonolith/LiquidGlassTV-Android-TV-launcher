@@ -533,4 +533,6 @@
     <string name="optimizer_visual_help">Значки исчезнут из списка лаунчера. Android не изменится, приложения продолжат работать.</string>
     <string name="optimizer_disable_help">Выбранные приложения будут отключены в Android. Их функции и фоновые процессы перестанут работать. Выберите только ненужные приложения.</string>
     <string name="optimizer_restore_help">Возвращает только приложения, ранее отключённые лаунчером.</string>
+    <string name="about_licenses">Лицензии</string>
+    <string name="about_licenses_unavailable">Не удалось открыть лицензионные уведомления.</string>
 </resources>

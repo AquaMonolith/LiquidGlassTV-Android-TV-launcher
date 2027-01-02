@@ -1,0 +1,27 @@
+name: Release readiness gate verification
+on:
+  push:
+    branches: [prototype/liquidcast-ten-rounds]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - run: node --test tests/release-readiness.test.cjs tests/license-notices.test.cjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+      - name: Validate stable release metadata and existing debug build
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest :updater:testDebugUnitTest --no-daemon
