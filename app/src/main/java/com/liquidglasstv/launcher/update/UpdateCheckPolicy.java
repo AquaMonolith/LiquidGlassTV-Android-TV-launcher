@@ -17,6 +17,12 @@ public final class UpdateCheckPolicy {
                 : Version.parse(version).isValid() && Version.parse(version).isNewerThan(Version.parse(installed));
     }
 
+    /** Only explicit JSON booleans false and a conventional numeric launcher tag are stable. */
+    public static boolean isStableRelease(String version, Object draft, Object prerelease) {
+        return Boolean.FALSE.equals(draft) && Boolean.FALSE.equals(prerelease)
+                && com.liquidglasstv.updatecore.BridgeContract.validVersion(version);
+    }
+
     public static boolean validDownload(String url, String sha256) {
         return url != null && url.startsWith("https://")
                 && sha256 != null && sha256.matches("[0-9a-fA-F]{64}");

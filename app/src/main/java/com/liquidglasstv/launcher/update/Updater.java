@@ -163,8 +163,11 @@ public final class Updater {
             }
             JSONObject json = new JSONObject(sb.toString());
             String tag = json.optString("tag_name", "").trim();
-            if (tag.isEmpty()) tag = json.optString("name", "").trim();
             if (tag.startsWith("v") || tag.startsWith("V")) tag = tag.substring(1);
+            // Fail closed even if metadata from /latest is malformed or points to a non-stable release.
+            if (!UpdateCheckPolicy.isStableRelease(tag, json.opt("draft"), json.opt("prerelease"))) {
+                throw new IOException("Non-stable or incomplete release metadata");
+            }
             String apkUrl = null;
             String sha256 = null;
             long sizeBytes = -1L;

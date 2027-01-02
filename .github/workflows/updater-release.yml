@@ -22,6 +22,7 @@ permissions:
 
 jobs:
   build:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +49,12 @@ jobs:
           PUBLISH_TAG: ${{ github.event.inputs.publish_tag || '' }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+          # The companion shares the production key and must obey the same branch boundary.
+          if [ "$GITHUB_REPOSITORY" != "AquaMonolith/LiquidGlassTV-Android-TV-launcher" ] || [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production signing requires the official main branch" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             if [ "$(cat .github/updater-release-version)" != "2" ]; then
               echo "::error::Unexpected helper release marker" >&2
               exit 1

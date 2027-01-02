@@ -26,6 +26,21 @@ public class UpdateCheckPolicyTest {
         assertEquals(Status.ERROR,classify("invalid",-1,"0.13.21",213,URL,SHA));
     }
 
+    @Test public void onlyExplicitStableNumericReleaseMetadataIsAccepted() {
+        assertTrue(isStableRelease("0.14.1",false,false));
+        assertTrue(isStableRelease("0.15",false,false));
+        assertFalse(isStableRelease("0.15",false,true));
+        assertFalse(isStableRelease("0.15",true,false));
+        assertFalse(isStableRelease("0.15-beta.1",false,false));
+        assertFalse(isStableRelease("liquidcast-preview-1",false,false));
+        assertFalse(isStableRelease("updater-2",false,false));
+        assertFalse(isStableRelease("0.15",null,false));
+        assertFalse(isStableRelease("0.15",false,null));
+        assertFalse(isStableRelease("0.15","false",false));
+        assertFalse(isStableRelease("0.15",false,"false"));
+        assertFalse(isStableRelease("",false,false));
+    }
+
     @Test public void networkOrInconclusiveCheckNeverDiscardsConfirmedBadge() {
         assertTrue(badgeAfter(Status.ERROR,true));
         assertTrue(badgeAfter(Status.CHECKING,true));
