@@ -132,16 +132,26 @@ jobs:
           ACT=com.liquidglasstv.launcher.liquidcast.pc.PhoneCastActivity
           adb shell am start -W -n "$PKG/$ACT" | tee "$RUNNER_TEMP/release-start.txt"
           grep -F 'Status: ok' "$RUNNER_TEMP/release-start.txt"
-          sleep 2
-          adb shell dumpsys activity activities | grep -E "mResumedActivity.*$PKG"
+          focused() {
+            adb shell dumpsys activity activities | grep -Ei '(^|[[:space:]])(mResumedActivity|topResumedActivity)[:=]' | grep -F "$PKG" ||
+            adb shell dumpsys window | grep -E 'mCurrentFocus=' | grep -F "$PKG"
+          }
+          wait_focused() {
+            for i in {1..20}; do if focused; then return 0; fi; sleep 1; done
+            adb shell dumpsys activity activities | grep -Ei 'resumed|focus' || true
+            adb shell dumpsys window | grep -E 'mCurrentFocus=|mFocusedApp=' || true
+            adb logcat -d -t 200 -s AndroidRuntime:E || true
+            return 1
+          }
+          wait_focused
           adb shell input keyevent KEYCODE_DPAD_CENTER
           sleep 3
-          adb shell dumpsys activity activities | grep -E "mResumedActivity.*$PKG"
+          wait_focused
           adb shell input keyevent KEYCODE_DPAD_RIGHT
           adb shell input keyevent KEYCODE_DPAD_CENTER
           adb shell input keyevent KEYCODE_BACK
-          sleep 2
-          if adb shell dumpsys activity activities | grep -E "mResumedActivity.*$PKG"; then exit 1; fi
+          for i in {1..15}; do if ! focused; then break; fi; sleep 1; done
+          if focused; then exit 1; fi
           adb uninstall "$PKG"
           echo "PASS exact signed release install, TV start, center, right, stop and back"
       - name: Actual Chromium mobile -> Android TV private receiver
