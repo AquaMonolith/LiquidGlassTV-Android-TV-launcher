@@ -530,4 +530,6 @@
     <string name="optimizer_visual_help">Icons disappear from the launcher list. Android remains unchanged and applications keep working.</string>
     <string name="optimizer_disable_help">Selected apps will be disabled in Android. Their functions and background processes will stop. Select only apps you do not need.</string>
     <string name="optimizer_restore_help">Restores only applications previously disabled by the launcher.</string>
+    <string name="about_licenses">Licenses</string>
+    <string name="about_licenses_unavailable">Unable to open license notices.</string>
 </resources>

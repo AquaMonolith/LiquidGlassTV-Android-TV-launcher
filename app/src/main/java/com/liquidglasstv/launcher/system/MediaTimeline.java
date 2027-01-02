@@ -67,19 +67,59 @@ public final class MediaTimeline {
         return recentExactItem(movingAt, now, movingId, titleId, movingQueueId, titleQueueId);
     }
 
+    enum TerminalTitleDecision { ACCEPT, NO_RECENT_OPENING, MISSING_IDENTITY, CONFLICTING_IDENTITY }
+
+    /**
+     * NONE/null no longer proves playback. A real title received from the same
+     * session observer can still be last-media evidence, but only if a fresh
+     * explicitly opened, selected moving item has an exact, uncontradicted ID.
+     * All such accepted samples have no timeline or transport controls.
+     */
+    static TerminalTitleDecision terminalTitleDecision(boolean selected, boolean realTitle,
+            long movingOpenedAt, long currentOpenedAt, long movingAt, long now,
+            String movingId, String titleId, long movingQueueId, long titleQueueId) {
+        if (!selected || !realTitle || movingOpenedAt <= 0 || currentOpenedAt != movingOpenedAt
+                || movingAt < 0 || now < movingAt || now - movingAt > LATE_TITLE_WINDOW_MS)
+            return TerminalTitleDecision.NO_RECENT_OPENING;
+        if (conflictingItem(movingId, titleId, movingQueueId, titleQueueId))
+            return TerminalTitleDecision.CONFLICTING_IDENTITY;
+        return sameExactItem(movingId, titleId, movingQueueId, titleQueueId)
+                ? TerminalTitleDecision.ACCEPT : TerminalTitleDecision.MISSING_IDENTITY;
+    }
+
     static boolean recentExactItem(long movingAt, long now, String movingId, String titleId,
                                    long movingQueueId, long titleQueueId) {
         return movingAt >= 0 && now >= movingAt && now - movingAt <= LATE_TITLE_WINDOW_MS
                 && sameExactItem(movingId, titleId, movingQueueId, titleQueueId);
     }
 
+    static boolean conflictingItem(String firstId, String secondId, long firstQueue, long secondQueue) {
+        boolean haveIds = firstId != null && !firstId.isEmpty() && secondId != null && !secondId.isEmpty();
+        boolean haveQueue = firstQueue != -1L && secondQueue != -1L;
+        return (haveIds && !firstId.equals(secondId)) || (haveQueue && firstQueue != secondQueue);
+    }
+
     /** At least one real identity must agree, and neither may contradict it. */
     public static boolean sameExactItem(String firstId, String secondId, long firstQueue, long secondQueue) {
         boolean haveIds = firstId != null && !firstId.isEmpty() && secondId != null && !secondId.isEmpty();
         boolean haveQueue = firstQueue != -1L && secondQueue != -1L;
-        if (haveIds && !firstId.equals(secondId)) return false;
-        if (haveQueue && firstQueue != secondQueue) return false;
-        return haveIds || haveQueue;
+        return (haveIds || haveQueue) && !conflictingItem(firstId, secondId, firstQueue, secondQueue);
+    }
+
+    /** A visible, current paused player may report its own title before leaving HOME.
+     * Without item identity this is a standalone title only; never join it to the earlier
+     * moving item or accept it after the player disappears from the current discovery scan. */
+    static boolean currentSparsePausedTitle(boolean selected, boolean realTitle, int state,
+            boolean sameOpenedApp, boolean currentQuery, String firstId, String currentId,
+            long firstQueue, long currentQueue, long position) {
+        return canRememberVisiblePausedTitle(selected, realTitle, state, sameOpenedApp, currentQuery)
+                && (currentId == null || currentId.isEmpty()) && position <= 0
+                && !conflictingItem(firstId, currentId, firstQueue, currentQueue);
+    }
+
+    /** No identity means an unknown/zero paused position must not inherit a timeline. */
+    static boolean unidentifiedPausedTitleOnly(int state, String mediaId, long position) {
+        return state == PlaybackState.STATE_PAUSED && (mediaId == null || mediaId.isEmpty()) && position <= 0;
     }
 
     /** The artwork reread may race the terminal state and lose the only

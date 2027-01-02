@@ -16,7 +16,7 @@ import static org.junit.Assert.*;
 public class LocalWebServerTest {
     private static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }
     private static class Host implements LocalWebServer.Host {
-        final AtomicInteger updates = new AtomicInteger(), frames = new AtomicInteger(), cards = new AtomicInteger(), backups = new AtomicInteger(), adb = new AtomicInteger();
+        final AtomicInteger updates = new AtomicInteger(), frames = new AtomicInteger(), cards = new AtomicInteger(), backups = new AtomicInteger(), adb = new AtomicInteger(), diagnostics = new AtomicInteger();
         final CountDownLatch ended = new CountDownLatch(1);
         public byte[] settings() { return bytes("{}"); }
         public byte[] update(String body) {
@@ -40,6 +40,7 @@ public class LocalWebServerTest {
             if (!"confirmed-adb".equals(body)) throw new IllegalArgumentException();
             adb.incrementAndGet(); return bytes("{}");
         }
+        public byte[] mediaDiagnostics() { diagnostics.incrementAndGet(); return bytes("{\"report\":\"flags only\"}"); }
         public void closed() { ended.countDown(); }
     }
     private static LocalWebServer server(Host host, long ms) throws Exception {
@@ -154,6 +155,28 @@ public class LocalWebServerTest {
             status(200,request(server,"GET","/api/adb",token,null,null,null));
             status(200,request(server,"POST","/api/adb",token,origin,null,"confirmed-adb"));
             assertEquals(1,host.adb.get());
+        }
+    }
+
+    @Test public void diagnosticsIsExplicitReadOnlyAuthenticatedNoStore() throws Exception {
+        Host host = new Host();
+        try (LocalWebServer server = server(host, 60_000)) {
+            String origin=server.addressUrl(),token=URI.create(server.pairingUrl()).getFragment();
+            String route="/api/media-diagnostics";
+            status(401,request(server,"POST",route,null,origin,null,"{}"));
+            status(403,request(server,"POST",route,token,null,null,"{}"));
+            status(403,request(server,"POST",route,token,"http://evil.example",null,"{}"));
+            status(403,request(server,"POST",route,token,origin,"evil.example","{}"));
+            status(404,request(server,"GET",route,token,null,null,null));
+            status(400,request(server,"POST",route,token,origin,null,"{\"action\":\"start\"}"));
+            status(400,request(server,"POST",route,token,origin,null,"{\"action\":\"clear\"}"));
+            assertEquals(0,host.diagnostics.get());
+            String report=request(server,"POST",route,token,origin,null,"{}");
+            status(200,report);assertTrue(report.contains("Cache-Control: no-store"));
+            assertTrue(report.contains("flags only"));assertEquals(1,host.diagnostics.get());
+            status(200,request(server,"POST","/api/stop",token,origin,null,""));
+            assertTrue(host.ended.await(2, TimeUnit.SECONDS));assertFalse(server.isOpen());
+            assertEquals(1,host.diagnostics.get());
         }
     }
 
