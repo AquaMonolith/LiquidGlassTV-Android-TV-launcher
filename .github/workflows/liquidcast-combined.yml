@@ -1,7 +1,7 @@
-name: LiquidCast audio master development smoke
+name: LiquidCast audio quality rounds
 on:
   push:
-    branches: [prototype/liquidcast-audio-master]
+    branches: [prototype/liquidcast-audio-quality-rounds]
 permissions:
   contents: read
 jobs:

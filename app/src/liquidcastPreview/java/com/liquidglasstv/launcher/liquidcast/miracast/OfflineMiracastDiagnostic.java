@@ -160,7 +160,7 @@ public final class OfflineMiracastDiagnostic {
                 audioReady.countDown();
                 boolean ended=false;
                 while(active()){
-                    for(int i=0;i<4;i++){
+                    for(int i=0;i<4&&audio.acceptsInput();i++){
                         DecoderMailbox.Unit unit=audioInput.poll();
                         if(unit==null)break;
                         if(unit.bytes==null)audio.gap();else audio.accessUnit(unit.bytes,unit.pts);
@@ -172,7 +172,11 @@ public final class OfflineMiracastDiagnostic {
             }catch(Exception e){failed(e);}
             finally{
                 audioReady.countDown();
-                if(audio!=null){audioEvidence=audio.evidence();audio.close();}
+                if(audio!=null){
+                    try{audioEvidence=audio.finishEvidence();}
+                    catch(RuntimeException e){failed(e);}
+                    finally{audio.close();}
+                }
             }
         }
         void videoLoop(){
