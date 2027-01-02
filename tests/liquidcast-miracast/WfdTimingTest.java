@@ -1,0 +1,197 @@
+package com.liquidglasstv.launcher.liquidcast.miracast;
+
+import java.nio.file.*;
+import java.util.Arrays;
+import java.io.ByteArrayOutputStream;
+
+/** Deterministic clock/queue checks, plus timing of the packaged original unprotected fixture. */
+public final class WfdTimingTest{
+    static final long MS=1_000_000L;
+    static int checks;
+    static void equal(long actual,long expected,String name){
+        if(actual!=expected)throw new AssertionError(name+": "+actual+" != "+expected);
+        checks++;
+    }
+    static void yes(boolean value,String name){if(!value)throw new AssertionError(name);checks++;}
+    static void clock(){
+        PlayoutClock c=new PlayoutClock(false);
+        equal(c.target(100,0),PlayoutClock.INVALID,"unarmed");
+        c.observe(1_000_000,10*MS);c.decoderReady(false,10*MS);
+        equal(c.target(1_000_000,20*MS),170*MS,"first PTS stays anchored");
+        equal(c.target(1_020_000,58*MS),190*MS,"audio delta");
+        c.observe(7_000_000,70*MS);
+        equal(c.target(1_060_000,70*MS),230*MS,"second observation cannot rebase");
+        equal(c.target(40_000_000,80*MS),PlayoutClock.INVALID,"far future is not scheduled");
+        equal(c.target(1_000_000,400*MS),PlayoutClock.INVALID,"excessively late frame dropped");
+        PlayoutClock wrap=new PlayoutClock(false);
+        wrap.observe(PlayoutClock.PERIOD_US-50_000,0);wrap.decoderReady(false,0);
+        equal(wrap.target(10_000,60*MS),220*MS,"peer track starts after rollover");
+        equal(wrap.target(PlayoutClock.PERIOD_US+10_000,60*MS),220*MS,"separate epoch representations");
+        PlayoutClock reversed=new PlayoutClock(false);
+        reversed.observe(10_000,0);reversed.decoderReady(false,0);
+        equal(reversed.target(PlayoutClock.PERIOD_US-10_000,0),140*MS,"peer track starts before rollover");
+    }
+    static void startup(){
+        PlayoutClock slow=new PlayoutClock(true);
+        slow.observe(1_000_000,0);
+        slow.decoderReady(false,600*MS);
+        yes(!slow.started(700*MS),"selected audio codec not ready");
+        yes(slow.canSubmit(1_020_000,700*MS),"bounded codec initialization may receive inputs");
+        slow.decoderReady(true,720*MS);
+        equal(slow.target(1_000_000,720*MS),880*MS,"one shared clock armed after both decoders");
+        yes(!slow.canSubmit(1_500_000,720*MS),"valid future compressed bytes wait rather than dropping output");
+        yes(slow.canSubmit(1_500_000,1030*MS),"future compressed input becomes eligible");
+        slow.decoderReady(false,1050*MS);slow.decoderReady(true,1060*MS);
+        equal(slow.target(1_500_000,1100*MS),1380*MS,"codec restart does not rebase");
+        PlayoutClock missingAudio=new PlayoutClock(true);
+        missingAudio.observe(200_000,0);
+        missingAudio.decoderReady(false,500*MS);
+        yes(!missingAudio.started(999*MS),"startup wait bounded");
+        equal(missingAudio.target(200_000,1000*MS),1160*MS,"deadline releases stalled selected audio");
+        missingAudio.decoderReady(true,1050*MS);
+        equal(missingAudio.target(200_000,1050*MS),1160*MS,"late audio keeps shared clock");
+        PlayoutClock verySlow=new PlayoutClock(true);
+        verySlow.observe(0,100*MS);
+        verySlow.decoderReady(false,1600*MS);
+        equal(verySlow.target(450_000,1600*MS),1710*MS,"delayed pump cannot shift startup by more than cap");
+    }
+    static void queue(){
+        PcmPlayoutQueue q=new PcmPlayoutQueue();
+        byte[] payload=new byte[480*4];for(int i=0;i<payload.length;i++)payload[i]=(byte)i;
+        ByteArrayOutputStream seen=new ByteArrayOutputStream();
+        PcmPlayoutQueue.Sink sink=(bytes,off,len)->{int n=Math.min(40,len);seen.write(bytes,off,n);return n;};
+        yes(q.offer(payload,100*MS),"initial offer");
+        q.pump(10*MS,sink);equal(seen.size(),0,"future data retained");
+        q.pump(70*MS,sink);equal(seen.size(),40,"partial write retained");
+        // Each short write is retained at the exact remaining offset.
+        for(int i=0;i<60&&q.pendingBytes()>0;i++)q.pump(90*MS,sink);
+        yes(Arrays.equals(seen.toByteArray(),payload),"byte exact partial write without duplicate/flush");
+        equal(q.writtenFrames,480,"PCM sample accounting");
+        equal(q.pendingBytes(),0,"drained queue");
+        yes(q.offer(new byte[4],100*MS),"late frame offered");
+        q.pump(251*MS,(b,o,n)->{throw new AssertionError("late PCM output");});
+        equal(q.dropped,1,"stale sample removed");
+        yes(q.offer(new byte[PcmPlayoutQueue.MAX_BYTES],400*MS),"exact byte capacity");
+        yes(!q.offer(new byte[4],400*MS),"reject overflow");
+        equal(q.pendingBytes(),PcmPlayoutQueue.MAX_BYTES,"bounded capacity");
+        q.pump(400*MS,(b,o,n)->40);
+        yes(q.pendingBytes()<PcmPlayoutQueue.MAX_BYTES,"partial bytes consumed");
+        yes(!q.offer(new byte[4],400*MS),"retained allocation still counts against byte cap");
+        q.clear();equal(q.pendingBytes(),0,"stop/loss clears backlog");
+        for(int i=0;i<PcmPlayoutQueue.MAX_CHUNKS;i++)yes(q.offer(new byte[4],500*MS),"chunk capacity "+i);
+        yes(!q.offer(new byte[4],500*MS),"reject chunk overflow");
+        q.clear();
+        yes(q.offer(new byte[480*4],500*MS),"due pacing");
+        q.pump(460*MS,(b,o,n)->{equal(n,4,"output no more than currently due");return n;});
+        equal(q.pendingBytes(),1916,"future samples not written early");
+        q.clear();
+        yes(!q.offer(new byte[4],PlayoutClock.INVALID),"invalid target rejected");
+    }
+    static void compressedQueue(){
+        EncodedInputQueue q=new EncodedInputQueue(12,3);
+        byte[] a={1,2,3,4},b={5,6,7,8},c={9,10,11,12};
+        yes(q.offer(a,100),"first encoded access unit");
+        yes(q.offer(b,200),"next encoded access unit");
+        equal(q.pump(8,(data,pts)->false),0,"temporary codec starvation does not discard input");
+        equal(q.pendingUnits(),2,"both blocked units retained");
+        yes(q.offer(c,300),"queue accepts another unit below cap");
+        yes(!q.offer(new byte[1],400),"encoded queue capacity enforced");
+        equal(q.pendingBytes(),12,"compressed bytes bounded");
+        int[] seen={0};byte[][] original={a,b,c};
+        EncodedInputQueue.Consumer consumer=(data,pts)->{
+            equal(pts,100L*(seen[0]+1),"exact input timestamp after retries");
+            yes(data==original[seen[0]],"exact input bytes and order");
+            seen[0]++;return true;
+        };
+        equal(q.pump(1,consumer),1,"codec pump bounded");
+        equal(q.pendingBytes(),8,"accepted input released");
+        equal(q.pump(8,(data,pts)->false),0,"second transient starvation preserves remaining units");
+        equal(q.pump(8,consumer),2,"remaining input consumed in order");
+        equal(q.pendingBytes(),0,"all input released without restart");
+        yes(q.offer(a,500),"new access unit after drain");
+        equal(q.clear(),1,"loss/stop clears queued compressed input");
+        yes(!q.offer(new byte[13],600),"oversize access unit rejected");
+    }
+    static void fixture(byte[] ts)throws Exception{
+        PlayoutClock c=new PlayoutClock(false);c.decoderReady(false,0);long[] now={0};int[] counts=new int[4];
+        long[] firstVideo={-1},firstAudio={-1};
+        PcmPlayoutQueue q=new PcmPlayoutQueue();
+        WfdDemux.Video video=new WfdDemux.Video(){
+            public void accessUnit(byte[] b,long pts){
+                c.observe(pts,now[0]);long target=c.target(pts,now[0]);counts[0]++;
+                if(target!=PlayoutClock.INVALID){counts[1]++;if(firstVideo[0]<0)firstVideo[0]=target;}
+            }
+            public void gap(){throw new AssertionError("fixture video gap");}
+        };
+        AacAdts adts=new AacAdts((b,pts)->{
+            c.observe(pts,now[0]);long target=c.target(pts,now[0]);counts[2]++;
+            if(target!=PlayoutClock.INVALID){counts[3]++;if(firstAudio[0]<0)firstAudio[0]=target;q.offer(new byte[1024*4],target);}
+        });
+        WfdDemux.Audio audio=new WfdDemux.Audio(){
+            public void accessUnit(byte[] b,long pts){adts.feed(b,pts);}
+            public void gap(){throw new AssertionError("fixture audio gap");}
+        };
+        WfdDemux demux=new WfdDemux(video,audio);
+        for(int p=0;p<ts.length;){int n=Math.min(188*7,ts.length-p);now[0]=p*8_000L;
+            demux.feed(ts,p,n);q.pump(now[0],(b,o,len)->len);p+=n;
+        }
+        demux.flush();
+        for(int i=0;i<70;i++){now[0]+=10*MS;q.pump(now[0],(b,o,n)->n);}
+        System.out.println("Fixture timeline AVC "+counts[1]+"/"+counts[0]+", AAC "+counts[3]+"/"+counts[2]+", PCM frames "+q.writtenFrames+", queue drops "+q.dropped+", first PTS delta "+((firstVideo[0]-firstAudio[0])/MS)+" ms");
+        yes(counts[0]==90&&counts[2]==142,"original fixture frame counts");
+        equal(counts[1],counts[0],"all video targets valid at source mux pace");
+        equal(counts[3],counts[2],"all audio targets valid at source mux pace");
+        equal(q.writtenFrames,(long)counts[2]*1024,"all simulated PCM output");
+        equal(q.dropped,0,"no fixture PCM drops");
+        equal(q.pendingBytes(),0,"fixture drains");
+    }
+    static void slowStartupFixture(byte[] ts)throws Exception{
+        PlayoutClock c=new PlayoutClock(true);long[] now={0};int[] submitted={0,0},invalid={0};
+        EncodedInputQueue videoIn=new EncodedInputQueue(2*WfdDemux.MAX_PES,48);
+        EncodedInputQueue audioIn=new EncodedInputQueue(64*1024,64);
+        PcmPlayoutQueue q=new PcmPlayoutQueue();
+        WfdDemux.Video video=new WfdDemux.Video(){
+            public void accessUnit(byte[] b,long pts){c.observe(pts,now[0]);yes(videoIn.offer(b,pts),"bounded video startup backlog");}
+            public void gap(){throw new AssertionError("fixture video gap");}
+        };
+        AacAdts adts=new AacAdts((b,pts)->{c.observe(pts,now[0]);yes(audioIn.offer(b,pts),"bounded audio startup backlog");});
+        WfdDemux.Audio audio=new WfdDemux.Audio(){
+            public void accessUnit(byte[] b,long pts){adts.feed(b,pts);}
+            public void gap(){throw new AssertionError("fixture audio gap");}
+        };
+        WfdDemux demux=new WfdDemux(video,audio);
+        Runnable pump=()->{
+            // Simulate the codec startup delay observed on Android, not a measured decoder.
+            if(now[0]>=600*MS)c.decoderReady(false,now[0]);
+            if(now[0]>=720*MS)c.decoderReady(true,now[0]);
+            if(c.started(now[0])){
+                videoIn.pump(8,(b,pts)->{
+                    if(!c.canSubmit(pts,now[0]))return false;
+                    if(c.target(pts,now[0])==PlayoutClock.INVALID)invalid[0]++;else submitted[0]++;
+                    return true;
+                });
+                audioIn.pump(16,(b,pts)->{
+                    if(!c.canSubmit(pts,now[0]))return false;
+                    long target=c.target(pts,now[0]);
+                    if(target==PlayoutClock.INVALID)invalid[0]++;else{submitted[1]++;q.offer(new byte[4096],target);}
+                    return true;
+                });
+            }
+            q.pump(now[0],(b,o,n)->n);
+        };
+        for(int p=0;p<ts.length;){int n=Math.min(1316,ts.length-p);now[0]=p*8000L;demux.feed(ts,p,n);pump.run();p+=n;}
+        demux.flush();
+        for(int i=0;i<165;i++){now[0]+=10*MS;pump.run();}
+        System.out.println("Simulated 720 ms startup fixture AVC "+submitted[0]+", AAC "+submitted[1]+", rejected "+invalid[0]+", PCM "+q.writtenFrames+", PCM drops "+q.dropped);
+        equal(submitted[0],90,"all AVC accepted after bounded startup");
+        equal(submitted[1],142,"all AAC accepted after bounded startup");
+        equal(invalid[0],0,"future units held instead of decoded and rejected");
+        equal(q.writtenFrames,145408,"all simulated PCM written after startup");
+        equal(q.dropped,0,"no simulated PCM overflow");
+        equal(videoIn.pendingUnits()+audioIn.pendingUnits()+q.pendingBytes(),0,"startup simulation drains all queues");
+    }
+    public static void main(String[] args)throws Exception{
+        clock();startup();queue();compressedQueue();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
+        System.out.println("PASS clock/PCM timing checks="+checks);
+    }
+}

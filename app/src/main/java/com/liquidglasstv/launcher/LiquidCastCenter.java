@@ -3,6 +3,9 @@ package com.liquidglasstv.launcher;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Typeface;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -26,14 +29,38 @@ final class LiquidCastCenter {
         TextView intro = text(context, R.string.liquidcast_intro, 14f, 0xFFAFC1D2);
         content.addView(intro);
         final AlertDialog[] holder = new AlertDialog[1];
+        // Two balanced columns on ordinary TV displays keep all four statuses and
+        // both test controls visible without increasing the dialog's height.
+        // Compact / large-font displays retain a readable single-column scroll.
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        boolean wide = screenWidth >= dp(context, 740) && screenHeight >= dp(context, 440)
+                && context.getResources().getConfiguration().fontScale <= 1.15f;
+        LinearLayout row = null;
+        int index = 0;
+        java.util.ArrayList<Button> actions = new java.util.ArrayList<>();
         for (LiquidCastCapabilities.Mode mode : LiquidCastCapabilities.Mode.values()) {
             LinearLayout card = new LinearLayout(context);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8));
             card.setBackgroundResource(R.drawable.home_settings_row);
-            LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(-1, -2);
-            slot.topMargin = dp(context, 8);
-            content.addView(card, slot);
+            if (wide) {
+                if (index % 2 == 0) {
+                    row = new LinearLayout(context);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams rowSlot = new LinearLayout.LayoutParams(-1, -2);
+                    rowSlot.topMargin = dp(context, 8);
+                    content.addView(row, rowSlot);
+                }
+                LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(0, -1, 1f);
+                if (index % 2 != 0) slot.setMarginStart(dp(context, 8));
+                row.addView(card, slot);
+            } else {
+                LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(-1, -2);
+                slot.topMargin = dp(context, 8);
+                content.addView(card, slot);
+            }
+            index++;
             TextView title = text(context, title(mode), 18f, 0xFFF5FAFF);
             title.setTypeface(null, Typeface.BOLD);
             card.addView(title);
@@ -43,6 +70,8 @@ final class LiquidCastCenter {
             card.addView(status);
             if (state == LiquidCastCapabilities.Status.READY || state == LiquidCastCapabilities.Status.DEVELOPMENT_AVAILABLE) {
                 Button open = new Button(context);
+                open.setId(View.generateViewId());
+                actions.add(open);
                 int action = mode == LiquidCastCapabilities.Mode.PC_FILES ? R.string.liquidcast_pc_action : R.string.liquidcast_open;
                 open.setText(action);
                 open.setAllCaps(false);
@@ -60,6 +89,8 @@ final class LiquidCastCenter {
             if (mode == LiquidCastCapabilities.Mode.MIRACAST && miracastOfflineDiagnostic != null) {
                 card.addView(text(context, R.string.liquidcast_miracast_diagnostic_note, 13f, 0xFFAFC1D2));
                 Button diagnostic = new Button(context);
+                diagnostic.setId(View.generateViewId());
+                actions.add(diagnostic);
                 diagnostic.setText(R.string.liquidcast_miracast_diagnostic);
                 diagnostic.setAllCaps(false);
                 card.addView(diagnostic);
@@ -72,6 +103,22 @@ final class LiquidCastCenter {
         AlertDialog dialog = builder.setTitle(R.string.liquidcast_title)
                 .setView(scroll).setPositiveButton(R.string.close, null).create();
         holder[0] = dialog;
+        dialog.setOnShowListener(d -> {
+            Window window = dialog.getWindow();
+            if (wide && window != null) window.setLayout(Math.min(dp(context, 680), screenWidth - dp(context, 32)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            Button close = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (close == null || actions.isEmpty()) return;
+            // On TV the reading sequence is diagnostic -> PC test -> Close.
+            // Explicit vertical links also scroll the relevant button into view
+            // on small displays instead of leaving focus stranded in the footer.
+            for (int i = 0; i < actions.size(); i++) {
+                Button action = actions.get(i);
+                action.setNextFocusUpId(actions.get(Math.max(0, i - 1)).getId());
+                action.setNextFocusDownId(i + 1 < actions.size() ? actions.get(i + 1).getId() : close.getId());
+            }
+            close.setNextFocusUpId(actions.get(actions.size() - 1).getId());
+        });
         return dialog;
     }
 

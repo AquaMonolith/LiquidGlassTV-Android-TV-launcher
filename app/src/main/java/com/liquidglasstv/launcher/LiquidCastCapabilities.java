@@ -13,7 +13,9 @@ final class LiquidCastCapabilities {
     enum Status { NOT_INTEGRATED, NOT_VERIFIED, NO_WIFI_DIRECT, READY, DEVELOPMENT_AVAILABLE }
 
     interface Receiver {
-        /** True only if this integrated adapter is verified and usable on this device. */
+        /** True only when this adapter can open its own session UI on this device.
+         * Native mode READY still requires verified reception; PC_FILES is always
+         * DEVELOPMENT_AVAILABLE, never native protocol readiness. */
         boolean isReady();
         /** Opens this adapter's own in-app session UI and returns whether it actually opened. */
         boolean open();

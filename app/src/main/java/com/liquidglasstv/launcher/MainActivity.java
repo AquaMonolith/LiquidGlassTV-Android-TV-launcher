@@ -5537,7 +5537,8 @@ public class MainActivity extends Activity {
         // Only the explicitly opt-in PC developer adapter is registered; never fall back to an APK.
         LiquidCastCapabilities capabilities = new LiquidCastCapabilities(DeviceQuirks.hasWifiDirect(this),
                 LiquidCastLocalAdapters.receivers(this));
-        final AlertDialog dialog = LiquidCastCenter.create(this, launcherDialogs.builder(this), capabilities);
+        final AlertDialog dialog = LiquidCastCenter.create(this, launcherDialogs.builder(this), capabilities,
+                LiquidCastDiagnostics.miracastOffline(this));
         lastModalDialog = dialog;
         dialog.setOnDismissListener(d -> {
             if (lastModalDialog == dialog) lastModalDialog = null;

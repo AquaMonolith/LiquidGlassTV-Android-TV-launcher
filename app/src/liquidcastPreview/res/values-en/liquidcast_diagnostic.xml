@@ -1,0 +1,16 @@
+<resources>
+    <string name="cast_diag_title">LiquidCast · offline Miracast test</string>
+    <string name="cast_diag_intro">Checks decoders with an original test pattern and quiet tone. No phone or network connection is started.</string>
+    <string name="cast_diag_wait_surface">Preparing display…</string>
+    <string name="cast_diag_idle">Ready for offline test.</string>
+    <string name="cast_diag_start">Start test</string>
+    <string name="cast_diag_stop">Stop</string>
+    <string name="cast_diag_running">Offline test running…</string>
+    <string name="cast_diag_video">Video handed to display.</string>
+    <string name="cast_diag_audio">PCM data handed to audio output.</string>
+    <string name="cast_diag_result">Offline test: video %1$d, PCM %2$d, audio drops %3$d, video drops %4$d, codecs AAC/AVC %5$d/%6$d. This is not a verified Miracast connection.</string>
+    <string name="cast_diag_error">Offline test did not complete: %1$s</string>
+    <string name="cast_diag_stopped">Offline test stopped.</string>
+    <string name="cast_diag_releasing">Previous test is releasing its decoders.</string>
+    <string name="cast_diag_unavailable">Offline test unavailable.</string>
+</resources>

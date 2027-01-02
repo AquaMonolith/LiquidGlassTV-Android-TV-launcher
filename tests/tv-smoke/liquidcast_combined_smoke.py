@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Actual disposable Android TV D-pad for both separately validated developer adapters."""
+import argparse
+from pathlib import Path
+import liquidcast_smoke as base
+import smoke as ui
+
+def center():
+    root = ui.wait_for(lambda x: all(t in ui.all_text(x) for t in (
+        "Built-in casting center", "AirPlay", "Miracast", "Photos and videos by QR",
+        "File transfer from PC", "not yet integrated", "TLS test available",
+        "Run offline video/audio test", "Open PC test")),
+        "The combined center must show all 4 distinct statuses and both verified developer actions")
+    text = ui.all_text(root)
+    assert "Native reception and iPhone screen mirroring are not verified" in text, text
+    assert ("Native discovery and reception are not verified" in text or
+            "Wi-Fi Direct is unavailable on this device" in text), text
+    assert "Physical LAN testing is still pending" in text, text
+    assert "No phone connection is started" in text, text
+    assert not any(n.get("text") == "Open receiver" for n in root.iter("node")), "Fake native readiness action"
+    ui.wait_for(lambda x: "Close" in ui.focus_label(x), "Close did not get initial focus")
+    ui.check_rendered()
+
+def panel():
+    ui.open_panel()
+    ui.key(20); ui.seek_focus("ccSound", count=3)
+    ui.key(22); ui.seek_focus("ccSleep", count=3)
+    ui.key(20); ui.seek_focus("ccAirPlay", code=22, count=5)
+    assert ui.focused(ui.dump()).get("content-desc") == "LiquidCast"
+    ui.key(23); center()
+
+def pc_test(start_session=True):
+    ui.key(19)
+    ui.seek_focus("Open PC test", code=19, count=6)
+    ui.key(23)
+    root = ui.wait_for(lambda x: "LiquidCast · PC receiver" in ui.all_text(x) and
+                       "Start receiving" in ui.focus_label(x), "PC Activity or initial focus is wrong")
+    assert "PcCastActivity" in ui.focus_evidence()[0], "Unexpected Activity"
+    assert "Waiting 120 seconds" not in ui.all_text(root), "PC receiver auto-started"
+    if start_session:
+        ui.key(23)
+        ui.wait_for(lambda x: "Waiting 120 seconds" in ui.all_text(x), "Explicit PC QR session did not start")
+        ui.key(22); ui.seek_focus("Stop", code=22, count=3); ui.key(23)
+        ui.wait_for(lambda x: "Receiver stopped" in ui.all_text(x), "Stop did not cancel PC session")
+        assert not ui.shell("run-as", ui.PKG, "find", "cache/liquidcast-pc", "-type", "f"), "Temporary media remains"
+    # Never capture screenshots while FLAG_SECURE or a PC QR session is active.
+    ui.key(4)
+    ui.wait_for(lambda x: "LiquidCast · PC receiver" not in ui.all_text(x), "PC Activity did not close")
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--default-apk",required=True); p.add_argument("--preview-apk",required=True)
+    p.add_argument("--probe-apk",required=True);p.add_argument("--report",required=True)
+    a=p.parse_args(); report=Path(a.report)
+    assert ui.shell("getprop","ro.kernel.qemu")=="1" and ui.shell("getprop","ro.build.version.sdk")=="34", "Requires disposable TV14"
+    ui.adb("install","-r",a.probe_apk);ui.PROBE_AVAILABLE=True
+    base.start(a.default_apk,False);base.general()
+    legacy=ui.seek_focus("Receiver name",count=12)
+    assert "LiquidCast" not in ui.all_text(legacy),"Flag-off preview exposed"
+    ui.adb("uninstall",ui.PKG)
+    print("PASS: default debug remains unchanged",flush=True)
+
+    base.start(a.preview_apk,True)
+    panel()
+    # Both safe screenshots are taken before any QR exists in the PC Activity.
+    (report/"liquidcast-combined.png").write_bytes(ui.adb("exec-out","screencap","-p"))
+    ui.key(19);ui.wait_for(lambda x:"Open PC test" in ui.focus_label(x),"Up from Close did not reach PC test")
+    ui.key(19);ui.wait_for(lambda x:"Run offline video/audio test" in ui.focus_label(x),"Up from PC test did not reach decoder test")
+    (report/"liquidcast-offline-focus.png").write_bytes(ui.adb("exec-out","screencap","-p"))
+    base.offline_diagnostic(report)
+    ui.key(4);ui.wait_for(ui.home_visible,"Back from combined center did not return home")
+    print("PASS: combined native-unverified statuses, both actions reachable; WFD offline playback/cleanup",flush=True)
+
+    panel();pc_test()
+    ui.wait_for(ui.home_visible,"Back from PC test did not return launcher")
+    print("PASS: PC developer test explicitly starts and stops; Back returns",flush=True)
+
+    base.general();ui.seek_focus("LiquidCast",count=12);ui.key(23);center()
+    ui.key(23)
+    ui.wait_for(lambda x:"LiquidCast" in ui.focus_label(x) and "Built-in casting center" not in ui.all_text(x),
+                "Close did not restore settings row focus")
+    ui.key(23);center();pc_test(False)
+    for _ in range(3):
+        if ui.home_visible(ui.dump()):break
+        ui.key(4)
+    ui.wait_for(ui.home_visible,"Settings Back did not restore launcher")
+    base.no_legacy_side_effect()
+    print("PASS: combined settings entry and Close return; no external receiver/download",flush=True)
+
+if __name__=="__main__":main()
