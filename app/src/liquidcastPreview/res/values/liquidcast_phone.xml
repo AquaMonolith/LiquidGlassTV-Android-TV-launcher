@@ -1,6 +1,29 @@
 <resources>
     <string name="liquidcast_phone_title">LiquidCast · Приём с телефона</string>
-    <string name="liquidcast_phone_intro">Одно фото JPEG/PNG до 4 МиБ или MP4 до 8 МиБ. Домашняя сеть; не повтор экрана и не AirPlay.</string>
-    <string name="liquidcast_phone_start">Начать QR-тест</string>
-    <string name="liquidcast_phone_waiting">120 секунд · один файл. Отсканируйте QR только своим телефоном. HTTPS-страница должна быть предварительно развёрнута.</string>
+    <string name="liquidcast_phone_intro">Готов к подключению</string>
+    <string name="liquidcast_phone_start">Показать QR</string>
+    <string name="liquidcast_phone_waiting">120 секунд · Ожидаем один файл с телефона</string>
+    <string name="liquidcast_phone_screen_subtitle">Фото и видео с телефона</string>
+    <string name="liquidcast_phone_local">Локальная сеть</string>
+    <string name="liquidcast_phone_qr_mark" translatable="false">QR</string>
+    <string name="liquidcast_phone_placeholder_title">Готов к подключению</string>
+    <string name="liquidcast_phone_placeholder_hint">Нажмите «Показать QR»</string>
+    <string name="liquidcast_phone_preparing_title">Готовим подключение…</string>
+    <string name="liquidcast_phone_steps">На большом экране</string>
+    <string name="liquidcast_phone_step_one">Подключите телефон и ТВ к одной сети Wi-Fi</string>
+    <string name="liquidcast_phone_step_two">Откройте QR в камере телефона</string>
+    <string name="liquidcast_phone_step_three">Выберите и отправьте фото или видео</string>
+    <string name="liquidcast_phone_privacy">Без установки приложений на телефон · QR одноразовый</string>
+    <string name="liquidcast_phone_info">Справка</string>
+    <string name="liquidcast_phone_help">JPEG, PNG, HEIC и HEIF до 4 МиБ; MP4 и MOV до 8 МиБ. Воспроизведение зависит от кодеков телевизора. Файл передаётся по локальной сети в зашифрованном виде. Не делитесь QR. При предупреждении браузера остановитесь и не отключайте защиту. Не AirPlay и не повтор экрана.</string>
+    <string name="liquidcast_phone_qr_description">Одноразовый QR-код подключения. Не делитесь им.</string>
+    <string name="liquidcast_phone_image_description">Полученное изображение</string>
+    <string name="liquidcast_phone_video_description">Полученное видео</string>
+    <item type="id" name="liquidcast_phone_status" />
+    <item type="id" name="liquidcast_phone_start_button" />
+    <item type="id" name="liquidcast_phone_stop_button" />
+    <item type="id" name="liquidcast_phone_info_button" />
+    <item type="id" name="liquidcast_phone_close_button" />
+    <item type="id" name="liquidcast_phone_image" />
+    <item type="id" name="liquidcast_phone_video" />
 </resources>

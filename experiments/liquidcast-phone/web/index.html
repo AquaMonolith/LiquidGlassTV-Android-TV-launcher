@@ -1,17 +1,61 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>LiquidGlassTV · Local Cast</title><link rel="stylesheet" href="/cast-test/style.css"><script type="module" src="/cast-test/phone.mjs"></script></head>
-<body><main>
-<header><p class="eyebrow">LIQUIDGLASSTV</p><h1>На большой экран</h1><p>Local Cast · тестовая передача одного файла</p></header>
-<section class="card"><p id="status" role="status" aria-live="polite">Проверка QR…</p>
-<label for="media">Выберите фото или видео</label><input type="file" id="media" accept="image/jpeg,image/png,video/mp4" disabled>
-<p class="small">JPEG/PNG до 4 МиБ · MP4 до 8 МиБ. HEIC и MOV пока не поддерживаются.</p>
-<button type="button" id="prepare" disabled>Зашифровать файл</button>
-<form id="handoff" method="post" enctype="application/x-www-form-urlencoded" autocomplete="off">
-<input name="s" type="hidden"><input name="n" type="hidden"><input name="c" type="hidden">
-<button type="submit" id="send" disabled>Отправить на ТВ</button></form>
-</section>
-<p class="small">Содержимое зашифровывается на телефоне. Сайт не получает фото или видео. Подтверждение результата только на экране ТВ. Используйте домашнюю Wi-Fi сеть. Это не AirPlay и не повтор экрана.</p>
-<noscript>Для шифрования требуется JavaScript.</noscript>
-</main></body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>LiquidCast · Фото и видео на ТВ</title>
+  <link rel="stylesheet" href="/cast-test-v2/style.css">
+  <script type="module" src="/cast-test-v2/phone.mjs"></script>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <div class="brand"><span class="cast-icon" aria-hidden="true"><span></span></span><span>LiquidCast</span></div>
+    <span class="local">Локальная сеть</span>
+  </header>
+  <section class="intro">
+    <h1>На большой экран</h1>
+    <p>Фото и видео с вашего телефона на телевизор.</p>
+  </section>
+  <p id="status" role="status" aria-live="polite" class="status">Проверка QR…</p>
+  <section class="card" aria-label="Передача файла">
+    <div class="step choose">
+      <span class="number" aria-hidden="true">1</span>
+      <div class="step-body">
+        <label for="media">Выберите фото или видео</label>
+        <input type="file" id="media" accept="image/jpeg,image/png,image/heic,image/heif,video/mp4,video/quicktime,.jpeg,.jpg,.png,.heic,.heif,.mp4,.mov" disabled aria-describedby="formats">
+        <p id="formats" class="small">JPEG · PNG · HEIC/HEIF · MP4 · MOV</p>
+      </div>
+    </div>
+    <div class="step protect">
+      <span class="number" aria-hidden="true">2</span>
+      <div class="step-body">
+        <h2>Защитите файл</h2>
+        <button type="button" id="prepare" disabled>Зашифровать файл</button>
+      </div>
+    </div>
+    <div class="step deliver">
+      <span class="number" aria-hidden="true">3</span>
+      <div class="step-body">
+        <h2>Смотрите на ТВ</h2>
+        <form id="handoff" method="post" enctype="application/x-www-form-urlencoded" autocomplete="off">
+          <input name="s" type="hidden"><input name="n" type="hidden"><input name="c" type="hidden">
+          <button type="submit" id="send" disabled>Отправить на ТВ</button>
+        </form>
+      </div>
+    </div>
+  </section>
+  <details class="help">
+    <summary><span class="info" aria-hidden="true">i</span> Форматы, безопасность и помощь</summary>
+    <div class="help-body">
+      <p>JPEG, PNG, HEIC и HEIF до 4 МиБ; MP4 и MOV до 8 МиБ. Воспроизведение зависит от кодеков ТВ.</p>
+      <p>Используйте доверенную домашнюю сеть. Один QR действителен 120 секунд. Фото и видео шифруются на телефоне; сайт их не получает. Не делитесь QR. Если браузер показывает предупреждение или блокирует передачу, остановитесь, не отключая защиту.</p>
+      <p>Результат виден на телевизоре. Это передача одного файла, не AirPlay и не повтор экрана.</p>
+    </div>
+  </details>
+  <footer>LiquidGlassTV <span aria-hidden="true">·</span> by AquaMonolith</footer>
+  <noscript>Для шифрования требуется JavaScript.</noscript>
+</main>
+</body>
 </html>

@@ -6,6 +6,10 @@ import com.liquidglasstv.launcher.R;
 import android.app.Activity;
 import android.os.*;
 import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.content.res.ColorStateList;
+import android.app.AlertDialog;
 import android.net.*;
 import android.content.Context;
 import android.view.*;
@@ -20,10 +24,15 @@ import java.util.*;
 
 /** Preview-only local encrypted browser file handoff. No native mirroring. */
 public final class PhoneCastActivity extends Activity {
-    private LinearLayout pane;
-    private TextView status;
+    private LinearLayout pane, guide;
+    private FrameLayout stage, imageFrame;
+    private TextView status, placeholderTitle, placeholderHint;
+    private LinearLayout placeholder;
+    private Button startButton, stopButton, infoButton, closeButton;
     private ImageView image;
     private VideoView video;
+    // Match the launcher theme: cool glass, pale edge, bright whole-tile focus.
+    private static final int TEXT=0xfff4f7fc, SECONDARY=0xffb7c8db, ACCENT=0xffa6d9fc;
     private File media;
     private PhoneCastProtocol session;
     private volatile int generation;
@@ -38,19 +47,137 @@ public final class PhoneCastActivity extends Activity {
         if(!receiveDirectory.isDirectory()&&!receiveDirectory.mkdirs()){finish();return;}
         File[] old=receiveDirectory.listFiles((d,n)->n.startsWith("lgt-receive-"));
         if(old!=null)for(File f:old)f.delete();
-        pane=new LinearLayout(this);pane.setOrientation(LinearLayout.VERTICAL);pane.setPadding(dp(24),dp(16),dp(24),dp(16)); pane.setBackgroundColor(Color.rgb(12,21,33));
-        TextView heading=new TextView(this);heading.setText(R.string.liquidcast_phone_title);heading.setTextSize(23);heading.setTextColor(Color.WHITE);pane.addView(heading);
-        status=new TextView(this);status.setText(R.string.liquidcast_phone_intro);status.setTextColor(Color.WHITE);status.setTextSize(16);pane.addView(status);
-        LinearLayout bar=new LinearLayout(this);
-        Button start=new Button(this);start.setText(R.string.liquidcast_phone_start);start.setAllCaps(false);start.setOnClickListener(v->start());bar.addView(start);
-        Button stop=new Button(this);stop.setText(R.string.liquidcast_pc_stop);stop.setAllCaps(false);stop.setOnClickListener(v->stop(R.string.liquidcast_pc_stopped));bar.addView(stop);
-        Button close=new Button(this);close.setText(R.string.close);close.setAllCaps(false);close.setOnClickListener(v->finish());bar.addView(close);
-        pane.addView(bar);
-        image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);pane.addView(image,new LinearLayout.LayoutParams(-1,0,1));
-        video=new VideoView(this);video.setVisibility(View.GONE);pane.addView(video,new LinearLayout.LayoutParams(-1,0,1));
-        setContentView(pane);start.requestFocus();
+        buildScreen();
+        presentation(R.string.liquidcast_phone_intro);
+        setContentView(pane);
+        startButton.requestFocus();
     }
     private int dp(int x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
+    private GradientDrawable glass(int fill,int edge,float radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp((int)radius));
+        if(edge!=0)d.setStroke(dp(1),edge);return d;
+    }
+    private TextView label(int text,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(color);
+        t.setIncludeFontPadding(false);t.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",Typeface.NORMAL));
+        return t;
+    }
+    private Button action(int id,int text,boolean prominent){
+        Button b=new Button(this);b.setId(id);b.setText(text);b.setAllCaps(false);b.setTextSize(16);
+        b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setMinHeight(dp(52));b.setMinimumHeight(dp(52));
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(12),0,dp(12),0);b.setFocusable(true);
+        b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{android.R.attr.state_focused},new int[]{}},
+            new int[]{0xff9aaabd,0xff101b2c,prominent?0xff172d43:TEXT}));
+        StateListDrawable states=new StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled},glass(0x181b2a3b,0x334b617a,16));
+        states.addState(new int[]{android.R.attr.state_pressed},glass(0xffc7e5ff,Color.WHITE,16));
+        states.addState(new int[]{android.R.attr.state_focused},glass(0xffe6f4ff,Color.WHITE,16));
+        states.addState(new int[]{},glass(prominent?0xffa6d9fc:0x30384d65,prominent?0xffccecff:0x66758aa3,16));
+        b.setBackground(states);b.setElevation(0f);return b;
+    }
+    private void addAction(LinearLayout bar,Button button,float weight,boolean first){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(52),weight);
+        if(!first)lp.leftMargin=dp(10);bar.addView(button,lp);
+    }
+    private void addStep(LinearLayout parent,int number,int text){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView n=new TextView(this);n.setText(Integer.toString(number));n.setTextSize(15);
+        n.setTextColor(ACCENT);n.setGravity(Gravity.CENTER);n.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        n.setBackground(glass(0x334c779b,0x559ac9ee,12));
+        row.addView(n,new LinearLayout.LayoutParams(dp(32),dp(32)));
+        TextView body=label(text,16,TEXT,false);
+        LinearLayout.LayoutParams bodyLp=new LinearLayout.LayoutParams(0,-2,1);bodyLp.leftMargin=dp(12);row.addView(body,bodyLp);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(12);parent.addView(row,lp);
+    }
+    private void buildScreen(){
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        pane=new LinearLayout(this);pane.setOrientation(LinearLayout.VERTICAL);pane.setPadding(dp(28),dp(16),dp(28),dp(16));
+        pane.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff172a43,0xff0e1828,0xff0a1320}));
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout name=new LinearLayout(this);name.setOrientation(LinearLayout.VERTICAL);
+        TextView heading=label(R.string.liquidcast_title,28,TEXT,true);name.addView(heading);
+        TextView subtitle=label(R.string.liquidcast_phone_screen_subtitle,14,SECONDARY,false);
+        LinearLayout.LayoutParams subtitleLp=new LinearLayout.LayoutParams(-2,-2);subtitleLp.topMargin=dp(4);name.addView(subtitle,subtitleLp);
+        header.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        TextView badge=label(R.string.liquidcast_phone_local,14,ACCENT,true);badge.setPadding(dp(14),dp(8),dp(14),dp(8));
+        badge.setBackground(glass(0x2a365d83,0x556c9ac4,18));header.addView(badge);
+        pane.addView(header,new LinearLayout.LayoutParams(-1,-2));
+
+        status=label(R.string.liquidcast_phone_intro,16,TEXT,false);status.setId(R.id.liquidcast_phone_status);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setPadding(dp(14),dp(10),dp(14),dp(10));status.setBackground(glass(0x22334b69,0x447f98b3,14));
+        LinearLayout.LayoutParams statusLp=new LinearLayout.LayoutParams(-1,-2);statusLp.topMargin=dp(12);pane.addView(status,statusLp);
+
+        stage=new FrameLayout(this);
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.HORIZONTAL);content.setGravity(Gravity.CENTER_VERTICAL);
+        imageFrame=new FrameLayout(this);imageFrame.setBackground(glass(0x26374d68,0x66778fac,22));
+        image=new ImageView(this);image.setId(R.id.liquidcast_phone_image);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setPadding(dp(14),dp(14),dp(14),dp(14));imageFrame.addView(image,new FrameLayout.LayoutParams(-1,-1));
+        placeholder=new LinearLayout(this);placeholder.setOrientation(LinearLayout.VERTICAL);placeholder.setGravity(Gravity.CENTER);
+        TextView qrMark=label(R.string.liquidcast_phone_qr_mark,24,ACCENT,true);qrMark.setGravity(Gravity.CENTER);
+        qrMark.setBackground(glass(0x334c779b,0x559ac9ee,20));placeholder.addView(qrMark,new LinearLayout.LayoutParams(dp(76),dp(76)));
+        placeholderTitle=label(R.string.liquidcast_phone_placeholder_title,21,TEXT,true);placeholderTitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-1,-2);titleLp.topMargin=dp(14);placeholder.addView(placeholderTitle,titleLp);
+        placeholderHint=label(R.string.liquidcast_phone_placeholder_hint,15,SECONDARY,false);placeholderHint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hintLp=new LinearLayout.LayoutParams(-1,-2);hintLp.topMargin=dp(6);placeholder.addView(placeholderHint,hintLp);
+        placeholder.setPadding(dp(12),dp(12),dp(12),dp(12));
+        imageFrame.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
+        content.addView(imageFrame,new LinearLayout.LayoutParams(0,-1,1.05f));
+
+        guide=new LinearLayout(this);guide.setOrientation(LinearLayout.VERTICAL);guide.setGravity(Gravity.CENTER_VERTICAL);
+        guide.setPadding(dp(24),dp(16),dp(16),dp(16));
+        TextView steps=label(R.string.liquidcast_phone_steps,21,TEXT,true);guide.addView(steps);
+        addStep(guide,1,R.string.liquidcast_phone_step_one);addStep(guide,2,R.string.liquidcast_phone_step_two);addStep(guide,3,R.string.liquidcast_phone_step_three);
+        TextView foot=label(R.string.liquidcast_phone_privacy,14,SECONDARY,false);
+        LinearLayout.LayoutParams footLp=new LinearLayout.LayoutParams(-1,-2);footLp.topMargin=dp(16);guide.addView(foot,footLp);
+        LinearLayout.LayoutParams guideLp=new LinearLayout.LayoutParams(0,-1,1.1f);guideLp.leftMargin=dp(12);content.addView(guide,guideLp);
+        stage.addView(content,new FrameLayout.LayoutParams(-1,-1));
+        video=new VideoView(this);video.setId(R.id.liquidcast_phone_video);video.setContentDescription(getString(R.string.liquidcast_phone_video_description));
+        video.setVisibility(View.GONE);video.setFocusable(false);
+        stage.addView(video,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        LinearLayout.LayoutParams stageLp=new LinearLayout.LayoutParams(-1,0,1);stageLp.topMargin=dp(12);pane.addView(stage,stageLp);
+
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);
+        startButton=action(R.id.liquidcast_phone_start_button,R.string.liquidcast_phone_start,true);startButton.setOnClickListener(v->start());
+        stopButton=action(R.id.liquidcast_phone_stop_button,R.string.liquidcast_pc_stop,false);stopButton.setOnClickListener(v->stop(R.string.liquidcast_pc_stopped));
+        infoButton=action(R.id.liquidcast_phone_info_button,R.string.liquidcast_phone_info,false);infoButton.setOnClickListener(v->new AlertDialog.Builder(this)
+            .setTitle(R.string.liquidcast_phone_info).setMessage(R.string.liquidcast_phone_help).setPositiveButton(R.string.close,null).show());
+        closeButton=action(R.id.liquidcast_phone_close_button,R.string.close,false);closeButton.setOnClickListener(v->finish());
+        addAction(bar,startButton,1.4f,true);addAction(bar,stopButton,1.2f,false);addAction(bar,infoButton,1f,false);addAction(bar,closeButton,1f,false);
+        LinearLayout.LayoutParams barLp=new LinearLayout.LayoutParams(-1,-2);barLp.topMargin=dp(12);pane.addView(bar,barLp);
+    }
+    /** Keep state and focus on whole controls, never on a QR pixel or the playback surface. */
+    private void presentation(int text){
+        if(status==null)return;
+        status.setText(text);
+        boolean error=text==R.string.liquidcast_pc_error||text==R.string.liquidcast_pc_receive_failed||text==R.string.liquidcast_pc_bad_media;
+        status.setTextColor(error?0xffffd6cd:TEXT);
+        status.setBackground(error?glass(0x443b2429,0x88af665d,14):glass(0x22334b69,0x447f98b3,14));
+        boolean pending=text==R.string.liquidcast_pc_preparing;
+        boolean waiting=text==R.string.liquidcast_phone_waiting;
+        boolean showing=text==R.string.liquidcast_pc_image||text==R.string.liquidcast_pc_video;
+        boolean active=pending||waiting||showing;
+        boolean stopFocused=stopButton.hasFocus(),startFocused=startButton.hasFocus();
+        guide.setVisibility(showing?View.GONE:View.VISIBLE);
+        placeholder.setVisibility(waiting||showing?View.GONE:View.VISIBLE);
+        placeholderTitle.setText(pending?R.string.liquidcast_phone_preparing_title:R.string.liquidcast_phone_placeholder_title);
+        placeholderHint.setVisibility(pending?View.GONE:View.VISIBLE);
+        image.setPadding(dp(waiting?14:0),dp(waiting?14:0),dp(waiting?14:0),dp(waiting?14:0));
+        image.setContentDescription(getString(waiting?R.string.liquidcast_phone_qr_description:R.string.liquidcast_phone_image_description));
+        imageFrame.setBackground(showing?glass(0xff08101b,0x44778fac,22):glass(0x26374d68,0x66778fac,22));
+        startButton.setEnabled(!active);stopButton.setEnabled(active);
+        startButton.setNextFocusRightId(active?R.id.liquidcast_phone_stop_button:R.id.liquidcast_phone_info_button);
+        stopButton.setNextFocusRightId(R.id.liquidcast_phone_info_button);
+        infoButton.setNextFocusLeftId(active?R.id.liquidcast_phone_stop_button:R.id.liquidcast_phone_start_button);
+        infoButton.setNextFocusRightId(R.id.liquidcast_phone_close_button);
+        closeButton.setNextFocusLeftId(R.id.liquidcast_phone_info_button);
+        startButton.setNextFocusLeftId(R.id.liquidcast_phone_start_button);
+        stopButton.setNextFocusLeftId(R.id.liquidcast_phone_stop_button);
+        closeButton.setNextFocusRightId(R.id.liquidcast_phone_close_button);
+        if(active&&startFocused)stopButton.requestFocus();
+        else if(!active&&stopFocused)startButton.requestFocus();
+    }
     public static boolean hasPrivateNetwork(Context context){
         try{return localAddress(context)!=null;}catch(Exception unavailable){return false;}
     }
@@ -86,7 +213,7 @@ public final class PhoneCastActivity extends Activity {
                 runOnUiThread(()->{
                     if(id!=generation||isFinishing()){ready.close();return;}
                     session=ready;image.setImageBitmap(bm);
-                    status.setText(R.string.liquidcast_phone_waiting);
+                    presentation(R.string.liquidcast_phone_waiting);
                 });
                 if(id==generation)ready.serve();
             } catch(Exception e){
@@ -104,7 +231,7 @@ public final class PhoneCastActivity extends Activity {
             video.setVisibility(View.VISIBLE);image.setVisibility(View.GONE);
             video.setOnErrorListener((mp,w,e)->{stop(R.string.liquidcast_pc_bad_media);return true;});
             video.setOnCompletionListener(mp->stop(R.string.liquidcast_pc_complete));
-            video.setVideoPath(f.getAbsolutePath());video.start();status.setText(R.string.liquidcast_pc_video);
+            video.setVideoPath(f.getAbsolutePath());video.start();presentation(R.string.liquidcast_pc_video);
             final int id=generation;new Handler(Looper.getMainLooper()).postDelayed(()->{if(id==generation)stop(R.string.liquidcast_pc_complete);},120000);return;
         }
         BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);
@@ -113,7 +240,7 @@ public final class PhoneCastActivity extends Activity {
         while((long)Math.ceil((double)o.outWidth/o.inSampleSize)*Math.ceil((double)o.outHeight/o.inSampleSize)>4000000)o.inSampleSize*=2;
         Bitmap b=BitmapFactory.decodeFile(f.getPath(),o);
         if(b==null){stop(R.string.liquidcast_pc_bad_media);return;}
-        image.setImageBitmap(b);status.setText(R.string.liquidcast_pc_image);
+        image.setImageBitmap(b);presentation(R.string.liquidcast_pc_image);
     }
     private void stop(int text) {
         generation++;
@@ -121,7 +248,7 @@ public final class PhoneCastActivity extends Activity {
         if(video!=null){video.stopPlayback();video.setVisibility(View.GONE);}
         if(image!=null){image.setVisibility(View.VISIBLE);image.setImageDrawable(null);}
         if(media!=null){media.delete();media=null;}
-        if(status!=null)status.setText(text);
+        presentation(text);
     }
     @Override protected void onStop(){stop(R.string.liquidcast_pc_stopped);super.onStop();}
     @Override protected void onDestroy(){stop(R.string.liquidcast_pc_stopped);super.onDestroy();}
