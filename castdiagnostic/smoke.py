@@ -45,5 +45,11 @@ while time.monotonic()<deadline:
     time.sleep(1)
 else: raise AssertionError("Back did not exit")
 adb("shell","am","force-stop",P)
-assert not adb("shell","sh","-c","pidof "+P+" || true"), "process survived force-stop"
+deadline=time.monotonic()+15
+while time.monotonic()<deadline:
+    processes=adb("shell","ps","-A")
+    if all(P not in line.split()[-1:] for line in processes.splitlines()): break
+    time.sleep(1)
+else: raise AssertionError("process survived force-stop: "+processes)
+print("PASS verified no exact package process after force-stop",flush=True)
 print("PASS Back exit and force-stop; no native casting tested",flush=True)
