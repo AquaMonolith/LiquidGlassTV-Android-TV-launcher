@@ -349,7 +349,9 @@ public final class ReceiverActivity extends Activity {
                 }
                 result=running&&foreground?
                     "Локальный тест: видеокадров передано "+decoder.rendered+", PCM-кадров передано "+audio.pcmFramesQueued+
-                    ", сбросов аудио "+audio.droppedTotal()+", пропущено видео "+decoder.dropped+". Это не проверка соединения Miracast; подтвердите изображение и звук сами.":
+                    ", сбросов аудио "+audio.droppedTotal()+", пропущено видео "+decoder.dropped+". Кодеки AAC/AVC: "+audio.codecStarts+"/"+decoder.codecStarts+
+                    ", занятые входы: "+audio.inputBusy+"/"+decoder.inputBusy+", вне PTS окна: "+audio.invalidTargets+"/"+decoder.invalidTargets+
+                    ". Это не проверка соединения Miracast; подтвердите изображение и звук сами.":
                     "Локальный тест остановлен.";
             }catch(Exception e){result="Локальный тест: "+(e.getMessage()==null?"сбой":e.getMessage());}
             finally{decoder.close();if(audio!=null)audio.close();}
@@ -359,8 +361,9 @@ public final class ReceiverActivity extends Activity {
     }
 
     private final class Decoder implements WfdDemux.Video{
-        final Surface surface;final PlayoutClock clock;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped;
+        final Surface surface;final PlayoutClock clock;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped,inputBusy,codecStarts,invalidTargets;
         final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
+        final EncodedInputQueue encoded=new EncodedInputQueue(2*WfdDemux.MAX_PES,24);
         Decoder(Surface surface,PlayoutClock clock){this.surface=surface;this.clock=clock;}
         private List<byte[]> units(byte[] a){
             List<byte[]> out=new ArrayList<>();int start=-1,startCode=0;
@@ -386,18 +389,27 @@ public final class ReceiverActivity extends Activity {
                     format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,WfdDemux.MAX_PES);
                     MediaCodecList list=new MediaCodecList(MediaCodecList.REGULAR_CODECS);
                     String name=list.findDecoderForFormat(format);if(name==null)throw new IOException("Нет AVC-декодера 720p");
-                    codec=MediaCodec.createByCodecName(name);codec.configure(format,surface,null,0);codec.start();
+                    codec=MediaCodec.createByCodecName(name);codec.configure(format,surface,null,0);codec.start();codecStarts++;
                 }
                 clock.observe(pts,System.nanoTime());
                 pump();
-                int i=codec.dequeueInputBuffer(10000);if(i<0){dropped++;gap();return;}
-                ByteBuffer buffer=codec.getInputBuffer(i);if(buffer==null||buffer.capacity()<data.length)throw new IOException("Кадр больше буфера");
-                buffer.clear();buffer.put(data);codec.queueInputBuffer(i,0,data.length,pts,0);awaitKey=false;
-                pump();
+                if(!encoded.offer(data,pts)){dropped++;gap();return;}
+                awaitKey=false;pump();
             }catch(Exception e){throw new IllegalStateException(e);}
         }
         void pump(){
             if(codec==null)return;
+            drain();
+            encoded.pump(8,(data,pts)->{
+                int i=codec.dequeueInputBuffer(0);
+                if(i<0){inputBusy++;return false;}
+                ByteBuffer buffer=codec.getInputBuffer(i);
+                if(buffer==null||buffer.capacity()<data.length)throw new IllegalStateException("Кадр больше буфера");
+                buffer.clear();buffer.put(data);codec.queueInputBuffer(i,0,data.length,pts,0);return true;
+            });
+            drain();
+        }
+        private void drain(){
             for(int n=0;n<8;n++){
                 int output=codec.dequeueOutputBuffer(info,0);
                 if(output==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
@@ -408,13 +420,13 @@ public final class ReceiverActivity extends Activity {
                 if(output<0)break;
                 if((info.size==0&&(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)||(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0){codec.releaseOutputBuffer(output,false);continue;}
                 long now=System.nanoTime(),target=clock.target(info.presentationTimeUs,now);
-                if(target==PlayoutClock.INVALID){codec.releaseOutputBuffer(output,false);dropped++;continue;}
+                if(target==PlayoutClock.INVALID){codec.releaseOutputBuffer(output,false);dropped++;invalidTargets++;continue;}
                 codec.releaseOutputBuffer(output,Math.max(now,target));
                 rendered++;
                 if(first){first=false;update("Видео: первый кадр передан на экран.");}
             }
         }
         @Override public void gap(){awaitKey=true;close();}
-        void close(){if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}codec=null;}}
+        void close(){dropped+=encoded.clear();if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}codec=null;}}
     }
 }

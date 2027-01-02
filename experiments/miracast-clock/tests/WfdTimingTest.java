@@ -63,6 +63,31 @@ public final class WfdTimingTest{
         q.clear();
         yes(!q.offer(new byte[4],PlayoutClock.INVALID),"invalid target rejected");
     }
+    static void compressedQueue(){
+        EncodedInputQueue q=new EncodedInputQueue(12,3);
+        byte[] a={1,2,3,4},b={5,6,7,8},c={9,10,11,12};
+        yes(q.offer(a,100),"first encoded access unit");
+        yes(q.offer(b,200),"next encoded access unit");
+        equal(q.pump(8,(data,pts)->false),0,"temporary codec starvation does not discard input");
+        equal(q.pendingUnits(),2,"both blocked units retained");
+        yes(q.offer(c,300),"queue accepts another unit below cap");
+        yes(!q.offer(new byte[1],400),"encoded queue capacity enforced");
+        equal(q.pendingBytes(),12,"compressed bytes bounded");
+        int[] seen={0};byte[][] original={a,b,c};
+        EncodedInputQueue.Consumer consumer=(data,pts)->{
+            equal(pts,100L*(seen[0]+1),"exact input timestamp after retries");
+            yes(data==original[seen[0]],"exact input bytes and order");
+            seen[0]++;return true;
+        };
+        equal(q.pump(1,consumer),1,"codec pump bounded");
+        equal(q.pendingBytes(),8,"accepted input released");
+        equal(q.pump(8,(data,pts)->false),0,"second transient starvation preserves remaining units");
+        equal(q.pump(8,consumer),2,"remaining input consumed in order");
+        equal(q.pendingBytes(),0,"all input released without restart");
+        yes(q.offer(a,500),"new access unit after drain");
+        equal(q.clear(),1,"loss/stop clears queued compressed input");
+        yes(!q.offer(new byte[13],600),"oversize access unit rejected");
+    }
     static void fixture(byte[] ts)throws Exception{
         PlayoutClock c=new PlayoutClock();long[] now={0};int[] counts=new int[4];
         long[] firstVideo={-1},firstAudio={-1};
@@ -97,7 +122,7 @@ public final class WfdTimingTest{
         equal(q.pendingBytes(),0,"fixture drains");
     }
     public static void main(String[] args)throws Exception{
-        clock();queue();fixture(Files.readAllBytes(Paths.get(args[0])));
+        clock();queue();compressedQueue();fixture(Files.readAllBytes(Paths.get(args[0])));
         System.out.println("PASS clock/PCM timing checks="+checks);
     }
 }

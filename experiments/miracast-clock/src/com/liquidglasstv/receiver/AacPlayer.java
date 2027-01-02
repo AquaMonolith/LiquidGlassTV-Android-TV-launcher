@@ -17,6 +17,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     private final Runnable started;
     private final PlayoutClock clock;
     private final PcmPlayoutQueue pcmQueue=new PcmPlayoutQueue();
+    private final EncodedInputQueue encoded=new EncodedInputQueue(64*1024,32);
     private final AudioManager manager;
     private final AudioFocusRequest focus;
     private boolean ownsFocus;
@@ -24,7 +25,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     private AudioTrack track;
     private boolean first=true;
     long pcmFramesQueued;
-    int dropped;
+    int dropped, inputBusy, codecStarts, invalidTargets;
     AacPlayer(Context context,PlayoutClock clock,Runnable started,Runnable focusLost){
         this.clock=clock;this.started=started;
         manager=(AudioManager)context.getSystemService(Context.AUDIO_SERVICE);
@@ -54,14 +55,10 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                 MediaFormat format=aacFormat();
                 String decoder=new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format);
                 if(decoder==null)throw new IOException("Нет AAC-LC декодера");
-                codec=MediaCodec.createByCodecName(decoder);codec.configure(format,null,null,0);codec.start();
+                codec=MediaCodec.createByCodecName(decoder);codec.configure(format,null,null,0);codec.start();codecStarts++;
             }
             pump();
-            int i=codec.dequeueInputBuffer(0);
-            if(i<0){dropped++;closePipeline();return;} // preserve UDP/video progress; restart from next AAC frame
-            ByteBuffer input=codec.getInputBuffer(i);
-            if(input==null||input.capacity()<raw.length)throw new IOException("AAC кадр превышает буфер");
-            input.clear();input.put(raw);codec.queueInputBuffer(i,0,raw.length,ptsUs,0);
+            if(!encoded.offer(raw,ptsUs)){dropped++;return;}
             pump();
         }catch(Exception e){closePipeline();throw new IllegalStateException("AAC: "+e.getMessage(),e);}
     }
@@ -102,6 +99,19 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     void pump(){
         pumpPcm();
         if(codec==null)return;
+        drain();
+        encoded.pump(16,(raw,pts)->{
+            int i=codec.dequeueInputBuffer(0);
+            if(i<0){inputBusy++;return false;}
+            ByteBuffer input=codec.getInputBuffer(i);
+            if(input==null||input.capacity()<raw.length)throw new IllegalStateException("AAC кадр превышает буфер");
+            input.clear();input.put(raw);codec.queueInputBuffer(i,0,raw.length,pts,0);
+            return true;
+        });
+        drain();
+        pumpPcm();
+    }
+    private void drain(){
         for(int n=0;n<16;n++){
             int i=codec.dequeueOutputBuffer(info,0);
             if(i==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){createOutput(codec.getOutputFormat());continue;}
@@ -115,12 +125,11 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                 pcm.limit(info.offset+info.size);pcm.position(info.offset);
                 if(info.size>PcmPlayoutQueue.MAX_BYTES){dropped++;continue;}
                 long target=clock.target(info.presentationTimeUs,System.nanoTime());
-                if(target==PlayoutClock.INVALID){dropped++;continue;}
+                if(target==PlayoutClock.INVALID){dropped++;invalidTargets++;continue;}
                 byte[] bytes=new byte[info.size];pcm.get(bytes);
                 pcmQueue.offer(bytes,target);
             }finally{codec.releaseOutputBuffer(i,false);}
         }
-        pumpPcm();
     }
     @Override public void gap(){adts.reset();closePipeline();}
     private void releaseTrack(){
@@ -130,7 +139,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
         }
     }
     private void closePipeline(){
-        pcmQueue.clear();releaseTrack();
+        dropped+=encoded.clear();pcmQueue.clear();releaseTrack();
         if(codec!=null){
             try{codec.stop();}catch(RuntimeException ignored){}
             try{codec.release();}catch(RuntimeException ignored){}codec=null;

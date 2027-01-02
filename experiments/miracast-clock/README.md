@@ -1,6 +1,6 @@
-# LiquidGlassTV Receiver 0.4-dev — experimental timestamped native Miracast prototype
+# LiquidGlassTV Receiver 0.4.1-dev — experimental timestamped native Miracast prototype
 
-**Current standalone test:** `com.liquidglasstv.receiver.clocktest` 0.4-dev; see the final section for the new playout scheduler and explicit limits. The 0.3-dev behavior described below is the verified baseline, not the current package.
+**Current standalone test:** `com.liquidglasstv.receiver.clocktest` 0.4.1-dev; see the final section for the new playout scheduler and explicit limits. The 0.3-dev behavior described below is the verified baseline, not the current package.
 
 Baseline standalone test package `com.liquidglasstv.receiver.audiotest`, versionName 0.3-dev, versionCode 3. It installs alongside the 0.2-dev test and the launcher with a separate debug signature; it neither overwrites them nor claims a production receiver. Not production-ready.
 
@@ -56,3 +56,10 @@ Standalone package `com.liquidglasstv.receiver.clocktest`, versionCode 4, indepe
 - Native Android AudioTrack latency depends on hardware and output routing. The 40 ms lead is an experimental budget, not a measured audio timestamp feedback loop. A sender with large jitter or discontinuous PTS may require a new session. Neither physical A/V sync nor discovery/sender compatibility is claimed. No change to privileged firmware discovery; native AirPlay is a separate workstream.
 
 Root-level `test.sh` still checks the actual loopback RTSP/RTP protocol, bit-identical FFmpeg PCM, and the 58 timing assertions. SDK34 compilation and separate debug signing verified locally. Android TV runtime smoke below is separate from host model checks.
+
+## 0.4.1-dev: actual Android decoder-backpressure fix
+
+The current experimental code keeps the clocktest package but increments versionCode to 5. The 0.4-dev Android TV 14 emulator run rendered the original color pattern (2,279 colorful sampled pixels), but only 30 video frames and zero PCM writes; the self-test correctly failed. Logcat showed 25 separate AAC decoder allocations during a three-second clip, and two AVC allocations, with audio format eventually confirmed as stereo 48 kHz. The old behavior reset a decoder whenever a nonblocking input buffer was unavailable, before its delayed output could be consumed.
+
+- Encoded data now waits in a bounded FIFO until MediaCodec accepts an input buffer, rather than recreating codecs on temporary starvation. AAC: 64 KiB/32 access units; AVC: 2 MiB/24 units, preserving decode order. No busy wait and no additional network thread. Each pump is bounded (16 audio, 8 video inputs) and drains before and after. Audio overflow rejects the incoming unit; actual video overflow resets and waits for a keyframe to avoid a damaged dependency chain. Explicit loss/stop clears the relevant pending encoded queue and existing PCM queue.
+- The 160 ms shared PTS lead and late/future limits, actual independent test footage, and runtime acceptance thresholds are unchanged. Self-test reports codec starts, busy-input observations and out-of-window outputs so real decoder rescheduling can be distinguished from timestamp rejection. New host tests verify exact timestamp/data retention on transient starvation, order, bounded pump, oversized/overflow rejection, and clear.
