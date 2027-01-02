@@ -10,6 +10,7 @@ final class VideoDecoder implements WfdDemux.Video{
         final Surface surface;final PlayoutClock clock;final Runnable started;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped,inputBusy,codecStarts,invalidTargets;
         final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
         private int primedOutput=-1;private long primedPts;
+        private android.os.HandlerThread frameThread;
         final java.util.concurrent.atomic.AtomicInteger actualRenderSamples=new java.util.concurrent.atomic.AtomicInteger();
         final java.util.concurrent.atomic.AtomicLong maxVideoClockErrorNs=new java.util.concurrent.atomic.AtomicLong();
         final EncodedInputQueue encoded=new EncodedInputQueue(2*WfdDemux.MAX_PES,48);
@@ -39,10 +40,11 @@ final class VideoDecoder implements WfdDemux.Video{
                     MediaCodecList list=new MediaCodecList(MediaCodecList.REGULAR_CODECS);
                     String name=list.findDecoderForFormat(format);if(name==null)throw new IOException("Нет AVC-декодера 720p");
                     codec=MediaCodec.createByCodecName(name);codec.configure(format,surface,null,0);codec.start();codecStarts++;
+                    frameThread=new android.os.HandlerThread("lgt-video-render-time");frameThread.start();
                     codec.setOnFrameRenderedListener((owner,presentationTimeUs,nanoTime)->{
                         long e=clock.presentationErrorNs(presentationTimeUs,nanoTime);
                         if(e!=PlayoutClock.INVALID){actualRenderSamples.incrementAndGet();maxVideoClockErrorNs.accumulateAndGet(Math.abs(e),Math::max);}
-                    },new android.os.Handler(android.os.Looper.getMainLooper()));
+                    },new android.os.Handler(frameThread.getLooper()));
                 }
                 clock.observe(pts,System.nanoTime());
                 if(!encoded.offer(data,pts)){dropped++;gap();return;}
@@ -74,7 +76,7 @@ final class VideoDecoder implements WfdDemux.Video{
             long t=clock.target(pts,now);
             // Hold only the next output buffer. This avoids submitting video far ahead of
             // the measured audio clock, while compressed input remains bounded.
-            return t==PlayoutClock.INVALID||t-now<=80_000_000L;
+            return t==PlayoutClock.INVALID||t-now<=30_000_000L;
         }
         private void drain(){
             if(primedOutput>=0){
@@ -99,5 +101,5 @@ final class VideoDecoder implements WfdDemux.Video{
             }
         }
         @Override public void gap(){awaitKey=true;close();}
-        void close(){dropped+=encoded.clear();if(primedOutput>=0){dropped++;primedOutput=-1;}if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}codec=null;}}
+        void close(){dropped+=encoded.clear();if(primedOutput>=0){dropped++;primedOutput=-1;}if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}codec=null;}if(frameThread!=null){frameThread.quitSafely();try{frameThread.join(500);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();}frameThread=null;}}
     }

@@ -124,7 +124,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
         }
         if(track.getPlayState()==AudioTrack.PLAYSTATE_PLAYING){
             playedFrames=Math.max(playedFrames,trackWrittenBase+Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
-            if(now-lastTimestampPollNs>=(clock.audioMasterReady()?100_000_000L:40_000_000L)){lastTimestampPollNs=now;
+            if(now-lastTimestampPollNs>=(clock.audioMasterReady()?50_000_000L:30_000_000L)){lastTimestampPollNs=now;
             if(track.getTimestamp(audioTimestamp)&&audioTimestamp.framePosition>=1024
                     &&audioTimestamp.framePosition<=pcmFramesQueued-trackWrittenBase
                     &&audioTimestamp.framePosition>lastTimestampFrame&&audioTimestamp.nanoTime>0){
@@ -132,7 +132,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                 long measured=audioTimestamp.nanoTime-expected;
                 maxAudioClockErrorNs=Math.max(maxAudioClockErrorNs,Math.abs(measured));
                 if(initialAudioOffsetNs==PlayoutClock.INVALID)initialAudioOffsetNs=measured;
-                maxAudioResidualNs=Math.max(maxAudioResidualNs,Math.abs(clock.anchorAudio(measured)));
+                maxAudioResidualNs=Math.max(maxAudioResidualNs,Math.abs(clock.anchorAudio(expected,audioTimestamp.nanoTime)));
                 lastTimestampFrame=audioTimestamp.framePosition;audioTimestampSamples++;
             }}
         }
@@ -145,7 +145,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                 +" dropped="+droppedTotal()+" busy="+inputBusy+" maxPumpGapMs="+(maxPumpGapNs/1_000_000)
                 +" activePumpGapMs="+(maxPlayingPumpGapNs/1_000_000)+" audioTimestampSamples="+audioTimestampSamples+" audioClockErrorMs="+(maxAudioClockErrorNs/1_000_000)
                 +" audioResidualMs="+(maxAudioResidualNs/1_000_000)+" initialAudioOffsetMs="+(initialAudioOffsetNs/1_000_000)
-                +" starts="+trackStarts+" startErrorMs="+(playStartErrorNs/1_000_000)
+                +" audioRatePermille="+Math.round(clock.audioSlope()*1000)+" starts="+trackStarts+" startErrorMs="+(playStartErrorNs/1_000_000)
                 +" underrunsDuringWrites="+underrunsDuringWrites+" eos="+(eosDecoded?1:0);
     }
     void pump(){

@@ -68,13 +68,15 @@ public final class WfdTimingTest{
         PlayoutClock c=new PlayoutClock(true,true);c.observe(1_000_000,0);c.decoderReady(false,100*MS);c.decoderReady(true,300*MS);
         yes(!c.audioMasterReady(),"nominal clock is not measured audio clock");
         long nominal=c.target(1_000_000,300*MS);equal(nominal,460*MS,"nominal pre-roll start");
-        equal(c.anchorAudio(70*MS),0,"first audio timestamp establishes master");
+        equal(c.anchorAudio(460*MS,530*MS),0,"first audio timestamp establishes master");
         yes(c.audioMasterReady(),"audio timing measured");
         equal(c.target(1_000_000,350*MS),530*MS,"video follows measured audio offset");
         equal(c.audioTarget(1_000_000,950*MS),nominal,"late PCM retains nominal sample order instead of discarding");
-        equal(c.anchorAudio(110*MS),40*MS,"measure residual before correcting");
-        equal(c.target(1_000_000,500*MS),540*MS,"bounded correction prevents sudden presentation jump");
-        boolean fail=false;try{c.anchorAudio(501*MS);}catch(IllegalStateException expected){fail=true;}
+        equal(c.anchorAudio(560*MS,640*MS),10*MS,"measure prior prediction residual");
+        equal(c.target(1_000_000,500*MS),530*MS,"historical audio anchor stays coherent");
+        equal(c.target(1_200_000,500*MS),750*MS,"video follows measured sample clock rate");
+        equal(c.anchorAudio(660*MS,750*MS),0,"linear drift predicted without fixed correction lag");
+        boolean fail=false;try{c.anchorAudio(800*MS,1301*MS);}catch(IllegalStateException expected){fail=true;}
         yes(fail,"unbounded audio lag fails closed");
         PcmPlayoutQueue q=new PcmPlayoutQueue(true);
         byte[] pcm=new byte[4096];Arrays.fill(pcm,(byte)47);q.offer(pcm,100*MS);q.offer(pcm,121*MS);
