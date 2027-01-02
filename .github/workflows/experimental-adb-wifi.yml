@@ -1,0 +1,109 @@
+name: Experimental Wi-Fi ADB and secure browser channel
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experiments/adb-wifi/**'
+      - 'experiments/secure-browser-control/**'
+      - '.github/workflows/experimental-adb-wifi.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  protocol-and-browser:
+    if: github.head_ref == 'prototype/adb-wifi' || github.ref == 'refs/heads/prototype/adb-wifi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Disposable real TLS pairing mock
+        run: bash experiments/adb-wifi/run-mock-tests.sh
+      - name: Browser protocol tests
+        run: node --test experiments/secure-browser-control/protocol.test.mjs
+      - name: Install pinned disposable browser harness
+        run: |
+          bash experiments/secure-browser-control/install-test-browser.sh "$RUNNER_TEMP/browser"
+          node "$RUNNER_TEMP/browser/node_modules/playwright/cli.js" install-deps chromium
+      - name: Secure HTTPS and encrypted local signaling mock
+        env:
+          CRYPTO_ONLY: '1'
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          export CHROMIUM="$RUNNER_TEMP/browser/chromium"
+          node experiments/secure-browser-control/browser-test.mjs
+      - name: Genuine host-only WebRTC DataChannel on local test peers
+        env:
+          TEST_DIRECT_ICE: '1'
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          export CHROMIUM="$RUNNER_TEMP/browser/chromium"
+          node experiments/secure-browser-control/browser-test.mjs
+  android-tv34-interop:
+    if: github.head_ref == 'prototype/adb-wifi' || github.ref == 'refs/heads/prototype/adb-wifi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Build disposable Android runtime probe
+        run: |
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          curl -fsSL --retry 2 --max-time 60 "https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.3.37/r8-8.3.37.jar" -o "$RUNNER_TEMP/r8.jar"
+          printf '%s  %s\n' 59753e70a74f918389cc87f1b7d66b5c0862932559167425708ded159e3de439 "$RUNNER_TEMP/r8.jar" | sha256sum -c -
+          R8_JAR="$RUNNER_TEMP/r8.jar" bash experiments/adb-wifi/build-android-probe.sh "$RUNNER_TEMP/adb-wifi-probe"
+      - name: Start official disposable Android TV API34
+        run: |
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          sdkmanager --install emulator "system-images;android-34;android-tv;x86"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-tv-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_DIR="$ANDROID_AVD_HOME/wifi-adb.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep -q '"tv_1080p"'; then
+            DEVICE_ARGS=(--device tv_1080p)
+          fi
+          printf 'no\n' | avdmanager create avd --force --name wifi-adb --path "$AVD_DIR" --package "system-images;android-34;android-tv;x86" "${DEVICE_ARGS[@]}"
+          test -s "$AVD_DIR/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/wifi-adb.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/wifi-adb.ini"
+          fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd wifi-adb -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/private-emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb shell wm dismiss-keyguard || true
+      - name: Android runtime mock and actual Settings wireless pairing
+        run: python3 experiments/adb-wifi/run-system-emulator-test.py --probe-apk "$RUNNER_TEMP/adb-wifi-probe/fixture.apk" --actual
+      - name: Discard disposable emulator and sensitive test material
+        if: always()
+        run: |
+          timeout 10 adb emu kill >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/private-emulator.log"
+          rm -rf "$RUNNER_TEMP/adb-wifi-probe" "$RUNNER_TEMP/android-tv-user"
+        # Deliberately no logcat, hierarchy, QR screenshot, fixture APK, or artifact upload.

@@ -1,0 +1,317 @@
+--- a/java/src/main/java/io/github/muntashirakon/crypto/ed25519/GroupElement.java
++++ b/java/src/main/java/io/github/muntashirakon/crypto/ed25519/GroupElement.java
+@@ -2,6 +2,7 @@
+  * Copyright (C) 2021 Muntashir Al-Islam
+  *
+  * Licensed according to the LICENSE file in this repository.
++ * Modified 2027-01-02: remove debug logging and, where applicable, clear temporary buffers.
+  */
+ 
+ package io.github.muntashirakon.crypto.ed25519;
+@@ -793,7 +794,6 @@
+         trT = q.T.multiply(T); // q->2dT
+         trX = Z.multiply(q.Z);
+         D = trX.add(trX);
+-        System.out.println("===> " + D.toString());
+         return p1p1(curve, trZ.subtract(trY), trZ.add(trY), D.subtract(trT), D.add(trT));
+     }
+ 
+--- a/java/src/main/java/io/github/muntashirakon/crypto/spake2/Spake2Context.java
++++ b/java/src/main/java/io/github/muntashirakon/crypto/spake2/Spake2Context.java
+@@ -2,6 +2,7 @@
+  * Copyright (C) 2021 Muntashir Al-Islam
+  *
+  * Licensed according to the LICENSE file in this repository.
++ * Modified 2027-01-02: remove debug logging and, where applicable, clear temporary buffers.
+  */
+ 
+ package io.github.muntashirakon.crypto.spake2;
+@@ -345,9 +346,12 @@
+      */
+     public byte[] generateMessage(final byte[] password) throws IllegalArgumentException, IllegalStateException {
+         byte[] privateKey = new byte[64];
+-        new SecureRandom().nextBytes(privateKey);
+-        System.out.printf("PVKEY(%s): %s%n", mMyRole, Utils.bytesToHex(privateKey));
+-        return generateMessage(password, privateKey);
++        try {
++            new SecureRandom().nextBytes(privateKey);
++            return generateMessage(password, privateKey);
++        } finally {
++            Arrays.fill(privateKey, (byte) 0);
++        }
+     }
+ 
+     // Package private method for testing purposes
+@@ -368,58 +372,65 @@
+         final GroupElement P = mCurveSpec.getB().scalarMultiply(mPrivateKey);
+ 
+         byte[] passwordTmp = getHash("SHA-512", password);  // 64 byte
+-        System.arraycopy(passwordTmp, 0, mPasswordHash, 0, mPasswordHash.length);
+-        x25519Scalar.reduce(passwordTmp);
+-
+-        /**
+-         * Due to a copy-paste error, the call to {@link #leftShift3(byte[])} was omitted after reducing it, just above.
+-         * This meant that {@link #mPasswordScalar} was not a multiple of eight to clear the cofactor and thus three bits
+-         * of the password hash would leak. In order to fix this in a unilateral way, points of small order are added to
+-         * the mask point such as that it is in the prime-order subgroup. Since the ephemeral scalar is a multiple of
+-         * eight, these points will cancel out when calculating the shared secret.
+-         *
+-         * Adding points of small order is the same as adding multiples of the prime order to the password scalar. Since
+-         * that's faster, this what is done below. {@link #l} is a large prime, thus, odd, thus the LSB is one. So,
+-         * adding it will flip the LSB. Adding twice, it will flip the next bit, and so on for all the bottom three bits.
+-         */
+-        Scalar passwordScalar = new Scalar(passwordTmp);
+-
+-        /**
+-         * passwordScalar is the result of scalar reducing and thus is, at most, (l-1). In the following, we may add
+-         * (l + 2×l + 4×l) for a max value of (8×l - 1). That is, < 2^256, as required.
+-         */
+-
+-        if (!mDisablePasswordScalarHack) {
+-            Scalar order = new Scalar(l);
+-            Scalar tmp = new Scalar();
+-            tmp.cmov(order, isEqual(passwordScalar.getByte(0) & 1, 1));
+-            passwordScalar.add(tmp);
+-            order.dbl();
+-
+-            tmp.reset();
+-            tmp.cmov(order, isEqual(passwordScalar.getByte(0) & 2, 2));
+-            passwordScalar.add(tmp);
+-            order.dbl();
+-
+-            tmp.reset();
+-            tmp.cmov(order, isEqual(passwordScalar.getByte(0) & 4, 4));
+-            passwordScalar.add(tmp);
+-
+-            assert ((passwordScalar.getByte(0) & 7) == 0);
+-        }
+-
+-        System.arraycopy(passwordScalar.getBytes(), 0, mPasswordScalar, 0, mPasswordScalar.length);
+-
+-        // mask = h(password) * <N or M>.
+-        GroupElement mask = geScalarMultiplySmallPrecomp(mCurveSpec.getCurve(), mPasswordScalar,
+-                mMyRole == Spake2Role.Alice ? SPAKE_M_SMALL_PRECOMP : SPAKE_N_SMALL_PRECOMP);
+-
+-        // P* = P + mask.
+-        GroupElement PStar = P.add(mask.toCached()).toP2();
+-
+-        System.arraycopy(PStar.toByteArray(), 0, mMyMsg, 0, mMyMsg.length);
+-        mState = State.MsgGenerated;
+-        return mMyMsg.clone();
++        Scalar passwordScalar = null, tmp = null;
++        try {
++            System.arraycopy(passwordTmp, 0, mPasswordHash, 0, mPasswordHash.length);
++            x25519Scalar.reduce(passwordTmp);
++
++            /**
++             * Due to a copy-paste error, the call to {@link #leftShift3(byte[])} was omitted after reducing it, just above.
++             * This meant that {@link #mPasswordScalar} was not a multiple of eight to clear the cofactor and thus three bits
++             * of the password hash would leak. In order to fix this in a unilateral way, points of small order are added to
++             * the mask point such as that it is in the prime-order subgroup. Since the ephemeral scalar is a multiple of
++             * eight, these points will cancel out when calculating the shared secret.
++             *
++             * Adding points of small order is the same as adding multiples of the prime order to the password scalar. Since
++             * that's faster, this what is done below. {@link #l} is a large prime, thus, odd, thus the LSB is one. So,
++             * adding it will flip the LSB. Adding twice, it will flip the next bit, and so on for all the bottom three bits.
++             */
++            passwordScalar = new Scalar(passwordTmp);
++
++            /**
++             * passwordScalar is the result of scalar reducing and thus is, at most, (l-1). In the following, we may add
++             * (l + 2×l + 4×l) for a max value of (8×l - 1). That is, < 2^256, as required.
++             */
++
++            if (!mDisablePasswordScalarHack) {
++                Scalar order = new Scalar(l);
++                tmp = new Scalar();
++                tmp.cmov(order, isEqual(passwordScalar.getByte(0) & 1, 1));
++                passwordScalar.add(tmp);
++                order.dbl();
++
++                tmp.reset();
++                tmp.cmov(order, isEqual(passwordScalar.getByte(0) & 2, 2));
++                passwordScalar.add(tmp);
++                order.dbl();
++
++                tmp.reset();
++                tmp.cmov(order, isEqual(passwordScalar.getByte(0) & 4, 4));
++                passwordScalar.add(tmp);
++
++                assert ((passwordScalar.getByte(0) & 7) == 0);
++            }
++
++            System.arraycopy(passwordScalar.getBytes(), 0, mPasswordScalar, 0, mPasswordScalar.length);
++
++            // mask = h(password) * <N or M>.
++            GroupElement mask = geScalarMultiplySmallPrecomp(mCurveSpec.getCurve(), mPasswordScalar,
++                    mMyRole == Spake2Role.Alice ? SPAKE_M_SMALL_PRECOMP : SPAKE_N_SMALL_PRECOMP);
++
++            // P* = P + mask.
++            GroupElement PStar = P.add(mask.toCached()).toP2();
++
++            System.arraycopy(PStar.toByteArray(), 0, mMyMsg, 0, mMyMsg.length);
++            mState = State.MsgGenerated;
++            return mMyMsg.clone();
++        } finally {
++            Arrays.fill(passwordTmp, (byte) 0);
++            if (passwordScalar != null) passwordScalar.reset();
++            if (tmp != null) tmp.reset();
++        }
+     }
+ 
+     /**
+@@ -444,49 +455,49 @@
+             throw new IllegalArgumentException("Point received from peer was not on the curve.");
+         }
+ 
+-        System.out.printf("Q*(%s): %s%n", mMyRole, Utils.bytesToHex(QStar.toByteArray()));
+ 
+         // Unmask peer's value.
+         GroupElement peersMask = geScalarMultiplySmallPrecomp(mCurveSpec.getCurve(), mPasswordScalar,
+                 mMyRole == Spake2Role.Alice ? SPAKE_N_SMALL_PRECOMP : SPAKE_M_SMALL_PRECOMP);
+ 
+-        System.out.printf("PEER'S MASK(%s): %s%n", mMyRole, Utils.bytesToHex(peersMask.toByteArray()));
+ 
+         GroupElement QExt = QStar.sub(peersMask.toCached()).toP3();
+         // FIXME: Create a single precomp converter or fix generating single precompute
+         GroupElement QPrecomp = new GroupElement(QExt.getCurve(), GroupElement.Representation.P3, QExt.getX(),
+                 QExt.getY(), QExt.getZ(), QExt.getT(), true, true);
+ 
+-        System.out.printf("QExt(%s): %s%n", mMyRole, Utils.bytesToHex(QExt.toByteArray()));
+ 
+         byte[] dhShared = QPrecomp.scalarMultiply(mPrivateKey).toByteArray();
+ 
+-        System.out.printf("DH(%s): %s%n", mMyRole, Utils.bytesToHex(dhShared));
+-
+-        MessageDigest sha;
+         try {
+-            sha = MessageDigest.getInstance("SHA-512");
+-        } catch (NoSuchAlgorithmException e) {
+-            throw new IllegalArgumentException("SHA-512 algorithm is not supported.");
+-        }
+-        if (mMyRole == Spake2Role.Alice) {
+-            updateWithLengthPrefix(sha, mMyName, mMyName.length);
+-            updateWithLengthPrefix(sha, mTheirName, mTheirName.length);
+-            updateWithLengthPrefix(sha, mMyMsg, mMyMsg.length);
+-            updateWithLengthPrefix(sha, theirMsg, 32);
+-        } else { // Bob
+-            updateWithLengthPrefix(sha, mTheirName, mTheirName.length);
+-            updateWithLengthPrefix(sha, mMyName, mMyName.length);
+-            updateWithLengthPrefix(sha, theirMsg, 32);
+-            updateWithLengthPrefix(sha, mMyMsg, mMyMsg.length);
+-        }
+-        updateWithLengthPrefix(sha, dhShared, dhShared.length);
+-        updateWithLengthPrefix(sha, mPasswordHash, mPasswordHash.length);
+-
+-        byte[] key = sha.digest();
+-        this.mState = State.KeyGenerated;
+-
+-        return key.clone();
++            MessageDigest sha;
++            try {
++                sha = MessageDigest.getInstance("SHA-512");
++            } catch (NoSuchAlgorithmException e) {
++                throw new IllegalArgumentException("SHA-512 algorithm is not supported.");
++            }
++            if (mMyRole == Spake2Role.Alice) {
++                updateWithLengthPrefix(sha, mMyName, mMyName.length);
++                updateWithLengthPrefix(sha, mTheirName, mTheirName.length);
++                updateWithLengthPrefix(sha, mMyMsg, mMyMsg.length);
++                updateWithLengthPrefix(sha, theirMsg, 32);
++            } else { // Bob
++                updateWithLengthPrefix(sha, mTheirName, mTheirName.length);
++                updateWithLengthPrefix(sha, mMyName, mMyName.length);
++                updateWithLengthPrefix(sha, theirMsg, 32);
++                updateWithLengthPrefix(sha, mMyMsg, mMyMsg.length);
++            }
++            updateWithLengthPrefix(sha, dhShared, dhShared.length);
++            updateWithLengthPrefix(sha, mPasswordHash, mPasswordHash.length);
++
++            byte[] key = sha.digest();
++            this.mState = State.KeyGenerated;
++
++            // The digest is freshly allocated; ownership passes to the caller, which clears it.
++            return key;
++        } finally {
++            Arrays.fill(dhShared, (byte) 0);
++        }
+     }
+ 
+     /**
+--- a/java/src/test/java/io/github/muntashirakon/crypto/spake2/Spake25519Test.java
++++ b/java/src/test/java/io/github/muntashirakon/crypto/spake2/Spake25519Test.java
+@@ -2,6 +2,7 @@
+  * Copyright (C) 2021 Muntashir Al-Islam
+  *
+  * Licensed according to the LICENSE file in this repository.
++ * Modified 2027-01-02: omit fixture vector and key logging; assertions unchanged.
+  */
+ 
+ package io.github.muntashirakon.crypto.spake2;
+@@ -95,22 +96,14 @@
+             System.arraycopy(groupElements[i].getY().toByteArray(), 0, table, i * 96 + 32, 32);
+             System.arraycopy(groupElements[i].getZ().toByteArray(), 0, table, i * 96 + 64, 32);
+         }
+-        System.out.printf("    private static final int[] %s = new int[] {", name);
+         for (int i = 0; i < table.length; ++i) {
+-            if (i % 15 == 0) System.out.printf("%n            ");
+-            System.out.printf(" 0x%02X,", table[i]);
+-        }
+-        System.out.println("\n    };");
++        }
+         return table;
+     }
+ 
+     private static void printCTable(byte[] table, String name) {
+-        System.out.printf("static const uint8_t %s[%d] = {", name, table.length);
+         for (int i = 0; i < table.length; ++i) {
+-            if (i % 12 == 0) System.out.printf("%n    ");
+-            System.out.printf(" 0x%02X,", table[i]);
+-        }
+-        System.out.println("\n};");
++        }
+     }
+ 
+     public void printPasswords() {
+@@ -238,7 +231,6 @@
+     @Test
+     public void spake2() {
+         for (int i = 0; i < 20; i++) {
+-            System.out.println("========");
+             SPAKE2Run spake2 = new SPAKE2Run();
+             assertTrue(spake2.run());
+             assertTrue(spake2.keyMatches());
+@@ -248,7 +240,6 @@
+     @Test
+     public void oldAlice() {
+         for (int i = 0; i < 20; i++) {
+-            System.out.println("========");
+             SPAKE2Run spake2 = new SPAKE2Run();
+             spake2.aliceDisablePasswordScalarHack = true;
+             assertTrue(spake2.run());
+@@ -259,7 +250,6 @@
+     @Test
+     public void oldBob() {
+         for (int i = 0; i < 20; i++) {
+-            System.out.println("========");
+             SPAKE2Run spake2 = new SPAKE2Run();
+             spake2.bobDisablePasswordScalarHack = true;
+             assertTrue(spake2.run());
+@@ -331,8 +321,6 @@
+                 return false;
+             }
+ 
+-            System.out.printf("ALICE_MSG: %s%n", Utils.bytesToHex(aliceMsg));
+-            System.out.printf("BOB_MSG: %s%n", Utils.bytesToHex(bobMsg));
+ 
+             if (aliceCorruptMsgBit >= 0 && aliceCorruptMsgBit < (8 * aliceMsg.length)) {
+                 aliceMsg[aliceCorruptMsgBit / 8] ^= 1 << (aliceCorruptMsgBit & 7);
+@@ -347,8 +335,6 @@
+                 return false;
+             }
+ 
+-            System.out.printf("ALICE_KEY: %s%n", Utils.bytesToHex(aliceKey));
+-            System.out.printf("BOB_KEY: %s%n", Utils.bytesToHex(bobKey));
+ 
+             keyMatches = Arrays.equals(aliceKey, bobKey);
+ 
