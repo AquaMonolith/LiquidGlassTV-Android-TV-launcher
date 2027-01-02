@@ -62,7 +62,8 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
     private static FestiveFrameClock sharedClock;
 
     private final FestiveFrameClock clock;
-    private final Bitmap ledSprites, ornamentSprites, giftSprites, tinselSprite;
+    private Bitmap ledSprites, ornamentSprites, giftSprites;
+    private final Bitmap tinselSprite;
     private static final Bitmap[] topGlows = new Bitmap[GarlandGeometry.COLOR_COUNT];
     private static final Bitmap[] treeGlows = new Bitmap[GarlandGeometry.COLOR_COUNT];
     private final Bitmap[] glows;
@@ -124,6 +125,7 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
     }
 
     private void drawGifts(Canvas canvas) {
+        if (giftSprites == null) giftSprites = sharedGifts(getContext());
         Bitmap boxes = giftSprites;
         if (boxes == null) return;
         float width = imageRect.width() * .94f;
@@ -163,6 +165,7 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
     }
 
     private void drawTreeOrnaments(Canvas canvas) {
+        if (ornamentSprites == null) ornamentSprites = sharedOrnaments(getContext());
         Bitmap sprites = ornamentSprites;
         if (sprites == null) return;
         float h = imageRect.height(), w = imageRect.width();
@@ -289,6 +292,7 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
             canvas.drawBitmap(tinselSprite, null, imageRect, imagePaint);
             drawTreeOrnaments(canvas);
         }
+        if (ledSprites == null) ledSprites = sharedAtlas(getContext());
         Bitmap sprites = ledSprites;
         if (sprites == null) return;
         for (int i = 0; i < lamps.length; i++) {
