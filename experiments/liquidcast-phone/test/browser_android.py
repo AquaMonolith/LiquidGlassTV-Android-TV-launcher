@@ -67,26 +67,41 @@ def run():
                     command('sudo','iptables','-t','nat','-A','OUTPUT',*rule)
                     page=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
                     posts=[];page.on('request',lambda req:posts.append((req.method,req.url,req.post_data)) if req.method=='POST' else None)
+                    stage='open'
+                    local_responses=[]
+                    page.on('response',lambda res:local_responses.append(res.status) if urllib.parse.urlsplit(res.url).path=='/receive' else None)
                     try:
-                        page.goto(qr);page.wait_for_function("!document.querySelector('#media').disabled")
+                        page.goto(qr)
+                        stage='pair'
+                        page.wait_for_function("!document.querySelector('#media').disabled")
                         assert page.url=='https://localhost:18443/cast-test-v2'
+                        stage='choose'
                         if name=='fixture.heic': # iOS picker may report generic/empty MIME, detect actual bytes.
                             page.locator('#media').set_input_files({'name':'test.HEIF','mimeType':'','buffer':(ROOT/'build'/name).read_bytes()})
                         elif name=='fixture.mov':
                             page.locator('#media').set_input_files({'name':'test.MOV','mimeType':'application/octet-stream','buffer':(ROOT/'build'/name).read_bytes()})
                         else:page.locator('#media').set_input_files(str(ROOT/'build'/name))
+                        stage='prepare'
                         page.locator('#prepare').click();page.wait_for_function("!document.querySelector('#send').disabled")
+                        stage='post'
                         assert not posts
                         page.locator('#send').click()
                         # Never suppress or bypass mixed-form or private-network prompts.
+                        stage='navigate'
                         page.wait_for_url(f'http://{host}:{port}/receive',timeout=20000)
+                        stage='reply'
                         assert "Проверьте телевизор" in page.locator('body').inner_text(timeout=8000)
+                        stage='privacy'
                         assert len(posts)==1 and fields['k'] not in posts[0][2] and name not in posts[0][2]
                         assert not any(x[0]=='POST' for x in server.seen)
                         assert fields['k'] not in str(server.seen)
                         print("PASS Chromium mobile HTTPS -> RFC1918 encrypted POST -> Android endpoint",name,flush=True)
-                    except Exception:
-                        print("BROWSER_TRANSFER_FAIL no security warning bypassed",name,flush=True)
+                    except Exception as exc:
+                        print("BROWSER_TRANSFER_FAIL no security warning bypassed",name,"stage",stage,"type",type(exc).__name__,"post_count",len(posts),"local_responses",local_responses,flush=True)
+                        # Avoid printing any QR URL, media bytes or form fields.
+                        try:
+                            print('sender_controls',page.locator('#media').count(),page.locator('#send').count(),flush=True)
+                        except Exception:pass
                         raise RuntimeError("browser failed/blocked local form; no bypass") from None
                     finally:
                         page.close();command('sudo','iptables','-t','nat','-D','OUTPUT',*rule)
