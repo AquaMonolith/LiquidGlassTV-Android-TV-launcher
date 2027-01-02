@@ -5536,7 +5536,7 @@ public class MainActivity extends Activity {
         if (!BuildConfig.LIQUID_CAST_PREVIEW || isFinishing() || isDestroyed()) return;
         // Do not attach unverified protocol prototypes or fall back to an installed APK.
         LiquidCastCapabilities capabilities = LiquidCastCapabilities.withoutReceivers(DeviceQuirks.hasWifiDirect(this));
-        final AlertDialog dialog = LiquidCastCenter.create(this, launcherDialogs.builder(this), capabilities);
+        final AlertDialog dialog = LiquidCastCenter.create(this, launcherDialogs.builder(this), capabilities, LiquidCastDiagnostics.miracastOffline(this));
         lastModalDialog = dialog;
         dialog.setOnDismissListener(d -> {
             if (lastModalDialog == dialog) lastModalDialog = null;

@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Explicit Activity entry only; real D-pad, not a default HOME or cast session test."""
 import argparse
+import io
+import re
+import time
+from PIL import Image
 from pathlib import Path
 import smoke as ui
 
@@ -37,6 +41,52 @@ def expect_center():
     assert not any(n.get("text") == "Open receiver" for n in root.iter("node")), "Fake ready action"
     ui.wait_for(lambda x: "Close" in ui.focus_label(x), "Close did not get initial remote focus")
     ui.check_rendered()
+
+def capture_color(path):
+    raw=ui.adb("exec-out","screencap","-p")
+    path.write_bytes(raw)
+    image=Image.open(io.BytesIO(raw)).convert("RGB")
+    crop=image.crop((image.width//5,image.height*2//3,image.width*4//5,image.height*9//10)).resize((64,36))
+    return sum(max(rgb)-min(rgb)>80 and max(rgb)>120 for rgb in crop.getdata())
+
+def offline_diagnostic(report):
+    ui.seek_focus("Run offline video/audio test", code=19, count=8)
+    ui.key(23)
+    ui.wait_for(lambda x: "offline Miracast test" in ui.all_text(x) and "Start test" in ui.focus_label(x),
+                "Embedded offline diagnostic did not open with Start focus")
+    before=capture_color(report/"offline-before.png")
+    ui.key(23)
+    evidence=[]
+    deadline=time.monotonic()+4.1
+    while time.monotonic()<deadline:
+        evidence.append(capture_color(report/("offline-during-%02d.png"%len(evidence))))
+        time.sleep(.25)
+    result=ui.wait_for(lambda x: "Offline test: video" in ui.all_text(x), "Offline decoder result absent", timeout=40)
+    status=ui.all_text(result)
+    m=re.search(r"Offline test: video (\d+), PCM (\d+), audio drops (\d+), video drops (\d+), codecs AAC/AVC (\d+)/(\d+)",status)
+    assert m,status
+    video,pcm,adrop,vdrop,ac,vc=map(int,m.groups())
+    print("Embedded decoder evidence:",video,pcm,adrop,vdrop,ac,vc,"color",before,evidence,flush=True)
+    assert video>=60 and pcm>=96000 and max(evidence,default=0)>=max(40,before+30),status
+    assert ac==1 and vc==1,"Unexpected decoder restart"
+    ui.key(4)
+    ui.wait_for(lambda x:"Built-in casting center" in ui.all_text(x) and "offline Miracast test" not in ui.all_text(x),
+                "Back did not return from offline diagnostic to LiquidCast center")
+    # Start again, then dismiss mid-playback. A third open after cleanup proves
+    # the launcher did not retain a stuck decoder or active-session guard.
+    ui.seek_focus("Run offline video/audio test",code=19,count=8)
+    ui.key(23)
+    ui.wait_for(lambda x:"Start test" in ui.focus_label(x),"Second offline diagnostic did not open")
+    ui.key(23)
+    ui.key(4)
+    ui.wait_for(lambda x:"Built-in casting center" in ui.all_text(x),"Back did not dismiss active test")
+    time.sleep(1)
+    ui.seek_focus("Run offline video/audio test",code=19,count=8)
+    ui.key(23)
+    ui.wait_for(lambda x:"Start test" in ui.focus_label(x),"Decoder session guard did not clear after active Back")
+    ui.key(4)
+    ui.wait_for(lambda x:"Built-in casting center" in ui.all_text(x),"Back did not restore center after third open")
+    print("PASS: actual embedded offline video/audio + visible pixels + Back/decoder release",flush=True)
 
 def no_legacy_side_effect():
     packages = ui.shell("pm", "list", "packages", "top.jast.miracastreceiver")
@@ -75,6 +125,7 @@ def main():
     ui.key(23)
     expect_center()
     Path(args.screenshot).write_bytes(ui.adb("exec-out", "screencap", "-p"))
+    offline_diagnostic(Path(args.screenshot).parent)
     ui.key(4)
     ui.wait_for(ui.home_visible, "Back did not return from cast center to launcher")
     print("PASS: actual control tile opens the launcher-owned center, Back returns", flush=True)

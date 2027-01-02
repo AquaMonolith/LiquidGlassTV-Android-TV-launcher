@@ -2,6 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
+def liquidCastPreviewEnabled = project.findProperty('liquidCastPreview') == 'true'
+
 android {
     namespace 'com.liquidglasstv.launcher'
     compileSdk 34
@@ -23,7 +25,7 @@ android {
     buildTypes {
         debug {
             buildConfigField 'boolean', 'LIQUID_CAST_PREVIEW',
-                    (project.findProperty('liquidCastPreview') == 'true').toString()
+                    liquidCastPreviewEnabled.toString()
         }
     }
 
@@ -33,6 +35,18 @@ android {
             java.srcDirs = ['src/main/java','../common-update/src/main/java']
             res.srcDirs = ['src/main/res']
             assets.srcDirs = ['src/main/assets']
+        }
+        debug {
+            if (liquidCastPreviewEnabled) {
+                java.srcDir 'src/liquidcastPreview/java'
+                res.srcDir 'src/liquidcastPreview/res'
+                assets.srcDir 'src/liquidcastPreview/assets'
+            } else {
+                java.srcDir 'src/liquidcastDisabled/java'
+            }
+        }
+        release {
+            java.srcDir 'src/liquidcastDisabled/java'
         }
     }
 

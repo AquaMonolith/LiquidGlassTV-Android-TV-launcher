@@ -39,3 +39,35 @@ explicit activity entry, not default HOME or any actual cast session.
 
 Do not merge or release this experimental branch as casting support without
 verified in-app adapters and separate real-device tests and authorization.
+
+## Embedded offline Miracast diagnostic
+
+This separate branch integrates the already-tested 0.4.2-dev **offline decoder
+path** from native receiver source commit `245e8d75a231d87c97c0f68ec12bcc5f5e79d61068f7244017a16dc8c1f76753`
+(source archive SHA256 `bdd73a4788af3558f5661d1d91e03dab78ff75cd5a128abf6e15069be9e5a3be`).
+The namespace-only copies of AAC/PTS/queues/PES demux retain the verified code;
+the extracted native AVC decoder now accepts a Surface and callback, without
+an Activity or networking. Licenses and original synthetic pattern/tone are
+retained. Native Wi-Fi discovery, RTSP, RTP sockets, AirPlay and external
+receiver packages are not registered or started. A local test is not a Ready
+Miracast capability and never alters that status.
+
+Both `debug` without the property and `release` even with the property compile
+only a no-op provider; decoder sources, fixture and licenses are included only
+in opt-in debug. Same launcher application id and manifest; no new Activity,
+permission, system setting, signing material, or release workflow. The
+diagnostic opens a launcher-owned full-screen Dialog over the existing cast
+center. Start requires an explicit user action and available Surface. Back,
+Stop, Home/pause, destruction, surface loss and audio-focus loss cancel the
+worker; worker finally releases both codecs and AudioTrack, and a UI-thread
+session guard blocks overlapping diagnostics until cleanup completes. No real
+network activity, location, third-party app, or phone connection involved.
+The standalone hardware discovery gate (firmware WFD role/privileged permission)
+remains unchanged.
+
+CI asserts the fixture and classes are absent from flag-off/release APKs,
+re-runs the 327 host timing checks, and opens the diagnostic in the actual
+launcher Control Center UI. Real Android TV 14 runtime must report at least
+60 video releases, 96,000 PCM frames with one AAC and one AVC codec start,
+and actual colored Surface pixels; then check active Back and reacquisition.
+No APK/key upload, no main change, no version bump, no stable release.
