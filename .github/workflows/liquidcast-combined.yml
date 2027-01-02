@@ -1,7 +1,7 @@
-name: LiquidCast combined development smoke
+name: LiquidCast audio master development smoke
 on:
   push:
-    branches: [prototype/liquidcast-combined]
+    branches: [prototype/liquidcast-audio-master]
 permissions:
   contents: read
 jobs:

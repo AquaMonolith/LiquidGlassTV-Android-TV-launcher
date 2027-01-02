@@ -64,6 +64,27 @@ public final class WfdTimingTest{
         boolean failed=false;try{stalled.started(1001*MS);}catch(IllegalStateException expected){failed=true;}
         yes(failed,"strict audio mode fails closed rather than starting without PCM");
     }
+    static void audioMaster(){
+        PlayoutClock c=new PlayoutClock(true,true);c.observe(1_000_000,0);c.decoderReady(false,100*MS);c.decoderReady(true,300*MS);
+        yes(!c.audioMasterReady(),"nominal clock is not measured audio clock");
+        long nominal=c.target(1_000_000,300*MS);equal(nominal,460*MS,"nominal pre-roll start");
+        equal(c.anchorAudio(70*MS),0,"first audio timestamp establishes master");
+        yes(c.audioMasterReady(),"audio timing measured");
+        equal(c.target(1_000_000,350*MS),530*MS,"video follows measured audio offset");
+        equal(c.audioTarget(1_000_000,950*MS),nominal,"late PCM retains nominal sample order instead of discarding");
+        equal(c.anchorAudio(110*MS),40*MS,"measure residual before correcting");
+        equal(c.target(1_000_000,500*MS),540*MS,"bounded correction prevents sudden presentation jump");
+        boolean fail=false;try{c.anchorAudio(501*MS);}catch(IllegalStateException expected){fail=true;}
+        yes(fail,"unbounded audio lag fails closed");
+        PcmPlayoutQueue q=new PcmPlayoutQueue(true);
+        byte[] pcm=new byte[4096];Arrays.fill(pcm,(byte)47);q.offer(pcm,100*MS);q.offer(pcm,121*MS);
+        java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+        q.pump(300*MS,(b,o,n)->0);equal(q.pendingBytes(),8192,"full sink retains PCM despite late wall clock");
+        q.pump(505*MS,(b,o,n)->{out.write(b,o,n);return n;});
+        equal(q.writtenFrames,2048,"205 ms pump stall retains all sequential PCM frames");
+        equal(q.dropped,0,"continuous PCM not skipped to catch wall clock");
+        byte[] expected=new byte[8192];Arrays.fill(expected,(byte)47);yes(Arrays.equals(expected,out.toByteArray()),"exact PCM byte continuity");
+    }
     static void queue(){
         PcmPlayoutQueue q=new PcmPlayoutQueue();
         byte[] payload=new byte[480*4];for(int i=0;i<payload.length;i++)payload[i]=(byte)i;
@@ -211,7 +232,7 @@ public final class WfdTimingTest{
         equal(videoIn.pendingUnits()+audioIn.pendingUnits()+q.pendingBytes(),0,"startup simulation drains all queues");
     }
     public static void main(String[] args)throws Exception{
-        clock();startup();strictPriming();queue();compressedQueue();mailbox();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
+        clock();startup();strictPriming();audioMaster();queue();compressedQueue();mailbox();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
         System.out.println("PASS clock/PCM timing checks="+checks);
     }
 }

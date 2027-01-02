@@ -11,7 +11,7 @@ import java.nio.ByteBuffer;
 final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     private static final int RATE=AacAdts.RATE, CHANNELS=AacAdts.CHANNELS;
     private static final int MAX_PCM_BUFFER=96000, PCM_FRAME=4;
-    private static final int MIN_PCM_BUFFER=19200, PRIME_BYTES=16384;
+    private static final int MIN_PCM_BUFFER=57600, PRIME_BYTES=57600;
     private static final class PrimedPcm{
         final byte[] bytes;final long pts;
         PrimedPcm(byte[] bytes,long pts){this.bytes=bytes;this.pts=pts;}
@@ -19,13 +19,13 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     private final java.util.ArrayDeque<PrimedPcm> primed=new java.util.ArrayDeque<>();
     private int primedBytes;
     private final AudioTimestamp audioTimestamp=new AudioTimestamp();
-    private long lastTimestampFrame=-1,maxAudioClockErrorNs,maxPlayingPumpGapNs,lastTimestampPollNs;
+    private long lastTimestampFrame=-1,maxAudioClockErrorNs,maxPlayingPumpGapNs,lastTimestampPollNs,maxAudioResidualNs,expectedNextPts=-1,initialAudioOffsetNs=PlayoutClock.INVALID;
     private int audioTimestampSamples;
     private final AacAdts adts=new AacAdts(this::frame);
     private final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
     private final Runnable started;
     private final PlayoutClock clock;
-    private final PcmPlayoutQueue pcmQueue=new PcmPlayoutQueue();
+    private final PcmPlayoutQueue pcmQueue=new PcmPlayoutQueue(true);
     private final EncodedInputQueue encoded=new EncodedInputQueue(64*1024,64);
     private final AudioManager manager;
     private final AudioFocusRequest focus;
@@ -99,11 +99,11 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
             .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
             .setAudioFormat(new AudioFormat.Builder().setEncoding(encoding).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
             .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(size).build();
-        if(track.getState()!=AudioTrack.STATE_INITIALIZED)throw new IllegalStateException("Вывод звука недоступен");
+        if(track.getState()!=AudioTrack.STATE_INITIALIZED||track.getBufferSizeInFrames()<RATE*240/1000||track.getBufferSizeInFrames()>MAX_PCM_BUFFER/PCM_FRAME)throw new IllegalStateException("Вывод звука недоступен");
         // Android 12+ normally waits for a full buffer. Use a small bounded start threshold
         // after pre-filling; older releases keep their native threshold.
         if(android.os.Build.VERSION.SDK_INT>=31){
-            int threshold=Math.min(track.getBufferSizeInFrames(),RATE/50);
+            int threshold=Math.min(track.getBufferSizeInFrames(),RATE*240/1000);
             if(threshold>0)track.setStartThresholdInFrames(threshold);
         }
     }
@@ -118,18 +118,21 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
         pcmFramesQueued=pcmQueue.writtenFrames;
         long now=System.nanoTime(), firstTarget=pcmQueue.firstWrittenTargetNs;
         if(track.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING&&firstTarget!=PlayoutClock.INVALID
-                &&now>=firstTarget&&pcmFramesQueued>trackWrittenBase){
+                &&now>=firstTarget&&(pcmFramesQueued-trackWrittenBase>=RATE*240/1000||eosDecoded)){
             playStartErrorNs=now-firstTarget;track.play();trackStarts++;
             if(first){first=false;started.run();}
         }
         if(track.getPlayState()==AudioTrack.PLAYSTATE_PLAYING){
             playedFrames=Math.max(playedFrames,trackWrittenBase+Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
-            if(now-lastTimestampPollNs>=100_000_000L){lastTimestampPollNs=now;
+            if(now-lastTimestampPollNs>=(clock.audioMasterReady()?100_000_000L:40_000_000L)){lastTimestampPollNs=now;
             if(track.getTimestamp(audioTimestamp)&&audioTimestamp.framePosition>=1024
                     &&audioTimestamp.framePosition<=pcmFramesQueued-trackWrittenBase
                     &&audioTimestamp.framePosition>lastTimestampFrame&&audioTimestamp.nanoTime>0){
                 long expected=firstTarget+audioTimestamp.framePosition*1_000_000_000L/RATE;
-                maxAudioClockErrorNs=Math.max(maxAudioClockErrorNs,Math.abs(audioTimestamp.nanoTime-expected));
+                long measured=audioTimestamp.nanoTime-expected;
+                maxAudioClockErrorNs=Math.max(maxAudioClockErrorNs,Math.abs(measured));
+                if(initialAudioOffsetNs==PlayoutClock.INVALID)initialAudioOffsetNs=measured;
+                maxAudioResidualNs=Math.max(maxAudioResidualNs,Math.abs(clock.anchorAudio(measured)));
                 lastTimestampFrame=audioTimestamp.framePosition;audioTimestampSamples++;
             }}
         }
@@ -141,6 +144,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                 +" invalidPts="+invalidTargets+" pcmLate="+pcmQueue.lateDrops+" pcmOverflow="+pcmQueue.overflowDrops
                 +" dropped="+droppedTotal()+" busy="+inputBusy+" maxPumpGapMs="+(maxPumpGapNs/1_000_000)
                 +" activePumpGapMs="+(maxPlayingPumpGapNs/1_000_000)+" audioTimestampSamples="+audioTimestampSamples+" audioClockErrorMs="+(maxAudioClockErrorNs/1_000_000)
+                +" audioResidualMs="+(maxAudioResidualNs/1_000_000)+" initialAudioOffsetMs="+(initialAudioOffsetNs/1_000_000)
                 +" starts="+trackStarts+" startErrorMs="+(playStartErrorNs/1_000_000)
                 +" underrunsDuringWrites="+underrunsDuringWrites+" eos="+(eosDecoded?1:0);
     }
@@ -170,7 +174,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     }
     void finishInput(){ending=true;}
     private void enqueuePcm(byte[] bytes,long pts){
-        long t=clock.target(pts,System.nanoTime());
+        long t=clock.audioTarget(pts,System.nanoTime());
         if(t==PlayoutClock.INVALID){dropped++;invalidTargets++;return;}
         pcmQueue.offer(bytes,t);
     }
@@ -197,6 +201,10 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                     throw new IllegalStateException("Некорректный PCM-буфер");
                 pcm.limit(info.offset+info.size);pcm.position(info.offset);
                 decodedFrames+=info.size/PCM_FRAME;
+                // A decoded PCM discontinuity is an explicit failure, not a skipped chunk.
+                if(expectedNextPts>=0&&Math.abs(info.presentationTimeUs-expectedNextPts)>2000)
+                    throw new IllegalStateException("PCM timestamp discontinuity");
+                expectedNextPts=info.presentationTimeUs+(info.size/PCM_FRAME)*1_000_000L/RATE;
                 if(info.size>PcmPlayoutQueue.MAX_BYTES){dropped++;continue;}
                 byte[] bytes=new byte[info.size];pcm.get(bytes);
                 if(!clock.started(System.nanoTime())){
@@ -218,7 +226,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
         }
     }
     private void closePipeline(){
-        dropped+=encoded.clear()+primed.size();primed.clear();primedBytes=0;pcmQueue.clear();releaseTrack();eosSent=false;eosDecoded=false;
+        dropped+=encoded.clear()+primed.size();primed.clear();primedBytes=0;pcmQueue.clear();releaseTrack();eosSent=false;eosDecoded=false;expectedNextPts=-1;
         if(codec!=null){
             try{codec.stop();}catch(RuntimeException ignored){}
             try{codec.release();}catch(RuntimeException ignored){}codec=null;

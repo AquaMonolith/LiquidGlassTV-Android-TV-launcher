@@ -83,11 +83,13 @@ def main():
     assert v['played']>=v['written']-1024 and v['dropped']==0 and v['underrunsDuringWrites']==0,v
     assert v['encodedPending']==v['pendingBytes']==0 and v['eos']==1 and v['starts']==1,v
     assert 0<=v['startErrorMs']<=80,v
-    # Playback-head accounting alone is not A/V sync evidence. Timestamp both real
-    # AudioTrack and rendered AVC against the same monotonic PTS anchor; conservative
-    # sum of individual maximum errors must not exceed 100 ms.
+    # Playback-head accounting alone is not A/V sync evidence. Timestamp real AudioTrack and rendered AVC against the audio-master PTS anchor.
+    # The conservative sum of prediction residual and actual video error must not exceed 100 ms.
     assert v['audioTimestampSamples']>=3 and v['videoTimestampSamples']>=60,v
-    assert v['audioClockErrorMs']+v['videoClockErrorMs']<=100,v
+    assert abs(v['initialAudioOffsetMs'])<=500,v
+    # The audio hardware timestamp is the master. Measure prediction residual before
+    # each bounded correction, plus actual video-render error against that master.
+    assert v['audioResidualMs']+v['videoClockErrorMs']<=100,v
     print('PASS: all AAC fixture samples written; playback head, no underrun/drop, EOS',flush=True)
     ui.key(4);ui.wait_for(ui.home_visible,"Back from combined center did not return home")
     print("PASS: combined native-unverified statuses, both actions reachable; WFD offline playback/cleanup",flush=True)

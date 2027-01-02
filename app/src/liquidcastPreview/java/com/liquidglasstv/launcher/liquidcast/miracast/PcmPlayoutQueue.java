@@ -13,6 +13,9 @@ final class PcmPlayoutQueue {
         long nextNs(){return targetNs+(offset/BYTES_PER_FRAME)*1_000_000_000L/RATE;}
     }
     private final ArrayDeque<Chunk> queue=new ArrayDeque<>();
+    private final boolean continuous;
+    PcmPlayoutQueue(){this(false);}
+    PcmPlayoutQueue(boolean continuous){this.continuous=continuous;}
     private int queuedBytes,allocatedBytes;
     long writtenFrames;
     long firstWrittenTargetNs=PlayoutClock.INVALID;
@@ -27,11 +30,11 @@ final class PcmPlayoutQueue {
         for(int n=0;n<MAX_CHUNKS;n++){
             Chunk next=queue.peekFirst();if(next==null)return;
             long until=next.nextNs()-nowNs;
-            if(until< -PlayoutClock.LATE_LIMIT_NS){lateDrops++;discardFirst();continue;}
-            if(until>EARLY_NS)return;
+            if(!continuous&&until< -PlayoutClock.LATE_LIMIT_NS){lateDrops++;discardFirst();continue;}
+            if(!continuous&&until>EARLY_NS)return;
             // Never fill the hardware buffer with far-future samples.
             long dueFrames=(EARLY_NS-until)*RATE/1_000_000_000L+1;
-            int count=(int)Math.min(next.bytes.length-next.offset,dueFrames*BYTES_PER_FRAME);
+            int count=continuous?next.bytes.length-next.offset:(int)Math.min(next.bytes.length-next.offset,dueFrames*BYTES_PER_FRAME);
             int wrote=output.write(next.bytes,next.offset,count);
             if(wrote<0||wrote>count||wrote%BYTES_PER_FRAME!=0)throw new IllegalStateException("Некорректный вывод PCM");
             if(wrote>0&&firstWrittenTargetNs==PlayoutClock.INVALID)firstWrittenTargetNs=next.nextNs();

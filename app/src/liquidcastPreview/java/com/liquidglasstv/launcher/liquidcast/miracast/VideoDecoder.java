@@ -68,9 +68,17 @@ final class VideoDecoder implements WfdDemux.Video{
             codec.releaseOutputBuffer(output,Math.max(now,target));rendered++;
             if(first){first=false;started.run();}
         }
+        private boolean readyToRender(long pts){
+            long now=System.nanoTime();
+            if(!clock.started(now)||!clock.audioMasterReady())return false;
+            long t=clock.target(pts,now);
+            // Hold only the next output buffer. This avoids submitting video far ahead of
+            // the measured audio clock, while compressed input remains bounded.
+            return t==PlayoutClock.INVALID||t-now<=80_000_000L;
+        }
         private void drain(){
             if(primedOutput>=0){
-                if(!clock.started(System.nanoTime()))return;
+                if(!readyToRender(primedPts))return;
                 int output=primedOutput;primedOutput=-1;render(output,primedPts);
             }
             for(int n=0;n<8;n++){
@@ -83,11 +91,9 @@ final class VideoDecoder implements WfdDemux.Video{
                 if(output<0)break;
                 if((info.size==0&&(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)||(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0){codec.releaseOutputBuffer(output,false);continue;}
                 long now=System.nanoTime();
-                if(!clock.started(now)){
-                    primedOutput=output;primedPts=info.presentationTimeUs;
-                    clock.decoderReady(false,now);
-                    if(!clock.started(now))return;
-                    primedOutput=-1;
+                if(!clock.started(now))clock.decoderReady(false,now);
+                if(!readyToRender(info.presentationTimeUs)){
+                    primedOutput=output;primedPts=info.presentationTimeUs;return;
                 }
                 render(output,info.presentationTimeUs);
             }

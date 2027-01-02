@@ -9,7 +9,8 @@ final class PlayoutClock {
     static final long INVALID=Long.MIN_VALUE;
     private final boolean audioExpected, requirePrimed;
     private boolean observed,armed,videoReady,audioReady;
-    private long firstPtsUs,observedNs,firstNs;
+    private long firstPtsUs,observedNs,firstNs,audioOffsetNs;
+    private boolean audioMaster;
 
     PlayoutClock(boolean audioExpected){this(audioExpected,false);}
     PlayoutClock(boolean audioExpected,boolean requirePrimed){this.audioExpected=audioExpected;this.requirePrimed=requirePrimed;}
@@ -35,13 +36,31 @@ final class PlayoutClock {
         // Independent PES tracks can start on opposite sides of the 33-bit wrap.
         long residual=Math.floorMod(Math.floorMod(ptsUs,PERIOD_US)
             -Math.floorMod(firstPtsUs,PERIOD_US)-Math.floorMod(elapsedUs,PERIOD_US)+PERIOD_US/2,PERIOD_US)-PERIOD_US/2;
-        return LEAD_NS+residual*1000;
+        return LEAD_NS+residual*1000+audioOffsetNs;
     }
     synchronized boolean canSubmit(long ptsUs,long nowNs){
         // Before startup, feed codecs in their own bounded buffers to initialize.
         // Afterwards retain future compressed inputs, instead of decoding them
         // far ahead and then dropping a valid future decoded frame.
         return ptsUs>=0&&(!started(nowNs)||delta(ptsUs,nowNs)<=INPUT_LEAD_NS);
+    }
+    // Android audio presentation timestamps are the authoritative playout clock once available.
+    // Initial offset is acquired once. Later observations apply bounded corrections rather than jumps.
+    synchronized boolean audioMasterReady(){return audioMaster;}
+    synchronized long anchorAudio(long measuredOffsetNs){
+        if(!armed||Math.abs(measuredOffsetNs)>500_000_000L)throw new IllegalStateException("Audio clock outside receiver latency bound");
+        if(!audioMaster){audioMaster=true;audioOffsetNs=measuredOffsetNs;return 0;}
+        long residual=measuredOffsetNs-audioOffsetNs;
+        audioOffsetNs+=Math.max(-10_000_000L,Math.min(10_000_000L,residual/4));
+        return residual;
+    }
+    synchronized long audioTarget(long ptsUs,long nowNs){
+        if(!started(nowNs)||ptsUs<0)return INVALID;
+        // PCM stays in sequence, even if its nominal wall-time is late. Its bounded
+        // mailbox, decoder queue, and hardware FIFO provide real backpressure.
+        long nominal=delta(ptsUs,nowNs)-audioOffsetNs;
+        if(nominal>EARLY_LIMIT_NS+500_000_000L)return INVALID;
+        return nowNs+nominal;
     }
     synchronized long presentationErrorNs(long ptsUs,long nowNs){
         return armed&&ptsUs>=0?-delta(ptsUs,nowNs):INVALID;
