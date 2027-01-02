@@ -18,6 +18,8 @@ public class PlayerActivity extends Activity {
         text.setBackgroundColor(0xFF1F4261);
         text.setGravity(Gravity.CENTER);
         setContentView(text);
-        startForegroundService(new Intent(this, PlayerService.class));
+        Intent service = new Intent(this, PlayerService.class);
+        service.putExtra("late_mode", getIntent().getStringExtra("late_mode"));
+        startForegroundService(service);
     }
 }

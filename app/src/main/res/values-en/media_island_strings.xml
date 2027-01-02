@@ -17,4 +17,7 @@
     <string name="di_listener_label">LiquidGlassTV · Dynamic Island</string>
     <string name="di_app_opened">Recently opened</string>
     <string name="di_elapsed_time">Position %1$s</string>
+    <string name="di_media_buffering">Buffering</string>
+    <string name="di_media_playing">Playing</string>
+    <string name="di_media_paused">Paused</string>
 </resources>

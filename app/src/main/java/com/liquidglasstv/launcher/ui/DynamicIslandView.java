@@ -311,7 +311,10 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
         long pos = state == null ? -1 : state.positionNow();
         int progress = state == null ? -1 : MediaTimeline.progress(pos, state.duration);
         boolean showProgress = !alertShowing && progress >= 0;
-        boolean showTime = !alertShowing && pos >= 0;
+        // Zero with no title or duration is frequently an app-level placeholder,
+        // not an informative media position.
+        boolean showTime = !alertShowing && pos >= 0
+                && !(state.title.isEmpty() && pos == 0 && state.duration <= 0);
         progressView.setVisibility(showProgress ? VISIBLE : GONE);
         timeView.setVisibility(showTime ? VISIBLE : GONE);
         if (showProgress) progressView.setProgress(progress);
@@ -434,6 +437,10 @@ public class DynamicIslandView extends LinearLayout implements MediaIslandListen
                 subView.setText(R.string.di_app_opened);
             } else if (mediaState.history) {
                 subView.setText(VisibleText.normalize(getContext().getString(R.string.di_history_item, cachedMediaLabel)));
+            } else if (mediaState.title.isEmpty() && !MediaTimeline.meaningfulTitle(
+                    mediaState.artist, mediaState.packageName, cachedMediaLabel)) {
+                subView.setText(mediaState.buffering ? R.string.di_media_buffering
+                        : mediaState.playing ? R.string.di_media_playing : R.string.di_media_paused);
             } else if (mediaState.buffering) {
                 subView.setText(VisibleText.normalize(getContext().getString(R.string.di_buffering, artist)));
             } else subView.setText(VisibleText.normalize(artist));
