@@ -1,9 +1,9 @@
-name: Controlled API 28 TV performance comparison
+name: API 28 shared festive clock comparison
 
 # Dedicated temporary branch. No release, PR, tag or arbitrary-ref triggers.
 on:
   push:
-    branches: [perf/api28-comparison]
+    branches: [perf/api28-shared-clock-comparison]
     paths:
       - '.github/workflows/perf-api28-comparison.yml'
       - 'tests/tv-smoke/perf_compare.py'
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: api28-perf-comparison
+  group: api28-shared-clock-comparison
   cancel-in-progress: false
 
 jobs:
@@ -22,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      BASELINE: 0ee27ea1da973efb06d0d152c7129de91ebd878da1dcb497323027c3ee61602d
-      CANDIDATE: f6f1c69a7e36f3095793c47636db4937c3490dafc84aeb29d36e948c0770c51b
+      BASELINE: 10f0727aad173ef062130ff5e07d4ab097b8850b60dfbc62632b09ac27a35a2a
+      CANDIDATE: 03dfdb9db3eab3306e31a266a47c91273db10229104f2597c246aeb3750b1639
       SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@v4
@@ -41,8 +41,8 @@ jobs:
           git -C harness fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
           git -C harness worktree add --detach "$GITHUB_WORKSPACE/baseline" "$BASELINE"
           git -C harness worktree add --detach "$GITHUB_WORKSPACE/candidate" "$CANDIDATE"
-          test "$(git -C baseline rev-parse HEAD^{tree})" = aafc0dd964337565512d154b098f501e8f5f8d4f9b10a4ea44b275e3e7b09885
-          test "$(git -C candidate rev-parse HEAD^{tree})" = 6fabdd5dabc234949559ce656bc6446702816bcde1e7a42308a206614adb45d0
+          test "$(git -C baseline rev-parse HEAD^{tree})" = 469095f9733475cef91e73aeed6bd9d20e7e2ee2be47dd9797a86e252cea8ed4
+          test "$(git -C candidate rev-parse HEAD^{tree})" = 0abbaed5473dc0486ea441a81644ec07d9dcce662cfee0c1c8d8607da6143c73
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -60,7 +60,7 @@ jobs:
           printf 'baseline=%s\nbaseline_tree=%s\ncandidate=%s\ncandidate_tree=%s\nharness=%s\n' "$BASELINE" "$(git -C baseline rev-parse HEAD^{tree})" "$CANDIDATE" "$(git -C candidate rev-parse HEAD^{tree})" "$(git -C harness rev-parse HEAD)" > "$RUNNER_TEMP/perf-report/revisions.txt"
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
           for variant in baseline candidate; do
-            (cd "$variant" && ./gradlew :app:assembleDebug --no-daemon)
+            (cd "$variant" && ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon)
             cp "$variant/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/$variant-debug.apk"
           done
           sha256sum "$RUNNER_TEMP/"{baseline,candidate}-debug.apk > "$RUNNER_TEMP/perf-report/apk-checksums.txt"
