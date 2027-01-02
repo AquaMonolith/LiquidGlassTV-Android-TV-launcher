@@ -136,4 +136,30 @@ public class MediaTimelineTest {
         assertFalse(MediaTimeline.fresh(201, 200, 100));
         assertFalse(MediaTimeline.fresh(0, 200, 100));
     }
+
+    @Test public void terminalTitleNeedsSameExplicitOpeningAndRecentExactIdentity() {
+        assertEquals(MediaTimeline.TerminalTitleDecision.ACCEPT, MediaTimeline.terminalTitleDecision(
+                true, true, 100, 100, 1000, 1300, "same", "same", -1, -1));
+        assertEquals(MediaTimeline.TerminalTitleDecision.ACCEPT, MediaTimeline.terminalTitleDecision(
+                true, true, 100, 100, 1000, 4000, "", "", 7, 7));
+        assertEquals(MediaTimeline.TerminalTitleDecision.MISSING_IDENTITY, MediaTimeline.terminalTitleDecision(
+                true, true, 100, 100, 1000, 1300, "same", "", -1, -1));
+        assertEquals(MediaTimeline.TerminalTitleDecision.CONFLICTING_IDENTITY, MediaTimeline.terminalTitleDecision(
+                true, true, 100, 100, 1000, 1300, "old", "new", 7, 7));
+        assertEquals(MediaTimeline.TerminalTitleDecision.CONFLICTING_IDENTITY, MediaTimeline.terminalTitleDecision(
+                true, true, 100, 100, 1000, 1300, "same", "same", 7, 8));
+        assertEquals(MediaTimeline.TerminalTitleDecision.NO_RECENT_OPENING, MediaTimeline.terminalTitleDecision(
+                true, true, 100, 100, 1000, 4001, "same", "same", -1, -1));
+        assertEquals(MediaTimeline.TerminalTitleDecision.NO_RECENT_OPENING, MediaTimeline.terminalTitleDecision(
+                true, true, 100, 101, 1000, 1300, "same", "same", -1, -1));
+        assertEquals(MediaTimeline.TerminalTitleDecision.NO_RECENT_OPENING, MediaTimeline.terminalTitleDecision(
+                true, true, -1, 100, -1, 1300, "same", "same", -1, -1));
+        assertEquals(MediaTimeline.TerminalTitleDecision.NO_RECENT_OPENING, MediaTimeline.terminalTitleDecision(
+                false, true, 100, 100, 1000, 1300, "same", "same", -1, -1));
+        assertEquals(MediaTimeline.TerminalTitleDecision.NO_RECENT_OPENING, MediaTimeline.terminalTitleDecision(
+                true, false, 100, 100, 1000, 1300, "same", "same", -1, -1));
+        assertEquals(MediaTimeline.TerminalTitleDecision.NO_RECENT_OPENING, MediaTimeline.terminalTitleDecision(
+                true, true, 100, 100, 1300, 1000, "same", "same", -1, -1));
+    }
+
 }

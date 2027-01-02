@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Compare two debug builds on an explicitly disposable Android TV API 28 emulator.
+
+No physical-TV support; no global setting, power, or package-optimization operations.
+This is comparative instrumentation, not a Mi TV Stick hardware benchmark.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import time
+
+PACKAGE = "com.liquidglasstv.launcher"
+COMPONENT = PACKAGE + "/.MainActivity"
+PREF = "shared_prefs/liquidglasstv_settings.xml"
+
+
+class Adb:
+    def __init__(self, serial):
+        self.serial = serial
+
+    def command(self, *args, data=None, check=True):
+        result = subprocess.run(["adb", "-s", self.serial, *args], input=data,
+                                capture_output=True, timeout=60, check=False)
+        if check and result.returncode:
+            raise RuntimeError(f"ADB failed: {args[:3]}: {result.stderr.decode(errors='replace')}")
+        return result.stdout.decode(errors="replace").strip()
+
+    def shell(self, *args, data=None, check=True):
+        return self.command("shell", *args, data=data, check=check)
+
+
+def require_disposable(adb, confirmed):
+    # Check serial before even reading a device property. Never use an implicit adb target.
+    if not confirmed or not re.fullmatch(r"emulator-\d+", adb.serial):
+        raise RuntimeError("Refusing non-explicit disposable emulator target")
+    get = lambda prop: adb.shell("getprop", prop)
+    if get("ro.kernel.qemu") != "1" or get("ro.hardware") not in ("ranchu", "goldfish"):
+        raise RuntimeError("Refusing device without Android Emulator hardware markers")
+    if get("ro.build.version.sdk") != "28" or get("sys.boot_completed") != "1":
+        raise RuntimeError("Booted API 28 emulator required")
+    features = adb.shell("pm", "list", "features")
+    if not any(x in features.splitlines() for x in
+               ("feature:android.software.leanback", "feature:android.hardware.type.television")):
+        raise RuntimeError("Official Android TV emulator required")
+    # Do not silently overwrite an existing launcher even on an emulator.
+    if adb.shell("pm", "path", PACKAGE, check=False):
+        raise RuntimeError("Launcher already installed; start a fresh disposable emulator")
+
+
+def parse_start_ms(output):
+    match = re.search(r"(?m)^TotalTime:\s*(\d+)\s*$", output)
+    if not match or not re.search(r"(?m)^Status:\s*ok\s*$", output):
+        raise RuntimeError("am start -W did not report a drawn activity and TotalTime")
+    return int(match.group(1))
+
+
+def parse_pss_kib(output):
+    # Android 9 uses a TOTAL row; later versions may print TOTAL PSS instead.
+    match = re.search(r"(?m)^\s*TOTAL PSS:\s*(\d+)", output)
+    if not match:
+        match = re.search(r"(?m)^\s*TOTAL\s+(\d+)(?:\s|$)", output)
+    return int(match.group(1)) if match else None
+
+
+def parse_gfx(output):
+    def metric(name):
+        match = re.search(r"(?m)^\s*" + name + r":\s*(\d+)", output)
+        return int(match.group(1)) if match else None
+
+    frames, jank = metric("Total frames rendered"), metric("Janky frames")
+    return {
+        "idle_frames": frames,
+        "idle_janky_frames": jank,
+        "idle_jank_percent": 100.0*jank/frames if frames and jank is not None else None,
+        "idle_frame_p50_ms": metric("50th percentile"),
+        "idle_frame_p95_ms": metric("95th percentile"),
+    }
+
+
+def parse_cpu_ticks(raw):
+    # /proc/PID/stat's comm may contain a space or parenthesis.
+    try:
+        tail = raw[raw.rindex(")") + 1:].split()
+        # Fields 14 and 15 are utime/stime; tail starts at field 3.
+        return int(tail[11]) + int(tail[12])
+    except (ValueError, IndexError):
+        return None
+
+
+def wait_focus(adb, target, timeout=15):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        windows = adb.shell("dumpsys", "window")
+        focus = re.search(r"(?m)^\s*mCurrentFocus\s*=\s*(.+)", windows)
+        if focus and target in focus.group(1):
+            return
+        time.sleep(.15)
+    raise RuntimeError(f"Actual focus did not return to {target}")
+
+
+def seed_preferences(adb, enabled, mode):
+    adb.shell("am", "force-stop", PACKAGE)
+    adb.shell("run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
+    value = "true" if enabled else "false"
+    xml = f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>
+<string name="app_lang">en</string><string name="performance_mode">{mode}</string><string name="home_layout">cinematic</string>
+<boolean name="receiver_install_asked_v1" value="true"/><boolean name="di_permission_prompted_v1" value="true"/>
+<boolean name="show_clock" value="true"/><boolean name="show_weather" value="false"/>
+<boolean name="show_wifi" value="false"/><boolean name="show_control_panel" value="true"/>
+<boolean name="new_year_garland" value="{value}"/><boolean name="new_year_tree" value="{value}"/>
+<boolean name="ambient_on" value="false"/>
+</map>""".encode()
+    adb.shell("run-as", PACKAGE, "sh", "-c", "'cat > " + PREF + "'", data=xml)
+
+
+def start_cold(adb):
+    adb.shell("am", "force-stop", PACKAGE)
+    output = adb.shell("am", "start", "-W", "-n", COMPONENT)
+    start_ms = parse_start_ms(output)
+    wait_focus(adb, PACKAGE)
+    return start_ms
+
+
+def measure_once(adb, idle_seconds):
+    cold = start_cold(adb)
+    # Let the wallpaper decode and any initialization settle before the warm HOME trial.
+    time.sleep(2)
+    original_pid = adb.shell("pidof", PACKAGE)
+    if not original_pid.isdigit():
+        raise RuntimeError("Expected one launcher process")
+
+    adb.shell("am", "start", "-W", "-a", "android.settings.SETTINGS")
+    wait_focus(adb, "settings")
+    started = time.monotonic()
+    adb.shell("input", "keyevent", "3")  # actual HOME, not an explicit launcher start
+    wait_focus(adb, PACKAGE)
+    home_ms = round((time.monotonic() - started) * 1000, 1)
+    if adb.shell("pidof", PACKAGE) != original_pid:
+        raise RuntimeError("Warm HOME restarted the launcher; not a warm sample")
+
+    time.sleep(1)
+    adb.shell("dumpsys", "gfxinfo", PACKAGE, "reset")
+    before = parse_cpu_ticks(adb.shell("cat", f"/proc/{original_pid}/stat", check=False))
+    idle_start = time.monotonic()
+    time.sleep(idle_seconds)
+    after = parse_cpu_ticks(adb.shell("cat", f"/proc/{original_pid}/stat", check=False))
+    elapsed = time.monotonic() - idle_start
+    if adb.shell("pidof", PACKAGE) != original_pid:
+        raise RuntimeError("Launcher process changed during idle measurement")
+    gfx = parse_gfx(adb.shell("dumpsys", "gfxinfo", PACKAGE))
+    pss = parse_pss_kib(adb.shell("dumpsys", "meminfo", PACKAGE))
+    return {"cold_start_am_total_ms": cold, "home_focus_roundtrip_ms": home_ms,
+            "idle_seconds_actual": round(elapsed, 2),
+            "idle_cpu_ticks_per_sec": round((after-before)/elapsed, 2)
+                if before is not None and after is not None and after >= before else None,
+            "settled_pss_kib": pss, **gfx}
+
+
+def run_case(adb, apk, enabled, mode, iterations, idle_seconds):
+    installed = adb.command("install", str(apk))
+    if "Success" not in installed:
+        raise RuntimeError("Debug APK installation did not succeed")
+    try:
+        seed_preferences(adb, enabled, mode)
+        # Platform home registration only on the confirmed disposable emulator.
+        adb.shell("cmd", "package", "set-home-activity", "--user", "0", COMPONENT)
+        resolved = adb.shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
+                             "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
+        if not any(line.startswith(PACKAGE + "/") for line in resolved.splitlines()):
+            raise RuntimeError("Real default HOME was not established; no warm-home result")
+        start_cold(adb)  # discard first run with migrations/onboarding
+        time.sleep(2)
+        return [measure_once(adb, idle_seconds) for _ in range(iterations)]
+    finally:
+        adb.command("uninstall", PACKAGE)
+
+
+def medians(samples):
+    return {key: statistics.median(values) if values else None
+            for key in samples[0]
+            for values in [[sample[key] for sample in samples if sample[key] is not None]]}
+
+
+def checksum(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024*1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serial", required=True, help="Explicit emulator-NNNN serial")
+    parser.add_argument("--disposable-emulator", action="store_true", help="Confirm fresh emulator may be changed")
+    parser.add_argument("--baseline-apk", type=Path, required=True)
+    parser.add_argument("--candidate-apk", type=Path, required=True)
+    parser.add_argument("--iterations", type=int, default=5)
+    parser.add_argument("--idle-seconds", type=float, default=8)
+    parser.add_argument("--mode", choices=("lite", "balanced", "ultra"), default="lite")
+    args = parser.parse_args()
+    if args.iterations < 3 or args.idle_seconds < 3:
+        parser.error("Use at least three samples and three idle seconds")
+    apks = {"baseline": args.baseline_apk, "candidate": args.candidate_apk}
+    if not all(path.is_file() for path in apks.values()):
+        parser.error("Both debug APKs must exist")
+    hashes = {name: checksum(path) for name, path in apks.items()}
+    if hashes["baseline"] == hashes["candidate"]:
+        parser.error("Baseline and candidate APK are identical")
+    adb = Adb(args.serial)
+    require_disposable(adb, args.disposable_emulator)
+    report = {"scope": "disposable Android TV API 28 emulator; not physical TV",
+              "mode": args.mode, "wm_size": adb.shell("wm", "size"),
+              "wm_density": adb.shell("wm", "density"), "apk_sha256": hashes, "cases": {}}
+    # Reverse version order for the second scenario. Separate APK installs keep app state
+    # identical; this still is not a controlled physical-device comparison.
+    for enabled, labels in [(False, ("baseline", "candidate")), (True, ("candidate", "baseline"))]:
+        case = {}
+        for label in labels:
+            samples = run_case(adb, apks[label], enabled, args.mode, args.iterations, args.idle_seconds)
+            case[label] = {"samples": samples, "median": medians(samples)}
+        report["cases"]["festive_on" if enabled else "festive_off"] = case
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

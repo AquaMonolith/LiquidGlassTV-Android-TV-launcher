@@ -697,9 +697,7 @@ public class MainActivity extends Activity {
         showPostUpdateInitialization();
         loadAppsAsync(this::finishPostUpdateInitialization);
         applyHomeStyle();
-        ensureGarland();
         applyGarland();
-        ensureTree();
         applyTree();
 
         settingsButton.setOnClickListener(new View.OnClickListener() {
@@ -882,8 +880,8 @@ public class MainActivity extends Activity {
     }
 
     
-    private void ensureGarland() {
-        if (garlandView != null || !(rootView instanceof FrameLayout)) return;
+    private GarlandView createGarland() {
+        if (!(rootView instanceof FrameLayout)) return null;
         FrameLayout root = (FrameLayout) rootView;
         GarlandView g = new GarlandView(this);
         FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(
@@ -892,20 +890,20 @@ public class MainActivity extends Activity {
         // Behind the whole live UI container, not over greeting, clock or controls.
         int uiIndex = root.indexOfChild(uiSafeContainer);
         int wallpaperIndex = root.indexOfChild(staticWallpaperView);
-        root.addView(g, uiIndex >= 0 ? uiIndex : Math.max(0, wallpaperIndex + 1), glp);
-        garlandView = g;
+        // Keep the original garland-before-tree draw order when the tree was enabled first.
+        int treeIndex = treeView != null ? root.indexOfChild(treeView) : -1;
+        root.addView(g, uiIndex >= 0 ? (treeIndex >= 0 ? Math.min(uiIndex, treeIndex) : uiIndex)
+                : Math.max(0, wallpaperIndex + 1), glp);
+        return g;
     }
 
     private void applyGarland() {
-        if (garlandView == null) return;
-        boolean on = visualBoolean(KEY_GARLAND, true);
-        garlandView.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on && canRunHomeEffects()) garlandView.start();
-        else garlandView.stop();
+        garlandView = FestiveLayerState.apply(garlandView, visualBoolean(KEY_GARLAND, true),
+                canRunHomeEffects(), this::createGarland);
     }
 
-    private void ensureTree() {
-        if (treeView != null || !(rootView instanceof FrameLayout)) return;
+    private TreeView createTree() {
+        if (!(rootView instanceof FrameLayout)) return null;
         FrameLayout root = (FrameLayout) rootView;
         TreeView tv = new TreeView(this);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dpToPx(238), dpToPx(322));
@@ -916,15 +914,12 @@ public class MainActivity extends Activity {
         int uiIndex = root.indexOfChild(uiSafeContainer);
         int wallpaperIndex = root.indexOfChild(staticWallpaperView);
         root.addView(tv, uiIndex >= 0 ? uiIndex : Math.max(0, wallpaperIndex + 1), lp);
-        treeView = tv;
+        return tv;
     }
 
     private void applyTree() {
-        if (treeView == null) return;
-        boolean on = visualBoolean(KEY_TREE, true);
-        treeView.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on && canRunHomeEffects()) treeView.start();
-        else treeView.stop();
+        treeView = FestiveLayerState.apply(treeView, visualBoolean(KEY_TREE, true),
+                canRunHomeEffects(), this::createTree);
     }
 
     

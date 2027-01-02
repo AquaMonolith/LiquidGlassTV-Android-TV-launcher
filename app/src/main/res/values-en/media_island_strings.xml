@@ -47,4 +47,6 @@
     <string name="di_diag_selection_after">Selection changed after collection. Newly selected apps were not collected; deselected app observations were erased. Start again for the current selection.</string>
     <string name="di_diag_no_apps_report">No selected apps remain in this report.</string>
     <string name="di_diag_app_added">Selected after collection began.</string>
+    <string name="di_diag_item_evidence">Evidence: media ID: %1$s · Active queue ID: %2$s · Exact queue item title: %3$s · No state: %4$s · NONE: %5$s</string>
+    <string name="di_diag_terminal_title">Late title without playback: accepted: %1$s · No recent opening/playback: %2$s · No matching ID: %3$s · Conflicting IDs: %4$s</string>
 </resources>

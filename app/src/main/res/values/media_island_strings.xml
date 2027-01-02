@@ -47,4 +47,6 @@
     <string name="di_diag_selection_after">Выбор изменился после сбора. Новые приложения не учитывались, данные исключённых удалены. Запустите новый сбор для текущего выбора.</string>
     <string name="di_diag_no_apps_report">В отчёте не осталось выбранных приложений.</string>
     <string name="di_diag_app_added">Выбрано после начала сбора.</string>
+    <string name="di_diag_item_evidence">Признаки: ID медиа: %1$s · ID очереди: %2$s · Название точного элемента очереди: %3$s · Нет состояния: %4$s · NONE: %5$s</string>
+    <string name="di_diag_terminal_title">Позднее название без состояния: принято: %1$s · Нет недавнего открытия/воспроизведения: %2$s · Нет совпадающего ID: %3$s · Конфликт ID: %4$s</string>
 </resources>

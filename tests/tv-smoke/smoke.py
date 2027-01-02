@@ -618,7 +618,12 @@ def check_delayed_title_history():
     adb("shell", "am", "force-stop", FIXTURE)
     for mode, expected in (("zero", "Smoke Late Zero"), ("unknown", "Smoke Late Unknown"),
                            ("brief", "Smoke Brief Paused"), ("conflict", "Smoke Brief Paused"),
-                           ("display", "Smoke Real Title"), ("generic", "Smoke Real Title")):
+                           ("display", "Smoke Real Title"), ("generic", "Smoke Real Title"),
+                           ("none", "Smoke Terminal NONE"), ("null", "Smoke Terminal Null"),
+                           ("none-detached", "Smoke Terminal Detached"),
+                           ("none-conflict", "Smoke Terminal Detached"),
+                           ("none-missing", "Smoke Terminal Detached"),
+                           ("terminal-only", "Smoke Terminal Detached")):
         shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity", "--es", "late_mode", mode)
         wait_input_focus(FIXTURE)
         if mode == "brief":
@@ -627,6 +632,10 @@ def check_delayed_title_history():
             # Framework's summary favors DISPLAY_TITLE; launcher must distinguish the
             # real TITLE in display mode and never save the app-label-only generic mode.
             wait_fixture_state(2, "TV smoke player")
+        elif mode.startswith("none") or mode == "null":
+            wait_fixture_state(3, "TV smoke player")
+        elif mode == "terminal-only":
+            wait_fixture_state(0, "Smoke Unobserved Terminal")
         key(3, FIXTURE)
         wait_input_focus()
         # The service emits real delayed metadata and releases the session itself.
@@ -647,8 +656,11 @@ def check_delayed_title_history():
         saved = json.loads(read_pref("shared_prefs/local_media_history_v1.xml", "last") or "{}")
         assert saved.get("package") == FIXTURE and saved.get("title") == expected and saved.get("position") == -1, \
             "Late title was not saved as genuine title-only history"
+        if mode.startswith("none") or mode in ("null", "terminal-only"):
+            assert saved.get("duration") == -1 and not saved.get("artwork"), \
+                "An idle terminal title must not borrow a timeline or artwork"
         adb("shell", "am", "force-stop", FIXTURE)
-    print("PASS: delayed and briefly visible paused real titles, generic display fallback, conflicting/app-only items rejected", flush=True)
+    print("PASS: delayed/brief paused titles and terminal NONE/null title-only, detached callback, conflicting/missing IDs and new-token reuse rejected", flush=True)
 
 
 CATALOG_FIXTURE = "com.liquidglasstv.catalogfixture"

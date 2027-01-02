@@ -86,8 +86,8 @@ public class MediaIslandListener extends NotificationListenerService {
         private final Context context;
         private boolean detached;
         private State lastObserved;
-        private PlaybackState lastPlayback;
         private long titlelessMovingAt = -1;
+        private long titlelessOpenedAt = -1;
         private String titlelessMovingId = "";
         private long titlelessMovingQueueId = -1;
         // A different terminal item must not become history by borrowing an
@@ -110,34 +110,23 @@ public class MediaIslandListener extends NotificationListenerService {
                 @Override public void onMetadataChanged(MediaMetadata metadata) {
                     if (detached) return;
                     PlaybackState playback = safePlayback(controller);
-                    // Metadata is an actual callback from this session. If the controller has
-                    // already vanished, the last real playing state supplies evidence only;
-                    // a possibly different old item's position is never attached to the new title.
-                    if (playback == null && lastPlayback != null && MediaTimeline.moving(lastPlayback.getState())) {
-                        capture(lastPlayback, metadata, false);
-                    } else {
-                        notePlaybackState(playback);
-                        capture(playback != null ? playback : lastPlayback, metadata, playback != null);
-                    }
+                    // Do not substitute an old PLAYING state for a null current state.
+                    // A terminal title-only sample must re-prove the same item below.
+                    capture(playback, metadata, playback != null);
                     refreshNow(context);
                 }
                 @Override public void onQueueChanged(List<MediaSession.QueueItem> queue) {
                     if (detached) return;
                     PlaybackState playback = safePlayback(controller);
-                    if (playback == null && lastPlayback != null && MediaTimeline.moving(lastPlayback.getState())) {
-                        capture(lastPlayback, safeMetadata(controller), false, queue);
-                    } else {
-                        notePlaybackState(playback);
-                        capture(playback != null ? playback : lastPlayback, safeMetadata(controller), playback != null, queue);
-                    }
+                    capture(playback, safeMetadata(controller), playback != null, queue);
                     refreshNow(context);
                 }
                 @Override public void onSessionDestroyed() {
                     if (detached) return;
                     // The last real metadata can arrive with the terminal callback. Only
                     // the bounded, exact-item evidence path may capture a missing title.
-                    if (titlelessMovingAt >= 0 && lastPlayback != null)
-                        capture(lastPlayback, safeMetadata(controller), false);
+                    if (hasTitlelessEvidence())
+                        capture(safePlayback(controller), safeMetadata(controller), false);
                     // Persist the last observed sample, not extrapolated playback after the player vanished.
                     if (lastObserved != null) persist(context, lastObserved, true, false);
                     MediaSession.Token token = controller.getSessionToken();
@@ -154,28 +143,61 @@ public class MediaIslandListener extends NotificationListenerService {
 
         void capture(PlaybackState playback, MediaMetadata metadata, boolean positionVerified,
                      List<MediaSession.QueueItem> observedQueue) {
+            capture(playback, metadata, positionVerified, observedQueue, true);
+        }
+
+        void captureFromQuery(PlaybackState playback, MediaMetadata metadata, boolean positionVerified) {
+            capture(playback, metadata, positionVerified, null, false);
+        }
+
+        private void capture(PlaybackState playback, MediaMetadata metadata, boolean positionVerified,
+                             List<MediaSession.QueueItem> observedQueue, boolean fromCallback) {
             if (detached || !hasNotificationAccess(context)) return;
             try {
-                if (!MediaHistoryStore.selected(context).contains(controller.getPackageName())) return;
-                if (MediaDiagnostics.recording()) {
-                    String pkg = controller.getPackageName();
-                    MediaDiagnostics.callback(pkg, playback);
-                    noteDiagnosticMetadata(pkg, metadata, false);
-                }
-                if (positionVerified) notePlaybackState(playback);
-                State sample = readState(controller, playback, metadata, true, true, observedQueue);
-                if (sample == null) return;
-                if (sample.title.isEmpty()) {
-                    noteTitlelessMoving(sample, playback.getActiveQueueItemId());
+                String pkg = controller.getPackageName();
+                if (!MediaHistoryStore.selected(context).contains(pkg)) {
+                    clearHistoryEvidence();
                     return;
                 }
+                if (MediaDiagnostics.recording()) {
+                    if (fromCallback) MediaDiagnostics.callback(pkg, playback);
+                    noteDiagnosticMetadata(pkg, metadata, false);
+                    noteDiagnosticEvidence(pkg, playback, metadata, false);
+                }
+                if (positionVerified) notePlaybackState(playback);
+                boolean noPlayback = playback == null || playback.getState() == PlaybackState.STATE_NONE;
+                State sample = readState(controller, playback, metadata, !noPlayback, true, observedQueue, noPlayback);
+                if (sample == null) return;
                 MediaHistoryStore.OpenedApp opened = MediaHistoryStore.readOpened(context);
-                long queueId = playback.getActiveQueueItemId();
+                long queueId = playback == null ? MediaSession.QueueItem.UNKNOWN_ID : playback.getActiveQueueItemId();
                 boolean sameOpenedApp = opened != null && opened.packageName.equals(sample.packageName);
+                if (noPlayback) {
+                    if (sample.title.isEmpty()) return;
+                    MediaTimeline.TerminalTitleDecision decision = rejectedTerminalTransition
+                            ? MediaTimeline.TerminalTitleDecision.CONFLICTING_IDENTITY
+                            : MediaTimeline.terminalTitleDecision(true, true, titlelessOpenedAt,
+                                    sameOpenedApp ? opened.seenAt : -1,
+                                    titlelessMovingAt, SystemClock.elapsedRealtime(),
+                                    titlelessMovingId, sample.mediaId, titlelessMovingQueueId, queueId);
+                    if (MediaDiagnostics.recording()) MediaDiagnostics.terminalTitle(pkg, decision);
+                    if (decision == MediaTimeline.TerminalTitleDecision.CONFLICTING_IDENTITY)
+                        rejectedTerminalTransition = true;
+                    if (decision != MediaTimeline.TerminalTitleDecision.ACCEPT) return;
+                    // readState's terminal-only result carries neither position, duration,
+                    // playback actions nor artwork. Consume the same-item evidence once.
+                    clearTitlelessMoving();
+                    captureState(sample, true, true);
+                    return;
+                }
+                if (sample.title.isEmpty()) {
+                    if (positionVerified) noteTitlelessMoving(sample, queueId, opened);
+                    return;
+                }
                 if (!positionVerified && sample.playing
-                        && !(sameOpenedApp && (MediaTimeline.recentExactItem(
+                        && !(sameOpenedApp && ((titlelessOpenedAt == opened.seenAt
+                                && MediaTimeline.recentExactItem(
                                 titlelessMovingAt, SystemClock.elapsedRealtime(), titlelessMovingId,
-                                sample.mediaId, titlelessMovingQueueId, queueId)
+                                sample.mediaId, titlelessMovingQueueId, queueId))
                             || (lastObserved != null && MediaTimeline.sameExactItem(lastObserved.mediaId,
                                 sample.mediaId, -1, -1))))) return;
                 boolean terminalIdentityAllowed = sample.playing || allowPausedTitle(sample, queueId);
@@ -183,6 +205,7 @@ public class MediaIslandListener extends NotificationListenerService {
                         sample.playbackState, sameOpenedApp, !missing && positionVerified)
                         && terminalIdentityAllowed;
                 boolean lateTitle = !sample.playing && terminalIdentityAllowed
+                        && sameOpenedApp && titlelessOpenedAt == opened.seenAt
                         && (!positionVerified || sample.position <= 0)
                         && MediaTimeline.canCaptureLateTitle(true,
                         sameOpenedApp, true, sample.playbackState, titlelessMovingAt, SystemClock.elapsedRealtime(),
@@ -199,10 +222,12 @@ public class MediaIslandListener extends NotificationListenerService {
 
         void notePlaybackState(PlaybackState playback) {
             if (playback == null) return;
-            lastPlayback = playback;
             int state = playback.getState();
+            // Idle/NONE is a common terminal handoff. Retain the same-token
+            // titleless item for its original bounded window, never indefinitely.
             if (!MediaTimeline.moving(state) && state != PlaybackState.STATE_PAUSED
-                    && state != PlaybackState.STATE_STOPPED) clearTitlelessMoving();
+                    && state != PlaybackState.STATE_STOPPED && state != PlaybackState.STATE_NONE)
+                clearTitlelessMoving();
         }
 
         boolean allowPausedTitle(State sample, long queueId) {
@@ -215,10 +240,16 @@ public class MediaIslandListener extends NotificationListenerService {
             return true;
         }
 
-        void noteTitlelessMoving(State sample, long queueId) {
-            if (sample != null && sample.playing && sample.title.isEmpty()) {
+        void noteTitlelessMoving(State sample, long queueId, MediaHistoryStore.OpenedApp opened) {
+            if (!missing && sample != null && sample.playing && sample.title.isEmpty()) {
+                if (opened == null || !opened.packageName.equals(sample.packageName)
+                        || sample.seenAt < opened.seenAt) {
+                    clearTitlelessMoving();
+                    return;
+                }
                 rejectedTerminalTransition = false;
                 titlelessMovingAt = SystemClock.elapsedRealtime();
+                titlelessOpenedAt = opened.seenAt;
                 titlelessMovingId = sample.mediaId;
                 titlelessMovingQueueId = queueId;
             }
@@ -226,6 +257,7 @@ public class MediaIslandListener extends NotificationListenerService {
 
         private void clearTitlelessMoving() {
             titlelessMovingAt = -1;
+            titlelessOpenedAt = -1;
             titlelessMovingId = "";
             titlelessMovingQueueId = -1;
         }
@@ -265,12 +297,14 @@ public class MediaIslandListener extends NotificationListenerService {
                 persist(context, sample, changed, liveSample, titleOnlyEvidence);
             } catch (RuntimeException invalid) {}
         }
-        void detach() {
-            detached = true;
+        void clearHistoryEvidence() {
             lastObserved = null;
-            lastPlayback = null;
             clearTitlelessMoving();
             rejectedTerminalTransition = false;
+        }
+        void detach() {
+            detached = true;
+            clearHistoryEvidence();
             try { controller.unregisterCallback(callback); } catch (RuntimeException ignored) {}
         }
     }
@@ -545,6 +579,19 @@ public class MediaIslandListener extends NotificationListenerService {
                     // it is absent from UI/control selection throughout.
                     observer.missing = true;
                     int generation = ++observer.presenceGeneration;
+                    if (observer.hasTitlelessEvidence()) {
+                        // One bounded same-token probe if the OEM drops the callback with Home.
+                        // It is not a new active session and cannot supply inferred progress.
+                        MAIN.postDelayed(() -> {
+                            if (observer.missing && generation == observer.presenceGeneration
+                                    && observers.get(token) == observer && observer.hasTitlelessEvidence()
+                                    && !destroyedTokens.contains(token)) {
+                                observer.captureFromQuery(safePlayback(observer.controller),
+                                        safeMetadata(observer.controller), false);
+                                refreshNow(context);
+                            }
+                        }, 450L);
+                    }
                     MAIN.postDelayed(() -> {
                         if (observer.missing && generation == observer.presenceGeneration
                                 && observers.get(token) == observer) {
@@ -602,6 +649,18 @@ public class MediaIslandListener extends NotificationListenerService {
         }
     }
 
+    private static void noteDiagnosticEvidence(String pkg, PlaybackState playback,
+                                               MediaMetadata metadata, boolean exactQueueTitle) {
+        if (!MediaDiagnostics.recording()) return;
+        try {
+            MediaDiagnostics.evidence(pkg, playback == null,
+                    playback != null && playback.getState() == PlaybackState.STATE_NONE,
+                    !text(metadata, MediaMetadata.METADATA_KEY_MEDIA_ID).isEmpty(),
+                    playback != null && playback.getActiveQueueItemId() != MediaSession.QueueItem.UNKNOWN_ID,
+                    exactQueueTitle);
+        } catch (RuntimeException ignored) {}
+    }
+
     public static String diagnosticsReport(Context context) {
         return MediaDiagnostics.report(context, hasNotificationAccess(context), serviceConnected);
     }
@@ -618,11 +677,18 @@ public class MediaIslandListener extends NotificationListenerService {
     private static State readState(MediaController controller, PlaybackState ps, MediaMetadata metadata,
                                    boolean artwork, boolean allowResumePoint,
                                    List<MediaSession.QueueItem> observedQueue) {
+        return readState(controller, ps, metadata, artwork, allowResumePoint, observedQueue, false);
+    }
+
+    private static State readState(MediaController controller, PlaybackState ps, MediaMetadata metadata,
+                                   boolean artwork, boolean allowResumePoint,
+                                   List<MediaSession.QueueItem> observedQueue, boolean allowTerminalTitle) {
         try {
-            if (ps == null || (!MediaTimeline.validState(ps.getState())
-                    && !(allowResumePoint && ps.getState() == PlaybackState.STATE_STOPPED))) return null;
-            boolean playing = MediaTimeline.moving(ps.getState());
-            boolean buffering = ps.getState() == PlaybackState.STATE_BUFFERING || ps.getState() == PlaybackState.STATE_CONNECTING;
+            boolean terminal = allowTerminalTitle && (ps == null || ps.getState() == PlaybackState.STATE_NONE);
+            if (!terminal && (ps == null || (!MediaTimeline.validState(ps.getState())
+                    && !(allowResumePoint && ps.getState() == PlaybackState.STATE_STOPPED)))) return null;
+            boolean playing = !terminal && MediaTimeline.moving(ps.getState());
+            boolean buffering = !terminal && (ps.getState() == PlaybackState.STATE_BUFFERING || ps.getState() == PlaybackState.STATE_CONNECTING);
             String pkg = controller.getPackageName();
             String appLabel = MediaHistoryStore.appLabel(appContext, pkg);
             String displayTitle = text(metadata, MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
@@ -643,8 +709,17 @@ public class MediaIslandListener extends NotificationListenerService {
                 artist = text(queued.getSubtitle());
                 id = text(queued.getMediaId());
             }
-            if (MediaDiagnostics.recording() && appContext != null && MediaHistoryStore.selected(appContext).contains(pkg))
+            if (MediaDiagnostics.recording() && appContext != null && MediaHistoryStore.selected(appContext).contains(pkg)) {
                 noteDiagnosticMetadata(pkg, metadata, queued != null && !title.isEmpty());
+                noteDiagnosticEvidence(pkg, ps, metadata, queued != null && !title.isEmpty());
+            }
+            if (terminal) {
+                if (title.isEmpty()) return null;
+                // This path is only for the owning selected observer. A genuine
+                // terminal title is not proof of position or currently active playback.
+                return new State(pkg, title, artist, id, null, false, false, 0,
+                        -1, -1, 0, 0, false, false, System.currentTimeMillis(), PlaybackState.STATE_NONE);
+            }
             Bitmap art = null;
             if (artwork) {
                 // If the title came from an exact active queue item, only use its own artwork.
@@ -682,6 +757,21 @@ public class MediaIslandListener extends NotificationListenerService {
         return state == null ? "" : state.packageName + "\n" + state.mediaId + "\n" + state.title;
     }
 
+    /** Deselecting an app erases observer-held history evidence even if it is still active. */
+    static void historyDeselected(String pkg) {
+        if (pkg == null) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN.post(() -> historyDeselected(pkg));
+            return;
+        }
+        clearedMedias.removeIf(identity -> identity.startsWith(pkg + "\n"));
+        for (Observer observer : observers.values()) {
+            try {
+                if (pkg.equals(observer.controller.getPackageName())) observer.clearHistoryEvidence();
+            } catch (RuntimeException ignored) {}
+        }
+    }
+
     /** Clearing a record while its track plays must not immediately recreate the same record. */
     public static void clearHistory(Context context) {
         clearedMedias.clear();
@@ -690,6 +780,7 @@ public class MediaIslandListener extends NotificationListenerService {
         for (Observer observer : observers.values()) {
             if (observer.lastObserved != null && clearedMedias.size() < 32)
                 clearedMedias.add(mediaIdentity(observer.lastObserved));
+            observer.clearHistoryEvidence();
         }
         MediaHistoryStore.clear(context);
         if (lastState != null && lastState.history) emit(null);
@@ -729,7 +820,8 @@ public class MediaIslandListener extends NotificationListenerService {
                 (state.playbackState == PlaybackState.STATE_PAUSED || state.playbackState == PlaybackState.STATE_STOPPED)
                         && state.position <= 0 ? -1
                         : (liveSample ? state.positionNow() : state.observedPosition()), state.duration,
-                liveSample ? System.currentTimeMillis() : state.seenAt, state.artwork, !sameMedia);
+                liveSample ? System.currentTimeMillis() : state.seenAt, state.artwork, !sameMedia,
+                state.playbackState == PlaybackState.STATE_NONE);
         lastSavedAt = now;
         if (MediaDiagnostics.recording()) {
             MediaHistoryStore.Record stored = MediaHistoryStore.read(context);
@@ -817,11 +909,19 @@ public class MediaIslandListener extends NotificationListenerService {
                         MediaDiagnostics.source(pkg, active, notification, !active && !notification,
                                 opened != null && opened.packageName.equals(pkg), ps);
                         noteDiagnosticMetadata(pkg, metadata, false);
+                        noteDiagnosticEvidence(pkg, ps, metadata, false);
                     } else if (opened != null && ps != null && MediaTimeline.validState(ps.getState())) {
                         MediaDiagnostics.foreignOwner();
                     }
                 }
-                if (ps == null) continue;
+                if (ps == null || ps.getState() == PlaybackState.STATE_NONE) {
+                    if (selected.contains(candidate.getPackageName())) {
+                        Observer observed = observers.get(candidate.getSessionToken());
+                        if (observed != null && observed.hasTitlelessEvidence())
+                            observed.captureFromQuery(ps, metadata, ps != null);
+                    }
+                    continue;
+                }
                 boolean local = false;
                 try {
                     MediaController.PlaybackInfo info = candidate.getPlaybackInfo();
@@ -837,9 +937,9 @@ public class MediaIslandListener extends NotificationListenerService {
                     State record = candidateState != null ? candidateState : readState(candidate, ps, metadata, false, true);
                     if (record != null) {
                         selectedMoving |= record.playing;
-                        if (observed != null && record.title.isEmpty()) observed.noteTitlelessMoving(record, ps.getActiveQueueItemId());
+                        if (observed != null && record.title.isEmpty()) observed.noteTitlelessMoving(record, ps.getActiveQueueItemId(), opened);
                         else if (observed != null && observed.hasTitlelessEvidence() && !record.playing)
-                            observed.capture(ps, metadata, true);
+                            observed.captureFromQuery(ps, metadata, true);
                         boolean sameOpened = opened != null && opened.packageName.equals(record.packageName);
                         boolean sameRecorded = old != null && old.packageName.equals(record.packageName)
                                 && old.title.equals(record.title) && old.mediaId.equals(record.mediaId);
