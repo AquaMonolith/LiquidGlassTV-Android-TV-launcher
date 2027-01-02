@@ -146,6 +146,142 @@ public class LocalWifiAdbTest {
             peer.get(10,TimeUnit.SECONDS);
         }finally{e.shutdownNow();}
     }
+    @Test public void invalidPeerInputClearsOwnedPairingBytesBeforeTls()throws Exception{
+        byte[] code=LocalWifiAdb.bytes("123456");
+        try{LocalWifiAdb.exchange(null,code,true,new byte[1]);fail("Invalid peer accepted");}catch(IOException expected){}
+        assertArrayEquals(new byte[6],code);
+    }
+    @Test public void preCancelledPairingNeverOpensSocketAndClearsCode()throws Exception{
+        try(ServerSocket pairing=listener();LocalWifiAdb.Cancellation cancel=new LocalWifiAdb.Cancellation()){
+            cancel.close();char[] code="123456".toCharArray();
+            try{LocalWifiAdb.pair(pairing.getLocalPort(),code,client,publicKey,cancel);fail("Cancelled pairing");}catch(IOException expected){}
+            assertArrayEquals(new char[6],code);
+            pairing.setSoTimeout(200);
+            try{pairing.accept();fail("Cancelled scope opened a socket");}catch(SocketTimeoutException expected){}
+        }
+    }
+    @Test public void cancelPairingDuringRawTlsHandshakeClearsCodePromptly()throws Exception{
+        ExecutorService e=Executors.newFixedThreadPool(2);
+        CountDownLatch reached=new CountDownLatch(1);
+        try(ServerSocket pairing=listener();LocalWifiAdb.Cancellation cancel=new LocalWifiAdb.Cancellation()){
+            Future<?> peer=e.submit(()->{
+                try(Socket raw=pairing.accept()){
+                    raw.setSoTimeout(3000);assertTrue(raw.getInputStream().read()>=0);reached.countDown();
+                    while(raw.getInputStream().read()!=-1){} // The peer never completes its handshake.
+                }catch(IOException expected){}
+            });
+            char[] code="123456".toCharArray();
+            Future<?> worker=e.submit(()->{try{LocalWifiAdb.pair(pairing.getLocalPort(),code,client,publicKey,cancel);fail("Cancelled handshake succeeded");}catch(Exception expected){}});
+            assertTrue(reached.await(5,TimeUnit.SECONDS));
+            assertArrayEquals(new char[6],code); // cleared before network I/O
+            cancel.close();worker.get(2,TimeUnit.SECONDS);peer.get(2,TimeUnit.SECONDS);
+        }finally{e.shutdownNow();}
+    }
+    @Test public void cancelPairingDuringSpakeExchangeClosesLayeredSocket()throws Exception{
+        ExecutorService e=Executors.newFixedThreadPool(2);
+        CountDownLatch reached=new CountDownLatch(1);
+        try(ServerSocket pairing=listener();LocalWifiAdb.Cancellation cancel=new LocalWifiAdb.Cancellation()){
+            Future<?> peer=e.submit(()->{
+                try(Socket raw=pairing.accept();SSLSocket tls=serverTls(raw,pairing.getLocalPort())){
+                    LocalWifiAdb.readPair(new DataInputStream(tls.getInputStream()),0,32);reached.countDown();
+                    try{assertEquals(-1,tls.getInputStream().read());}catch(IOException expected){}
+                }catch(Exception failure){throw new RuntimeException(failure);}
+            });
+            char[] code="123456".toCharArray();
+            Future<?> worker=e.submit(()->{try{LocalWifiAdb.pair(pairing.getLocalPort(),code,client,publicKey,cancel);fail("Cancelled exchange succeeded");}catch(Exception expected){}});
+            assertTrue(reached.await(5,TimeUnit.SECONDS));assertArrayEquals(new char[6],code);
+            cancel.close();worker.get(2,TimeUnit.SECONDS);peer.get(2,TimeUnit.SECONDS);
+        }finally{e.shutdownNow();}
+    }
+    @Test public void closeDuringStlsAndDuringInventoryReadInterruptsWorker()throws Exception{
+        for(boolean encrypted:new boolean[]{false,true}){
+            ExecutorService e=Executors.newFixedThreadPool(2);CountDownLatch reached=new CountDownLatch(1);
+            try(LocalWifiAdb.Paired paired=pair(e);ServerSocket connect=listener()){
+                Future<?> peer=e.submit(()->{
+                    try(Socket raw=connect.accept()){
+                        raw.setSoTimeout(5000);
+                        if(encrypted){
+                            try(SSLSocket tls=openTls(raw,connect.getLocalPort())){
+                                assertEquals(LocalWifiAdb.OPEN,LocalWifiAdb.read(tls).cmd);reached.countDown();
+                                try{assertEquals(-1,tls.getInputStream().read());}catch(IOException expected){}
+                            }
+                        }else{
+                            assertEquals(LocalWifiAdb.CONNECT,LocalWifiAdb.read(raw).cmd);reached.countDown();
+                            assertEquals(-1,raw.getInputStream().read());
+                        }
+                    }catch(Exception failure){throw new RuntimeException(failure);}
+                });
+                Future<?> worker=e.submit(()->{try{paired.readInventory(connect.getLocalPort(),ID);fail("Cancelled inventory succeeded");}catch(Exception expected){}});
+                assertTrue(reached.await(5,TimeUnit.SECONDS));
+                // close() cannot wait for readInventory's old monitor any more.
+                ExecutorService closerThread=Executors.newSingleThreadExecutor();
+                try{closerThread.submit(paired::close).get(2,TimeUnit.SECONDS);}
+                finally{closerThread.shutdownNow();}
+                worker.get(2,TimeUnit.SECONDS);peer.get(2,TimeUnit.SECONDS);
+                try{paired.readInventory(connect.getLocalPort(),ID);fail("Cancelled paired scope reused");}catch(IOException expected){}
+            }finally{e.shutdownNow();}
+        }
+    }
+    @Test public void closeDuringStlsLayeredHandshakeInterruptsWorker()throws Exception{
+        ExecutorService e=Executors.newFixedThreadPool(2);CountDownLatch reached=new CountDownLatch(1);
+        try(LocalWifiAdb.Paired paired=pair(e);ServerSocket connect=listener()){
+            Future<?> peer=e.submit(()->{
+                try(Socket raw=connect.accept()){
+                    raw.setSoTimeout(5000);
+                    assertEquals(LocalWifiAdb.CONNECT,LocalWifiAdb.read(raw).cmd);
+                    LocalWifiAdb.send(raw,LocalWifiAdb.STLS,LocalWifiAdb.TLS_VERSION,0,new byte[0]);
+                    assertEquals(LocalWifiAdb.STLS,LocalWifiAdb.read(raw).cmd);
+                    assertTrue(raw.getInputStream().read()>=0);reached.countDown();
+                    while(raw.getInputStream().read()!=-1){} // hold TLS upgrade after STLS
+                }catch(IOException expected){}
+            });
+            Future<?> worker=e.submit(()->{try{paired.readInventory(connect.getLocalPort(),ID);fail("Cancelled upgrade succeeded");}catch(Exception expected){}});
+            assertTrue(reached.await(5,TimeUnit.SECONDS));
+            paired.close();worker.get(2,TimeUnit.SECONDS);peer.get(2,TimeUnit.SECONDS);
+            try{paired.readInventory(connect.getLocalPort(),ID);fail("Cancelled paired scope reused");}catch(IOException expected){}
+        }finally{e.shutdownNow();}
+    }
+    @Test public void absoluteTimeoutInterruptsDripFedSocketDespiteSoTimeout()throws Exception{
+        ExecutorService e=Executors.newSingleThreadExecutor();
+        try(ServerSocket listener=listener();LocalWifiAdb.Cancellation cancel=new LocalWifiAdb.Cancellation()){
+            Future<?> peer=e.submit(()->{
+                try(Socket raw=listener.accept()){
+                    for(int i=0;i<80;i++){raw.getOutputStream().write(1);raw.getOutputStream().flush();Thread.sleep(60);}
+                }catch(Exception expected){}
+            });
+            long start=System.nanoTime();Socket s=cancel.open(listener.getLocalPort(),400);
+            try(Socket active=s){
+                try{new DataInputStream(active.getInputStream()).readFully(new byte[64]);fail("Absolute timeout did not stop trickle");}
+                catch(IOException expected){}
+                assertTrue("Deadline must not reset per byte",System.nanoTime()-start<TimeUnit.SECONDS.toNanos(2));
+            }finally{cancel.release(s);}
+            peer.get(3,TimeUnit.SECONDS);
+            try{cancel.checkOpen();fail("Expired scope remained open");}catch(IOException expected){}
+        }finally{e.shutdownNow();}
+    }
+    @Test public void stalePairingSocketTimerCannotCloseReplacementDataSocket()throws Exception{
+        ExecutorService e=Executors.newFixedThreadPool(2);
+        try(ServerSocket first=listener();ServerSocket second=listener();LocalWifiAdb.Cancellation cancel=new LocalWifiAdb.Cancellation()){
+            Future<?> firstPeer=e.submit(()->{try(Socket raw=first.accept()){assertEquals(-1,raw.getInputStream().read());}catch(Exception failure){throw new RuntimeException(failure);}});
+            Socket previous=cancel.open(first.getLocalPort(),10000);previous.close();cancel.release(previous);firstPeer.get(2,TimeUnit.SECONDS);
+            Future<?> secondPeer=e.submit(()->{try(Socket raw=second.accept()){assertEquals(42,raw.getInputStream().read());raw.getOutputStream().write(43);raw.getOutputStream().flush();}catch(Exception failure){throw new RuntimeException(failure);}});
+            try(Socket replacement=cancel.open(second.getLocalPort(),10000)){
+                // Simulate the old deadline callback already queued during socket replacement.
+                cancel.expire(previous);cancel.checkOpen();
+                replacement.getOutputStream().write(42);replacement.getOutputStream().flush();
+                assertEquals(43,replacement.getInputStream().read());
+                secondPeer.get(2,TimeUnit.SECONDS);
+            }
+        }finally{e.shutdownNow();}
+    }
+    @Test public void scopeRejectsSecondPairAndInventoryClaim()throws Exception{
+        try(LocalWifiAdb.Cancellation cancel=new LocalWifiAdb.Cancellation()){
+            cancel.claimPair();
+            try{cancel.claimPair();fail("Reused pairing scope");}catch(IOException expected){}
+            cancel.paired();cancel.claimInventory();
+            try{cancel.claimInventory();fail("Reused inventory scope");}catch(IOException expected){}
+        }
+    }
     @Test public void protectionAndExactProfileAreReadOnly()throws Exception{
         assertTrue(Afmu0Profile.exact(ID));
         assertFalse(Afmu0Profile.exact(new LocalWifiAdb.Identity(ID.model,ID.device,ID.fingerprint+"x",34)));

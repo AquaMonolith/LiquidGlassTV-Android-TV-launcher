@@ -17,6 +17,9 @@ import java.nio.*;
 import java.nio.charset.StandardCharsets;
 import java.security.interfaces.RSAPublicKey;
 import java.util.*;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * EXPERIMENT ONLY: AOSP pairing + STLS stream, same-device loopback, read-only inventory.
@@ -29,6 +32,11 @@ final class LocalWifiAdb {
             OPEN=0x4e45504f, OKAY=0x59414b4f, WRTE=0x45545257, CLOSE=0x45534c43;
     static final int VERSION=0x01000001, TLS_VERSION=0x01000000, MAX=4096, MAX_OUTPUT=262144;
     static final int PEER_SIZE=8192, ENCRYPTED_PEER_SIZE=PEER_SIZE+16;
+    static final long PAIR_TIMEOUT_MS=20000, INVENTORY_TIMEOUT_MS=30000;
+    private static final ScheduledThreadPoolExecutor DEADLINES=new ScheduledThreadPoolExecutor(1,r->{
+        Thread t=new Thread(r,"adb-wifi-deadline");t.setDaemon(true);return t;
+    });
+    static {DEADLINES.setRemoveOnCancelPolicy(true);}
     static final String CLIENT_NAME="adb pair client\0", SERVER_NAME="adb pair server\0";
     private LocalWifiAdb(){}
 
@@ -37,31 +45,110 @@ final class LocalWifiAdb {
     static void checkPort(int port)throws IOException{
         require(port>=1024&&port<=65535&&port!=5555,"Explicit system Wi-Fi debugging port required, no legacy 5555");
     }
-    static SSLSocket upgrade(SSLContext context,Socket socket,int port)throws IOException{
-        SSLSocket tls=(SSLSocket)context.getSocketFactory().createSocket(socket,"127.0.0.1",port,true);
-        tls.setEnabledProtocols(new String[]{"TLSv1.3"});tls.setSoTimeout(5000);
-        tls.startHandshake();
-        require("TLSv1.3".equals(tls.getSession().getProtocol()),"TLS 1.3 required");
-        return tls;
+    /** A single session owns at most one explicit loopback socket. Closing it is irreversible. */
+    static final class Cancellation implements Closeable {
+        private Socket raw;
+        private SSLSocket tls;
+        private ScheduledFuture<?> timer;
+        private boolean cancelled,claimed,paired,inventoryClaimed;
+        synchronized void claimPair()throws IOException{
+            checkOpen();require(!claimed,"Pairing scope already used");claimed=true;
+        }
+        synchronized void paired()throws IOException{
+            checkOpen();require(claimed&&!paired&&raw==null,"Pairing incomplete");paired=true;
+        }
+        synchronized void claimInventory()throws IOException{
+            checkOpen();require(paired&&!inventoryClaimed,"Inventory scope already used");inventoryClaimed=true;
+        }
+        synchronized void checkOpen()throws IOException{require(!cancelled,"Pairing or inventory cancelled");}
+        Socket open(int port,long durationMs)throws IOException{
+            checkPort(port);require(durationMs>0,"Invalid timeout");
+            Socket socket=new Socket();
+            synchronized(this){
+                try{
+                    checkOpen();require(raw==null,"Another session socket is active");
+                    raw=socket;
+                    timer=DEADLINES.schedule(()->expire(socket),durationMs,TimeUnit.MILLISECONDS);
+                }catch(IOException|RuntimeException failure){
+                    // The newly allocated socket has not connected and cannot escape.
+                    closeQuiet(socket);if(raw==socket)raw=null;throw failure;
+                }
+            }
+            try{
+                socket.connect(new InetSocketAddress(LOOPBACK,port),2000);
+                socket.setSoTimeout(5000);checkOpen();
+                return socket;
+            }catch(IOException failure){release(socket);closeQuiet(socket);throw failure;}
+        }
+        void attachTls(Socket expected,SSLSocket layered)throws IOException{
+            synchronized(this){
+                if(!cancelled&&raw==expected){tls=layered;return;}
+            }
+            closeQuiet(layered);throw new IOException("Session socket cancelled");
+        }
+        synchronized void release(Socket expected){
+            if(raw!=expected)return; // A late cleanup must never affect the next socket.
+            raw=null;tls=null;if(timer!=null){timer.cancel(false);timer=null;}
+        }
+        // Package-private to verify stale-timer races in the disposable fixture.
+        void expire(Socket expected){cancel(expected);}
+        private void cancel(Socket expected){
+            Socket old;SSLSocket oldTls;
+            synchronized(this){
+                // An old timeout task must not cancel a later data socket.
+                if(expected!=null&&raw!=expected)return;
+                cancelled=true;old=raw;oldTls=tls;raw=null;tls=null;
+                if(timer!=null){timer.cancel(false);timer=null;}
+            }
+            // Close underlying transport first to interrupt connect/read/native TLS handshake.
+            closeQuiet(old);closeQuiet(oldTls);
+        }
+        private static void closeQuiet(Socket socket){
+            if(socket!=null)try{socket.close();}catch(IOException ignored){}
+        }
+        @Override public void close(){cancel(null);}
     }
-    static Socket local(int port)throws IOException{
-        checkPort(port);Socket socket=new Socket();
-        try{socket.connect(new InetSocketAddress(LOOPBACK,port),2000);socket.setSoTimeout(5000);return socket;}
-        catch(IOException e){socket.close();throw e;}
+    static SSLSocket upgrade(SSLContext context,Socket socket,int port,Cancellation cancellation)throws IOException{
+        SSLSocket tls=(SSLSocket)context.getSocketFactory().createSocket(socket,"127.0.0.1",port,true);
+        try{
+            cancellation.attachTls(socket,tls);
+            tls.setEnabledProtocols(new String[]{"TLSv1.3"});tls.setSoTimeout(5000);
+            // Do not resume a cached TLS session across pairing and the data transport.
+            Conscrypt.setUseSessionTickets(tls,false);
+            tls.startHandshake();
+            require("TLSv1.3".equals(tls.getSession().getProtocol()),"TLS 1.3 required");
+            cancellation.checkOpen();
+            return tls;
+        }catch(IOException|RuntimeException failure){
+            Cancellation.closeQuiet(tls);throw failure;
+        }
     }
     /** The caller supplies one ephemeral SSL context containing the same RSA identity as publicKey. */
     static Paired pair(int port,char[] code,SSLContext context,RSAPublicKey publicKey)throws Exception{
-        byte[] secret=new byte[6];
+        return pair(port,code,context,publicKey,new Cancellation());
+    }
+    /** Explicit caller-owned scope permits cancellation before the pairing operation returns. */
+    static Paired pair(int port,char[] code,SSLContext context,RSAPublicKey publicKey,Cancellation cancellation)throws Exception{
+        byte[] secret=new byte[6];boolean claimed=false,success=false;
         try{
+            Objects.requireNonNull(cancellation);cancellation.claimPair();claimed=true;
             require(code!=null&&code.length==6,"Six digit pairing code required");
             for(int i=0;i<6;i++){require(code[i]>='0'&&code[i]<='9',"Six digit pairing code required");secret[i]=(byte)code[i];}
-            try(Socket socket=local(port);SSLSocket tls=upgrade(context,socket,port)){
+            // Caller-provided code is no longer needed. Keep only the short-lived mutable byte copy.
+            Arrays.fill(code,'\0');
+            Socket owned=cancellation.open(port,PAIR_TIMEOUT_MS);
+            String guid;
+            try(Socket socket=owned;SSLSocket tls=upgrade(context,socket,port,cancellation)){
                 verifyClientIdentity(tls,publicKey);
                 byte[] info=exchange(tls,secret,true,clientPeer(publicKey));
-                String guid=readGuid(info);
-                return new Paired(context,guid,port,publicKey);
-            }
-        }finally{if(code!=null)Arrays.fill(code,'\0');Arrays.fill(secret,(byte)0);}
+                try{guid=readGuid(info);}finally{Arrays.fill(info,(byte)0);}
+            }finally{cancellation.release(owned);}
+            cancellation.paired();
+            Paired result=new Paired(context,guid,port,publicKey,cancellation);success=true;return result;
+        }finally{
+            if(claimed&&!success)cancellation.close();
+            if(code!=null)Arrays.fill(code,'\0');Arrays.fill(secret,(byte)0);
+        }
     }
     private static void verifyClientIdentity(SSLSocket tls,RSAPublicKey expected)throws IOException{
         java.security.cert.Certificate[] sent=tls.getSession().getLocalCertificates();
@@ -69,26 +156,35 @@ final class LocalWifiAdb {
     }
     /** AOSP TLS exporter + SPAKE2 + HKDF/AES-GCM peer info. Server role exists only for mock test. */
     static byte[] exchange(SSLSocket tls,byte[] code,boolean client,byte[] localPeer)throws Exception{
-        require(localPeer.length==PEER_SIZE,"Invalid peer info");
-        byte[] exported=Conscrypt.exportKeyingMaterial(tls,"adb-label\0",null,64);
-        require(exported!=null&&exported.length==64,"No authenticated TLS exporter");
-        byte[] password=Arrays.copyOf(code,code.length+exported.length);
-        System.arraycopy(exported,0,password,code.length,exported.length);
-        Spake2Context spake=new Spake2Context(client?Spake2Role.Alice:Spake2Role.Bob,
-                bytes(client?CLIENT_NAME:SERVER_NAME),bytes(client?SERVER_NAME:CLIENT_NAME));
-        byte[] material=null,key=null;
+        byte[] exported=null,password=null,material=null,key=null;
+        Spake2Context spake=null;
         try{
+            require(localPeer!=null&&localPeer.length==PEER_SIZE,"Invalid peer info");
+            require(code!=null&&code.length==6,"Invalid pairing code");
+            exported=Conscrypt.exportKeyingMaterial(tls,"adb-label\0",null,64);
+            require(exported!=null&&exported.length==64,"No authenticated TLS exporter");
+            password=Arrays.copyOf(code,code.length+exported.length);
+            System.arraycopy(exported,0,password,code.length,exported.length);
+            Arrays.fill(code,(byte)0);
+            spake=new Spake2Context(client?Spake2Role.Alice:Spake2Role.Bob,
+                    bytes(client?CLIENT_NAME:SERVER_NAME),bytes(client?SERVER_NAME:CLIENT_NAME));
             DataInputStream in=new DataInputStream(tls.getInputStream());
             DataOutputStream out=new DataOutputStream(tls.getOutputStream());
             byte[] msg=spake.generateMessage(password);require(msg.length==32,"SPAKE2 message length");
+            // PAKE context has derived its password fields; clear caller-owned buffers before I/O.
+            Arrays.fill(password,(byte)0);Arrays.fill(exported,(byte)0);
             writePair(out,0,msg);byte[] other=readPair(in,0,32);
             material=spake.processMessage(other);require(material!=null&&material.length==64,"SPAKE2 failed");
             key=hkdf(material);
             writePair(out,1,gcm(Cipher.ENCRYPT_MODE,key,localPeer));
             return gcm(Cipher.DECRYPT_MODE,key,readPair(in,1,ENCRYPTED_PEER_SIZE));
         }finally{
-            spake.destroy();Arrays.fill(password,(byte)0);Arrays.fill(exported,(byte)0);
-            if(material!=null)Arrays.fill(material,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);
+            try{if(spake!=null)spake.destroy();}
+            finally{
+                if(code!=null)Arrays.fill(code,(byte)0);
+                if(password!=null)Arrays.fill(password,(byte)0);if(exported!=null)Arrays.fill(exported,(byte)0);
+                if(material!=null)Arrays.fill(material,(byte)0);if(key!=null)Arrays.fill(key,(byte)0);
+            }
         }
     }
     static void writePair(DataOutputStream out,int type,byte[] data)throws IOException{
@@ -105,7 +201,8 @@ final class LocalWifiAdb {
         try{
             mac.init(new SecretKeySpec(prk,"HmacSHA256"));
             mac.update(bytes("adb pairing_auth aes-128-gcm key"));mac.update((byte)1);
-            return Arrays.copyOf(mac.doFinal(),16);
+            byte[] expanded=mac.doFinal();
+            try{return Arrays.copyOf(expanded,16);}finally{Arrays.fill(expanded,(byte)0);}
         }finally{Arrays.fill(prk,(byte)0);}
     }
     static byte[] gcm(int operation,byte[] key,byte[] data)throws Exception{
@@ -138,39 +235,55 @@ final class LocalWifiAdb {
     }
     static final class Paired implements Closeable {
         private SSLContext context;private final String guid;private final int pairingPort;private final RSAPublicKey key;
+        private final Cancellation cancellation;
+        private final ScheduledFuture<?> expiry;
         private final long created=System.nanoTime();private boolean used=false;
-        private Paired(SSLContext context,String guid,int port,RSAPublicKey key){this.context=context;this.guid=guid;pairingPort=port;this.key=key;}
-        synchronized Inventory readInventory(int connectPort,Identity expected)throws Exception{
+        private Paired(SSLContext context,String guid,int port,RSAPublicKey key,Cancellation cancellation){
+            this.context=context;this.guid=guid;pairingPort=port;this.key=key;this.cancellation=cancellation;
+            expiry=DEADLINES.schedule(this::close,120,TimeUnit.SECONDS);
+        }
+        private synchronized SSLContext claim(int connectPort)throws IOException{
             require(context!=null&&!used&&System.nanoTime()-created<120_000_000_000L,"Pairing expired or already used");
             checkPort(connectPort);require(connectPort!=pairingPort,"ADB connection and pairing ports must differ");
-            used=true;SSLContext selected=context;context=null;
-            try(Socket socket=local(connectPort)){
-                send(socket,CONNECT,VERSION,MAX,bytes("host::\0"));
-                Packet first=read(socket);
-                // Reject legacy AUTH, unauthenticated/cleartext CNXN, and arbitrary services.
-                require(first.cmd==STLS&&first.a==TLS_VERSION&&first.b==0&&first.data.length==0,"Secure STLS required, no fallback");
-                send(socket,STLS,TLS_VERSION,0,new byte[0]);
-                try(SSLSocket tls=upgrade(selected,socket,connectPort)){
-                    verifyClientIdentity(tls,key);
-                    Packet connected=read(tls);
-                    require(connected.cmd==CONNECT&&connected.a>=VERSION&&connected.b>=MAX,"No authenticated ADB connection");
-                    ReadOnly reader=new ReadOnly(tls);
-                    require("2000".equals(reader.shell(Command.UID)),"Not Android shell UID");
-                    require("0".equals(reader.shell(Command.USER)),"Not owner user");
-                    require("1".equals(reader.shell(Command.SECURE)),"Unsecured daemon");
-                    require(Integer.toString(connectPort).equals(reader.shell(Command.PORT)),"Local TLS port mismatch");
-                    require(guid.equals(reader.shell(Command.GUID)),"Paired GUID mismatch");
-                    require(expected.model.equals(reader.shell(Command.MODEL))&&expected.device.equals(reader.shell(Command.DEVICE))
-                            &&expected.fingerprint.equals(reader.shell(Command.FINGERPRINT))
-                            &&Integer.toString(expected.sdk).equals(reader.shell(Command.SDK)),"Device identity mismatch");
-                    Set<String> all=packages(reader.shell(Command.PACKAGES)),disabled=packages(reader.shell(Command.DISABLED)),
-                            system=packages(reader.shell(Command.SYSTEM));
-                    require(all.containsAll(disabled)&&all.containsAll(system),"Inconsistent package inventory");
-                    return new Inventory(expected,all,disabled,system);
-                }
+            cancellation.claimInventory();used=true;expiry.cancel(false);SSLContext selected=context;context=null;return selected;
+        }
+        Inventory readInventory(int connectPort,Identity expected)throws Exception{
+            // The one-use claim is synchronized, but never hold a lock across network I/O.
+            SSLContext selected=claim(connectPort);
+            try{
+                Socket owned=cancellation.open(connectPort,INVENTORY_TIMEOUT_MS);
+                try(Socket socket=owned){
+                    send(socket,CONNECT,VERSION,MAX,bytes("host::\0"));
+                    Packet first=read(socket);
+                    // Reject legacy AUTH, unauthenticated/cleartext CNXN, and arbitrary services.
+                    require(first.cmd==STLS&&first.a==TLS_VERSION&&first.b==0&&first.data.length==0,"Secure STLS required, no fallback");
+                    send(socket,STLS,TLS_VERSION,0,new byte[0]);
+                    try(SSLSocket tls=upgrade(selected,socket,connectPort,cancellation)){
+                        verifyClientIdentity(tls,key);
+                        Packet connected=read(tls);
+                        require(connected.cmd==CONNECT&&connected.a>=VERSION&&connected.b>=MAX,"No authenticated ADB connection");
+                        ReadOnly reader=new ReadOnly(tls);
+                        require("2000".equals(reader.shell(Command.UID)),"Not Android shell UID");
+                        require("0".equals(reader.shell(Command.USER)),"Not owner user");
+                        require("1".equals(reader.shell(Command.SECURE)),"Unsecured daemon");
+                        require(Integer.toString(connectPort).equals(reader.shell(Command.PORT)),"Local TLS port mismatch");
+                        require(guid.equals(reader.shell(Command.GUID)),"Paired GUID mismatch");
+                        require(expected.model.equals(reader.shell(Command.MODEL))&&expected.device.equals(reader.shell(Command.DEVICE))
+                                &&expected.fingerprint.equals(reader.shell(Command.FINGERPRINT))
+                                &&Integer.toString(expected.sdk).equals(reader.shell(Command.SDK)),"Device identity mismatch");
+                        Set<String> all=packages(reader.shell(Command.PACKAGES)),disabled=packages(reader.shell(Command.DISABLED)),
+                                system=packages(reader.shell(Command.SYSTEM));
+                        require(all.containsAll(disabled)&&all.containsAll(system),"Inconsistent package inventory");
+                        cancellation.checkOpen();
+                        return new Inventory(expected,all,disabled,system);
+                    }
+                }finally{cancellation.release(owned);}
             }finally{close();}
         }
-        @Override public synchronized void close(){context=null;used=true;}
+        @Override public void close(){
+            synchronized(this){context=null;used=true;expiry.cancel(false);}
+            cancellation.close();
+        }
     }
     static final class Identity {
         final String model,device,fingerprint;final int sdk;
@@ -224,8 +337,9 @@ final class LocalWifiAdb {
                     data.write(p.data);send(s,OKAY,id,remote,new byte[0]);
                 }else if(p.cmd==CLOSE){
                     send(s,CLOSE,id,remote,new byte[0]);
-                    String raw=new String(data.toByteArray(),StandardCharsets.UTF_8).trim(),marker="LGT_EXIT:0";
-                    require(raw.equals(marker)||raw.endsWith("\n"+marker),"Read-only inventory failed");
+                    String raw=new String(data.toByteArray(),StandardCharsets.UTF_8);
+                    String marker=raw.endsWith("\nLGT_EXIT:0\r\n")?"\nLGT_EXIT:0\r\n":"\nLGT_EXIT:0\n";
+                    require(raw.endsWith(marker),"Read-only inventory failed");
                     return raw.substring(0,raw.length()-marker.length()).trim();
                 }else throw new IOException("Unexpected stream packet");
             }

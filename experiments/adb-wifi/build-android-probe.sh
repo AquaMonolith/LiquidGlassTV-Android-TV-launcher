@@ -19,22 +19,14 @@ fetch hamcrest.jar 66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-tar -xzf "$deps/spake.tar.gz"
-cp -R spake2-java-3.0.0/java/src/main/java spake-safe
-python3 - <<'PY'
-from pathlib import Path
-root=Path("spake-safe")
-count=0
-for p in root.rglob("*.java"):
-    lines=p.read_text().splitlines(keepends=True)
-    kept=[line for line in lines if "System.out.printf(" not in line and "System.out.println(" not in line]
-    count+=len(lines)-len(kept);p.write_text("".join(kept))
-assert count==6
-for p in root.rglob("*.java"):
-    assert not any(token in p.read_text() for token in ("System.out","System.err","printStackTrace"))
-PY
+bash "$here/prepare-spake-source.sh" "$deps/spake.tar.gz" "$work/spake-source"
 unzip -q "$deps/conscrypt-android.aar" -d conscrypt
 mkdir -p classes dex assets lib
+# Preserve the known notices inside the internal-only fixture. This is not a
+# substitute for satisfying LGPL relink/installation and corresponding source obligations before distribution.
+mkdir -p assets/third-party
+cp -R "$here/third-party/notices" assets/third-party/
+cp "$here/third-party/LICENSES.md" "$here/third-party/spake2-java-3.0.0.patch" assets/third-party/
 for role in client server; do
  keytool -genkeypair -storetype PKCS12 -keystore "assets/$role.p12" -storepass testpass -keypass testpass \
     -alias fixture -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Disposable ADB $role"
@@ -45,7 +37,7 @@ android="${SMOKE_ANDROID_JAR:-$sdk/platforms/android-34/android.jar}"
 tools="${SMOKE_BUILD_TOOLS:-$sdk/build-tools/34.0.0}"
 "$tools/aapt2" link -I "$android" --manifest "$here/android-probe/AndroidManifest.xml" -A assets \
     --min-sdk-version 26 --target-sdk-version 34 --version-code 1 --version-name 1 -o unsigned.apk
-find "$work/spake-safe" "$here/src" "$here/android-probe" -name '*.java' > java.txt
+find "$work/spake-source/spake2-java-3.0.0/java/src/main/java" "$here/src" "$here/android-probe" -name '*.java' > java.txt
 if command -v javac >/dev/null; then compiler=(javac); else compiler=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
 "${compiler[@]}" -source 8 -target 8 -cp "$android:conscrypt/classes.jar:$deps/junit.jar" -d classes @java.txt
 (cd classes && zip -qr ../compiled.jar .)
