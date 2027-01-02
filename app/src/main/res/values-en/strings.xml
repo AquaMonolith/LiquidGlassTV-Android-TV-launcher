@@ -302,7 +302,7 @@
     <string name="lgt_104" formatted="false">Slideshow interval</string>
     <string name="lgt_105" formatted="false">App</string>
     <string name="lgt_106" formatted="false">Version</string>
-    <string name="lgt_107" formatted="false">Receiver name</string>
+    <string name="lgt_107" formatted="false">External receiver name</string>
     <string name="lgt_108" formatted="false">Rate the project</string>
     <string name="lgt_109" formatted="false">GitHub QR code</string>
     <string name="lgt_110" formatted="false">App permissions</string>
@@ -454,8 +454,8 @@
     <string name="cc_updates_sub">Check version</string>
     <string name="cc_system">TV Settings</string>
     <string name="cc_system_sub">Android system</string>
-    <string name="cc_airplay">AirPlay / Miracast</string>
-    <string name="cc_airplay_sub">Screen cast</string>
+    <string name="cc_airplay">LiquidCast</string>
+    <string name="cc_airplay_sub">Photos and videos from phone</string>
     <string name="cc_ready">Ready</string>
     <string name="inputs_open_error">Failed to open TV inputs</string>
     <string name="di_permission_title">Dynamic Island</string>

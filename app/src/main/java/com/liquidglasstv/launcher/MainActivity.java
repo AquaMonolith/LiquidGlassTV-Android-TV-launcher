@@ -14,7 +14,6 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.pm.PackageInstaller;
 import android.database.ContentObserver;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -35,8 +34,6 @@ import android.media.AudioManager;
 import android.media.MediaRouter;
 import android.net.ConnectivityManager;
 import android.net.Uri;
-import android.net.wifi.p2p.WifiP2pConfig;
-import android.net.wifi.p2p.WifiP2pManager;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -101,9 +98,6 @@ import com.liquidglasstv.launcher.ui.VisibleText;
 import com.liquidglasstv.launcher.ui.ControlCenterBackdrop;
 import com.liquidglasstv.launcher.ui.WallpaperLoader;
 import com.liquidglasstv.launcher.ui.LauncherDialogs;
-import com.liquidglasstv.launcher.update.ApkInstallReceiver;
-import com.liquidglasstv.launcher.update.ApkInstaller;
-import com.liquidglasstv.launcher.update.BundledApk;
 import com.liquidglasstv.launcher.update.Updater;
 import com.liquidglasstv.launcher.update.CompanionBridge;
 import com.liquidglasstv.launcher.update.CompanionBootstrap;
@@ -155,13 +149,6 @@ public class MainActivity extends Activity {
     private static final String GITHUB_PAGE_URL = "https://github.com/" + GITHUB_REPO;
 
     private static final String PREFS = "liquidglasstv_settings";
-    private static final String KEY_RECEIVER_INSTALLED = "receiver_installed_v1";
-    private static final String KEY_RECEIVER_PENDING = "receiver_install_pending_v1";
-    private static final String KEY_RECEIVER_ASKED = "receiver_install_asked_v1";
-    private static final String KEY_RECEIVER_PERMISSION_WAITING = "receiver_install_permission_waiting_v1";
-    private static final String RECEIVER_ASSET = "receiver.apk";
-    private static final String RECEIVER_URL = "https://github.com/AquaMonolith/LiquidGlassTV-Android-TV-launcher/releases/download/receiver-1.2.21/receiver.apk";
-    private static final String RECEIVER_SHA256 = "ffa16674ee50e14db057fb2f6a311876028eb383d8195b743d254e29f63bdf00";
     private static final String KEY_MIGRATED_LEGACY = "migrated_legacy_prefs";
     private static final String KEY_DI_PROMPTED = "di_permission_prompted_v1";
     private static final String KEY_FAVORITES = "favorites_order";
@@ -327,7 +314,8 @@ public class MainActivity extends Activity {
     private AlertDialog updateScreenDialog;
     private SoftwareUpdateView updateScreen;
     private final Runnable updateCheckTick = this::maybeAutoCheckUpdates;
-    private boolean receiverInstallInProgress = false;
+    // Restores logical navigation when the built-in LiquidCast screen closes.
+    private int liquidCastReturnFocus = View.NO_ID;
     private AlertDialog lastModalDialog;
     private final LauncherDialogs launcherDialogs = new LauncherDialogs(this::dismissActiveDialogs);
     private long homeGeneration;
@@ -588,7 +576,6 @@ public class MainActivity extends Activity {
         migrateLegacyPrefs();
         migrateWallpaperSelection();
         registerPackageChanges();
-        prefetchReceiverApk();
         
         // This is a foreground UI timer, not a persisted device-power schedule.
         prefs.edit().remove(KEY_SLEEP_STATUS).apply();
@@ -745,7 +732,6 @@ public class MainActivity extends Activity {
 
     private void continueInitialPrompts() {
         if (isFinishing() || isDestroyed()) return;
-        ensureReceiverInstalled();
         final long request = homeGeneration;
         handler.postDelayed(() -> { if (request == homeGeneration) maybeAskDynamicIslandPermission(); }, 1200L);
     }
@@ -785,8 +771,7 @@ public class MainActivity extends Activity {
         applyNightDim();
         applyWeatherLayout();
         scheduleAmbient();
-        checkReceiverInstallResult();
-        resumeReceiverInstallAfterPermission();
+        restoreLiquidCastFocus();
         refreshIslandAfterHome();
         resumeHomeEffects();
         startAmbientMotion();
@@ -928,79 +913,6 @@ public class MainActivity extends Activity {
     }
 
     
-    @android.annotation.SuppressLint("MissingPermission")
-    private void resetMiracastP2p() {
-        if (!DeviceQuirks.hasWifiDirect(this)) {
-            GlassToast.makeText(this, getString(R.string.lgt_009), Toast.LENGTH_LONG).show();
-            return;
-        }
-        String perm = DeviceQuirks.wifiDirectRuntimePermission();
-        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{perm}, 4242);
-            return;
-        }
-        try {
-            final WifiP2pManager mgr = (WifiP2pManager) getSystemService(Context.WIFI_P2P_SERVICE);
-            if (mgr == null) {
-                GlassToast.makeText(this, getString(R.string.lgt_010), Toast.LENGTH_LONG).show();
-                return;
-            }
-            final WifiP2pManager.Channel ch = mgr.initialize(this, getMainLooper(), null);
-            if (ch == null) {
-                GlassToast.makeText(this, getString(R.string.lgt_011), Toast.LENGTH_LONG).show();
-                return;
-            }
-            mgr.removeGroup(ch, new WifiP2pManager.ActionListener() {
-                @Override public void onSuccess() {
-                    WifiP2pManager.ActionListener createListener = new WifiP2pManager.ActionListener() {
-                        @Override public void onSuccess() {
-                            GlassToast.makeText(MainActivity.this,
-                                    getString(R.string.lgt_012),
-                                    Toast.LENGTH_LONG).show();
-                            try {
-                                Intent r = new Intent();
-                                r.setComponent(new ComponentName("top.jast.miracastreceiver",
-                                        "top.jast.miracastreceiver.ui.MainActivity"));
-                                r.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                                startActivity(r);
-                            } catch (Exception ignored) {
-                            }
-                        }
-                        @Override public void onFailure(int reason) {
-                            GlassToast.makeText(MainActivity.this,
-                                    getString(R.string.lgt_013)
-                                            + " (" + reason + ")", Toast.LENGTH_LONG).show();
-                        }
-                    };
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        mgr.createGroup(ch, buildP2pConfig29(), createListener);
-                    } else {
-                        // До Android 10 createGroup с конфигурацией недоступен: создаём группу без заданной частоты.
-                        mgr.createGroup(ch, createListener);
-                    }
-                }
-                @Override public void onFailure(int reason) {
-                    GlassToast.makeText(MainActivity.this,
-                            getString(R.string.lgt_014)
-                                    + " (" + reason + ")", Toast.LENGTH_LONG).show();
-                }
-            });
-        } catch (Exception e) {
-            android.util.Log.e("LGT_P2P", "resetMiracastP2p failed", e);
-            GlassToast.makeText(this, getString(R.string.lgt_015) + ": " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
-    @android.annotation.TargetApi(29)
-    private static WifiP2pConfig buildP2pConfig29() {
-        return new WifiP2pConfig.Builder()
-                .setNetworkName("DIRECT-LGT")
-                .setPassphrase("liquidglass")
-                .setGroupOperatingFrequency(2437)
-                .build();
-    }
-
     private void migrateLegacyPrefs() {
         if (prefs.getBoolean(KEY_MIGRATED_LEGACY, false)) return;
         new Thread(new Runnable() {
@@ -1057,158 +969,6 @@ public class MainActivity extends Activity {
             return true;
         } catch (Exception ignored) {
             return false;
-        }
-    }
-
-    private void ensureReceiverInstalled() {
-        if (isReceiverInstalled()) {
-            prefs.edit().putBoolean(KEY_RECEIVER_INSTALLED, true).apply();
-            return;
-        }
-        if (prefs.getBoolean(KEY_RECEIVER_PENDING, false)) return;
-        if (prefs.getBoolean(KEY_RECEIVER_ASKED, false)) return;
-        showReceiverInstallDialog(false);
-    }
-
-    /** Позволяет установить приёмник по нажатию на его плитку, даже если первый запрос пропущен. */
-    private void showReceiverInstallDialog(final boolean fromTile) {
-        final long request = homeGeneration;
-        handler.post(new Runnable() {
-            @Override public void run() {
-                if (request != homeGeneration || isFinishing() || isReceiverInstalled() || receiverInstallInProgress) return;
-                AlertDialog.Builder builder = launcherDialogs.builder(MainActivity.this)
-                        .setTitle(getString(R.string.lgt_016))
-                        .setMessage(getString(R.string.lgt_017))
-                        .setPositiveButton(getString(R.string.lgt_018), new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
-                                installBundledReceiver();
-                            }
-                        });
-                if (!fromTile) {
-                    builder.setNegativeButton(getString(R.string.lgt_019), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) {
-                            prefs.edit().putBoolean(KEY_RECEIVER_ASKED, true).apply();
-                        }
-                    });
-                }
-                lastModalDialog = builder.show();
-            }
-        });
-    }
-
-    private void prefetchReceiverApk() {
-        if (isReceiverInstalled() || prefs.getBoolean(KEY_RECEIVER_ASKED, false)) return;
-        new Thread(new Runnable() {
-            @Override public void run() {
-                BundledApk.downloadVerified(getApplicationContext(), RECEIVER_URL, RECEIVER_SHA256,
-                        new File(getFilesDir(), RECEIVER_ASSET));
-            }
-        }, "receiver-apk-prefetch").start();
-    }
-
-    private void resumeReceiverInstallAfterPermission() {
-        if (!prefs.getBoolean(KEY_RECEIVER_PERMISSION_WAITING, false)) return;
-        prefs.edit().putBoolean(KEY_RECEIVER_PERMISSION_WAITING, false).apply();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && getPackageManager().canRequestPackageInstalls()) {
-            handler.postDelayed(new Runnable() {
-                @Override public void run() {
-                    if (!isFinishing() && !isReceiverInstalled()) installBundledReceiver();
-                }
-            }, 250L);
-        } else {
-            GlassToast.makeText(this, R.string.lgt_020, Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void installBundledReceiver() {
-        if (receiverInstallInProgress) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !getPackageManager().canRequestPackageInstalls()) {
-            prefs.edit().putBoolean(KEY_RECEIVER_PERMISSION_WAITING, true).apply();
-            try {
-                Intent permission = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        android.net.Uri.parse("package:" + getPackageName()));
-                startActivity(permission);
-            } catch (Exception e) {
-                prefs.edit().putBoolean(KEY_RECEIVER_PERMISSION_WAITING, false).apply();
-                GlassToast.makeText(this, R.string.lgt_020, Toast.LENGTH_LONG).show();
-            }
-            return;
-        }
-        receiverInstallInProgress = true;
-        final com.liquidglasstv.launcher.ui.GlassProgress box = new com.liquidglasstv.launcher.ui.GlassProgress(
-                this, R.string.lgt_241, R.drawable.ic_cc_airplay);
-        final AlertDialog progress = launcherDialogs.builder(this).setView(box).setCancelable(true).create();
-        if (progress.getWindow() != null) {
-            progress.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        }
-        final java.util.concurrent.atomic.AtomicBoolean cancelled =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
-        final java.util.concurrent.atomic.AtomicBoolean receiverFinished = new java.util.concurrent.atomic.AtomicBoolean(false);
-        progress.setOnCancelListener(d -> cancelled.set(true));
-        progress.setOnDismissListener(d -> { if (!receiverFinished.get()) cancelled.set(true); });
-        lastModalDialog = progress;
-        pauseEffectsForDialog();
-        progress.show();
-
-        new Thread(new Runnable() {
-            @Override public void run() {
-                File dest = new File(getFilesDir(), RECEIVER_ASSET);
-                boolean verified = BundledApk.downloadVerified(MainActivity.this, RECEIVER_URL,
-                        RECEIVER_SHA256, dest, new BundledApk.ProgressListener() {
-                            @Override public void onProgress(final int percent) {
-                                handler.post(new Runnable() {
-                                    @Override public void run() {
-                                        box.setPercent(percent);
-                                    }
-                                });
-                            }
-                            @Override public boolean isCancelled() {
-                                return cancelled.get();
-                            }
-                        });
-                final boolean started;
-                if (!verified || cancelled.get()) {
-                    started = false;
-                } else {
-                    started = ApkInstaller.install(MainActivity.this, dest);
-                }
-                receiverFinished.set(true);
-                handler.post(new Runnable() {
-                    @Override public void run() {
-                        try { progress.dismiss(); } catch (Exception ignored) {}
-                        lastModalDialog = null;
-                        resumeEffectsAfterDialog();
-                        receiverInstallInProgress = false;
-                        if (cancelled.get()) {
-                            GlassToast.makeText(MainActivity.this, getString(R.string.lgt_243), Toast.LENGTH_SHORT).show();
-                        } else if (started) {
-                            prefs.edit().putBoolean(KEY_RECEIVER_PENDING, true).apply();
-                            GlassToast.makeText(MainActivity.this, getString(R.string.lgt_021), Toast.LENGTH_LONG).show();
-                        } else {
-                            GlassToast.makeText(MainActivity.this, getString(R.string.lgt_020), Toast.LENGTH_LONG).show();
-                        }
-                    }
-                });
-            }
-        }).start();
-    }
-
-    private void checkReceiverInstallResult() {
-        if (!prefs.getBoolean(KEY_RECEIVER_PENDING, false)) return;
-        int status = ApkInstallReceiver.lastStatus(this);
-        if (status == PackageInstaller.STATUS_SUCCESS) {
-            prefs.edit().putBoolean(KEY_RECEIVER_INSTALLED, true).putBoolean(KEY_RECEIVER_PENDING, false).apply();
-            ApkInstallReceiver.clearStatus(this);
-        } else if (status == PackageInstaller.STATUS_FAILURE
-                || status == PackageInstaller.STATUS_FAILURE_ABORTED
-                || status == PackageInstaller.STATUS_FAILURE_BLOCKED
-                || status == PackageInstaller.STATUS_FAILURE_CONFLICT
-                || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE
-                || status == PackageInstaller.STATUS_FAILURE_INVALID) {
-            prefs.edit().putBoolean(KEY_RECEIVER_PENDING, false).apply();
-            ApkInstallReceiver.clearStatus(this);
         }
     }
 
@@ -1504,8 +1264,9 @@ public class MainActivity extends Activity {
         panel.findViewById(R.id.ccChannels).setOnClickListener(v ->
                 GlassToast.makeText(this, getString(R.string.lgt_163), Toast.LENGTH_LONG).show());
         panel.findViewById(R.id.ccSleep).setOnClickListener(v -> openScreensaverSettings());
-        panel.findViewById(R.id.ccAirPlay).setOnClickListener(v -> openAirPlay());
-        if (!DeviceQuirks.hasWifiDirect(this)) panel.findViewById(R.id.ccAirPlay).setVisibility(View.GONE);
+        // File transfer uses normal local Wi-Fi/Ethernet, independent of Wi-Fi Direct.
+        panel.findViewById(R.id.ccAirPlay).setVisibility(View.VISIBLE);
+        panel.findViewById(R.id.ccAirPlay).setOnClickListener(v -> openLiquidCast(R.id.ccAirPlay));
         refreshHomeFocusLinks();
     }
 
@@ -4277,7 +4038,7 @@ public class MainActivity extends Activity {
         } else if (currentSection == SettingsSection.GENERAL) {
             SettingsContentSections.renderGeneral(this, content, dialog,
                     ambientDelayLabel(), webSettingsSession != null && webSettingsSession.isOpen(),
-                    receiverName(), this::applyAmbientBehavior, this::showAmbientDelayDialog,
+                    isReceiverInstalled() ? receiverName() : null, this::applyAmbientBehavior, this::showAmbientDelayDialog,
                     this::showWebSettings, this::recreate, this::showReceiverNameDialog,
                     () -> {
                         try {
@@ -5130,10 +4891,6 @@ public class MainActivity extends Activity {
             if (hubDialog != null) hubDialog.dismiss();
             if (wasOpen) showControlCenter();
         }
-        if (requestCode == 4242 && grantResults != null && grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            resetMiracastP2p();
-        }
     }
 
     /** History is explicit, per application, off by default, stored on the TV only. */
@@ -5273,10 +5030,6 @@ public class MainActivity extends Activity {
         ControlCenterSsid.set(ccWifiStatus, wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText())
                 && !"Wi-Fi".contentEquals(wifiText.getText()) ? wifiText.getText()
                 : getString(R.string.cc_wifi_settings));
-        if (!DeviceQuirks.hasWifiDirect(this)) {
-            View castTile = view.findViewById(R.id.ccAirPlay);
-            if (castTile != null) castTile.setVisibility(View.GONE);
-        }
         TextView memoryStatus = (TextView) view.findViewById(R.id.ccMemoryStatus);
         ccUpdatesBadge = (TextView) view.findViewById(R.id.ccUpdatesBadge);
         applyUpdateBadge(confirmedUpdateAvailable());
@@ -5360,7 +5113,7 @@ public class MainActivity extends Activity {
         });
         View airPlayCard = view.findViewById(R.id.ccAirPlay);
         airPlayCard.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dialog.dismiss(); openAirPlay(); }
+            @Override public void onClick(View v) { dialog.dismiss(); openLiquidCast(R.id.settingsButton); }
         });
         int visibleWidth = rootView != null && rootView.getWidth() > 0
                 ? rootView.getWidth() : getResources().getDisplayMetrics().widthPixels;
@@ -5513,27 +5266,27 @@ public class MainActivity extends Activity {
         });
     }
 
-    private static final String MIRACAST_RECEIVER_PKG = "top.jast.miracastreceiver";
-
-    private boolean launchMiracastReceiver() {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(MIRACAST_RECEIVER_PKG);
-        if (launch == null) return false;
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    /** In-package Activity only. Binding a private LAN socket still requires Start on that screen. */
+    private void openLiquidCast(int returnFocus) {
+        liquidCastReturnFocus = returnFocus;
         try {
-            startActivity(launch);
-            return true;
-        } catch (Exception e) {
-            return false;
+            startActivity(new Intent(this, com.liquidglasstv.launcher.liquidcast.pc.PhoneCastActivity.class));
+        } catch (RuntimeException unavailable) {
+            liquidCastReturnFocus = View.NO_ID;
+            GlassToast.makeText(this, R.string.liquidcast_pc_error, Toast.LENGTH_LONG).show();
         }
     }
 
-    private void openAirPlay() {
-        if (launchMiracastReceiver()) return;
-        showReceiverInstallDialog(true);
+    private void restoreLiquidCastFocus() {
+        final int id = liquidCastReturnFocus;
+        if (id == View.NO_ID || rootView == null) return;
+        liquidCastReturnFocus = View.NO_ID;
+        rootView.post(() -> {
+            if (!activityResumed || isFinishing() || settingsDialogOpen || hubOpen) return;
+            View target = findViewById(id);
+            if (!requestHomeFocus(target)) requestHomeFocus(findViewById(R.id.settingsButton));
+        });
     }
-
-    
-
 
     private void updateWifiChip() {
         if (wifiText == null) return;

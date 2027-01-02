@@ -203,7 +203,8 @@ final class SettingsContentSections {
                 new String[]{"system", "ru", "en"},
                 new String[]{host.getString(R.string.lang_system), host.getString(R.string.lang_ru),
                         host.getString(R.string.lang_en)}, changeLanguage);
-        host.settingsRow(general, host.getString(R.string.lgt_107), receiverName,
+        // Keep the installed external receiver's name setting, never prompt to install it.
+        if (receiverName != null) host.settingsRow(general, host.getString(R.string.lgt_107), receiverName,
                 R.drawable.ic_cc_airplay, true, dialog, showReceiverName);
         host.settingsRow(general, host.getString(R.string.lgt_110), null,
                 R.drawable.ic_cc_settings, true, dialog, openAppDetails);
