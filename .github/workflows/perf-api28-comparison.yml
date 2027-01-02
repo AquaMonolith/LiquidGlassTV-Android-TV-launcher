@@ -95,20 +95,36 @@ jobs:
           # Let the stock TV environment finish initial boot work. Do not disable any package,
           # change animation scale, override density/resolution, or run release signing.
           sleep 30
+          # A second emulator -version invocation requires host audio libraries that
+          # the running headless (-no-audio) emulator doesn't need. Record the version
+          # from the actual boot log and SDK metadata; don't launch another QEMU.
+          # Required device checks stay fail-fast and all diagnostics appear in CI logs.
+          probe_optional() {
+            local label="$1"
+            shift
+            printf '%s: ' "$label"
+            if ! "$@"; then
+              echo '(unsupported/unavailable)'
+            fi
+          }
           {
-            uname -a
-            nproc
-            "$ANDROID_HOME/emulator/emulator" -version
-            adb -s "$SERIAL" shell getprop ro.build.fingerprint
-            adb -s "$SERIAL" shell wm size
-            adb -s "$SERIAL" shell wm density
-            adb -s "$SERIAL" shell cat /proc/meminfo | sed -n '1,3p'
-            adb -s "$SERIAL" shell cat /sys/devices/system/cpu/online
+            echo "Requested profile: API28 Android TV x86, 2 cores, 1536 MiB, SwiftShader"
+            test "$(adb -s "$SERIAL" shell getprop sys.boot_completed | tr -d "\r")" = 1
+            test "$(adb -s "$SERIAL" shell getprop ro.build.version.sdk | tr -d "\r")" = 28
+            test "$(adb -s "$SERIAL" shell getprop ro.kernel.qemu | tr -d "\r")" = 1
+            adb -s "$SERIAL" shell wm size | grep 'Physical size:'
+            adb -s "$SERIAL" shell wm density | grep 'Physical density:'
+            probe_optional "Host kernel" uname -a
+            probe_optional "Host CPUs" nproc
+            probe_optional "Running emulator version" grep -m 1 'Android emulator version' "$RUNNER_TEMP/perf-report/emulator.log"
+            probe_optional "SDK emulator revision" grep '^Pkg.Revision' "$ANDROID_HOME/emulator/source.properties"
+            probe_optional "Guest fingerprint" adb -s "$SERIAL" shell getprop ro.build.fingerprint
+            probe_optional "Guest memory" adb -s "$SERIAL" shell grep MemTotal /proc/meminfo
+            probe_optional "Guest online CPUs" adb -s "$SERIAL" shell cat /sys/devices/system/cpu/online
             for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
-              printf '%s: ' "$scale"
-              adb -s "$SERIAL" shell settings get global "$scale"
+              probe_optional "$scale" adb -s "$SERIAL" shell settings get global "$scale"
             done
-          } > "$RUNNER_TEMP/perf-report/environment.txt" 2>&1
+          } 2>&1 | tee "$RUNNER_TEMP/perf-report/environment.txt"
           cp "$AVD_DIR/config.ini" "$RUNNER_TEMP/perf-report/avd-config.ini"
       - name: Measure both builds on the same emulator
         run: |
