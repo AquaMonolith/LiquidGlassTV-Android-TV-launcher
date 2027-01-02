@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34]
+        api: [28, 30, 34]
     steps:
       - uses: actions/checkout@v4
         env:
@@ -37,6 +37,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/tv-smoke -p 'test_*.py'
           bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/fixture"
           bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/probe" tests/tv-smoke/probe
+          bash tests/tv-smoke/build-adb-probe.sh "$RUNNER_TEMP/adb-probe"
       - name: Start official Android TV emulator
         env:
           TV_API: ${{ matrix.api }}
@@ -70,12 +71,20 @@ jobs:
           adb shell wm size
           adb shell wm density
           # Never override the TV's native resolution/density or disable SystemUI/stock launcher.
+      - name: Verify native Android ADB cryptography without a real daemon
+        run: python3 tests/tv-smoke/adb_runtime_smoke.py --adb-probe-apk "$RUNNER_TEMP/adb-probe/fixture.apk"
       - name: Verify genuine default HOME, playback and remote navigation
+        if: matrix.api != 28
         run: |
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           python3 tests/tv-smoke/smoke.py --launcher-apk app/build/outputs/apk/debug/app-debug.apk --fixture-apk "$RUNNER_TEMP/fixture/fixture.apk" --probe-apk "$RUNNER_TEMP/probe/fixture.apk"
+      - name: Verify actual phone QR pairing and unsupported ADB write rejection
+        if: matrix.api != 28
+        run: |
+          python3 -m pip install --quiet opencv-python-headless
+          python3 tests/tv-smoke/adb_runtime_smoke.py --adb-probe-apk "$RUNNER_TEMP/adb-probe/fixture.apk" --pairing --hierarchy-probe
       - name: Collect diagnostic evidence
         if: always()
         run: |

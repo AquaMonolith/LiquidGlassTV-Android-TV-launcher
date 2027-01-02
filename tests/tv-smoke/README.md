@@ -78,3 +78,23 @@ to the updated launcher without an explicit shell launch. The app itself must
 discover, download, verify and install the real published update. No change to
 GitHub latest, trust pins, or release metadata is needed. The unknown-sources
 permission UI itself is not covered; physical hardware remains unverified.
+
+### ADB runtime fixture
+
+Build the isolated test-only APK (it compiles the exact production LegacyAdb and policy source):
+
+```sh
+bash tests/tv-smoke/build-adb-probe.sh "$RUNNER_TEMP/adb-probe"
+python3 tests/tv-smoke/adb_runtime_smoke.py --adb-probe-apk "$RUNNER_TEMP/adb-probe/fixture.apk"
+```
+
+Run on disposable Android emulators, ideally API 28/30/34, to exercise the actual Android RSA provider, RSA challenge response, public-key format, stream handling, and refusal of an unauthenticated peer. The fixture binds an ephemeral loopback port and does not connect to real adbd or change any packages.
+
+After the normal launcher TV smoke, an optional real paired endpoint test opens the phone settings UI, decodes the rendered QR screenshot, and calls the actual web API from a separate instrumentation UID. It confirms token authentication, unknown-device read-only inventory, rejected connect/prepare operations, and ending the session. Requires OpenCV for QR decoding on the runner.
+
+```sh
+python3 -m pip install opencv-python-headless
+python3 tests/tv-smoke/adb_runtime_smoke.py --adb-probe-apk "$RUNNER_TEMP/adb-probe/fixture.apk" --pairing --hierarchy-probe
+```
+
+The pairing probe sends only negative mutation requests to an unsupported emulator. It does not enable debugging or connect to a real ADB daemon. The real authorized legacy connection on the exact Xiaomi profile still requires physical-device validation.
