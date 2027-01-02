@@ -24,6 +24,7 @@ import java.util.*;
 /** Test-only. Deliberately refuses non-emulator hardware before touching any socket. */
 public final class AndroidRuntimeProbe extends Instrumentation {
     private Bundle args;
+    private String systemPhase="system_initialization";
     @Override public void onCreate(Bundle args){super.onCreate(args);this.args=args;start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
@@ -67,7 +68,7 @@ public final class AndroidRuntimeProbe extends Instrumentation {
             }
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
-            result.putString("phase",phase);
+            result.putString("phase","system_pairing_or_inventory".equals(phase)?systemPhase:phase);
             result.putString("error",failure.getClass().getSimpleName());
             finish(Activity.RESULT_CANCELED,result);
         }
@@ -79,6 +80,7 @@ public final class AndroidRuntimeProbe extends Instrumentation {
         }return file;
     }
     private int actual(int pairingPort,int connectPort,char[] code)throws Exception{
+        systemPhase="android_keystore";
         String alias="disposable-adb-probe-"+UUID.randomUUID();
         KeyStore android=KeyStore.getInstance("AndroidKeyStore");android.load(null);
         try{
@@ -101,7 +103,9 @@ public final class AndroidRuntimeProbe extends Instrumentation {
             SSLContext context=SSLContext.getInstance("TLSv1.3",Conscrypt.newProvider());
             context.init(new KeyManager[]{new FixtureKeyManager(alias,key,cert)},
                     new TrustManager[]{new FixtureTrustManager()},new SecureRandom());
+            systemPhase="aosp_pairing";
             try(LocalWifiAdb.Paired paired=LocalWifiAdb.pair(pairingPort,code,context,(RSAPublicKey)cert.getPublicKey())){
+                systemPhase="aosp_readonly_inventory";
                 LocalWifiAdb.Identity identity=new LocalWifiAdb.Identity(Build.MODEL,Build.DEVICE,Build.FINGERPRINT,Build.VERSION.SDK_INT);
                 return paired.readInventory(connectPort,identity).all.size();
             }

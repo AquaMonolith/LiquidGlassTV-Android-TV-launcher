@@ -1,0 +1,67 @@
+name: Experimental ADB read-only phone interop
+on:
+  push:
+    branches: [experiment/adb-phone-interoperability]
+permissions:
+  contents: read
+jobs:
+  android-phone34-interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Build disposable Android runtime probe
+        run: |
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          curl -fsSL --retry 2 --max-time 60 "https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.3.37/r8-8.3.37.jar" -o "$RUNNER_TEMP/r8.jar"
+          printf '%s  %s\n' 59753e70a74f918389cc87f1b7d66b5c0862932559167425708ded159e3de439 "$RUNNER_TEMP/r8.jar" | sha256sum -c -
+          python3 experiments/adb-wifi/test-phone-emulator-runner.py
+          python3 experiments/adb-wifi/fetch-ndk-notices.py "$RUNNER_TEMP/ndk-notices"
+          NDK_NOTICE_DIR="$RUNNER_TEMP/ndk-notices" R8_JAR="$RUNNER_TEMP/r8.jar" bash experiments/adb-wifi/build-android-probe.sh "$RUNNER_TEMP/adb-wifi-probe"
+          python3 experiments/adb-wifi/audit-android-native.py "$RUNNER_TEMP/adb-wifi-probe/deps/conscrypt-android.aar"
+      - name: Start official disposable Android PHONE API34
+        run: |
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          sdkmanager --install emulator "system-images;android-34;google_apis;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-phone-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_DIR="$ANDROID_AVD_HOME/wifi-adb.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep -q '"pixel_6"'; then
+            DEVICE_ARGS=(--device pixel_6)
+          fi
+          printf 'no\n' | avdmanager create avd --force --name wifi-adb --path "$AVD_DIR" --package "system-images;android-34;google_apis;x86_64" "${DEVICE_ARGS[@]}"
+          test -s "$AVD_DIR/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/wifi-adb.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/wifi-adb.ini"
+          fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd wifi-adb -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/private-emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb shell wm dismiss-keyguard || true
+      - name: Phone Android runtime mocks and actual system Settings pairing
+        run: python3 experiments/adb-wifi/run-phone-emulator-test.py --probe-apk "$RUNNER_TEMP/adb-wifi-probe/fixture.apk"
+      - name: Discard disposable emulator and sensitive test material
+        if: always()
+        run: |
+          timeout 10 adb emu kill >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/private-emulator.log"
+          rm -rf "$RUNNER_TEMP/adb-wifi-probe" "$RUNNER_TEMP/android-phone-user" "$RUNNER_TEMP/ndk-notices"
+        # Deliberately no logcat, hierarchy, QR screenshot, fixture APK, or artifact upload.
