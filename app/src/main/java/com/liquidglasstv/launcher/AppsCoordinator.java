@@ -8,20 +8,27 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 /** Coordinates asynchronous app catalog refreshes and coalesces package change events. */
 final class AppsCoordinator {
-    private final Handler handler;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Consumer<Runnable> mainPost;
+    private final ExecutorService executor;
     private final List<Runnable> callbacks = new ArrayList<>();
     private boolean loading;
     private boolean reloadPending;
     private boolean loaded;
     private boolean packagesChanged = true;
+    private boolean presentationInvalidated = true;
 
     AppsCoordinator(Handler handler) {
-        this.handler = handler;
+        this(handler::post, Executors.newSingleThreadExecutor());
+    }
+
+    AppsCoordinator(Consumer<Runnable> mainPost, ExecutorService executor) {
+        this.mainPost = mainPost;
+        this.executor = executor;
     }
 
     boolean isLoading() {
@@ -32,12 +39,9 @@ final class AppsCoordinator {
         return loaded;
     }
 
-    boolean hasPendingPackageChanges() {
-        return packagesChanged;
-    }
-
     void markPackagesChanged() {
         packagesChanged = true;
+        presentationInvalidated = true;
     }
 
     void whenLoaded(Runnable callback) {
@@ -55,7 +59,7 @@ final class AppsCoordinator {
 
     void loadAppsAsync(Runnable onDone, Supplier<List<AppInfo>> loader,
                        BooleanSupplier hostUnavailable, Runnable invalidateIcons,
-                       Consumer<List<AppInfo>> onLoaded) {
+                       BiConsumer<List<AppInfo>, Boolean> onLoaded) {
         if (hostUnavailable.getAsBoolean() || executor.isShutdown()) return;
         if (onDone != null) callbacks.add(onDone);
         if (loading) {
@@ -73,8 +77,8 @@ final class AppsCoordinator {
                 android.util.Log.w("LiquidGlassTV", "Could not refresh apps", error);
             }
             List<AppInfo> loadedApps = result;
-            handler.post(() -> {
-                if (hostUnavailable.getAsBoolean()) return;
+            mainPost.accept(() -> {
+                if (hostUnavailable.getAsBoolean() || executor.isShutdown()) return;
                 loading = false;
                 if (reloadPending || packagesChanged) {
                     reloadPending = false;
@@ -83,7 +87,9 @@ final class AppsCoordinator {
                 }
                 if (loadedApps != null) {
                     loaded = true;
-                    onLoaded.accept(loadedApps);
+                    boolean invalidatePresentation = presentationInvalidated;
+                    presentationInvalidated = false;
+                    onLoaded.accept(loadedApps, invalidatePresentation);
                 } else {
                     packagesChanged = true;
                 }

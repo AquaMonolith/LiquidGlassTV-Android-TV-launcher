@@ -651,12 +651,66 @@ def check_delayed_title_history():
     print("PASS: delayed and briefly visible paused real titles, generic display fallback, conflicting/app-only items rejected", flush=True)
 
 
+CATALOG_FIXTURE = "com.liquidglasstv.catalogfixture"
+
+
+def open_catalog_grid():
+    seek_focus("settingsButton", code=19, count=8)
+    key(20)
+    seek_focus("All apps", code=22, count=18)
+    key(23)
+    wait_for(lambda x: has_id(x, "appsFilterAll"), "All apps did not open")
+
+
+def check_catalog_refresh(fixture_apk, update_apk):
+    """Observe actual installed activities in an already running launcher on a disposable emulator."""
+    launcher_pid = shell("pidof", PKG)
+    assert launcher_pid, "Launcher was not running"
+    open_catalog_grid()
+    wait_for(lambda x: has_id(x, "appsGrid") and "000 Catalog v1" not in all_text(x),
+             "Fresh fixture was unexpectedly visible before installation")
+    adb("install", fixture_apk)
+    first = wait_for(lambda x: has_id(x, "appsGrid") and "000 Catalog v1" in all_text(x),
+                     "Installing a launchable activity did not refresh the open app grid")
+    assert "000 Catalog non-launchable" not in all_text(first), "Non-launchable activity leaked into the grid"
+    adb("install", "-r", update_apk)
+    wait_for(lambda x: has_id(x, "appsGrid") and "000 Catalog v2" in all_text(x)
+             and "000 Catalog v1" not in all_text(x),
+             "Replacing the same package did not refresh its visible identity")
+    adb("uninstall", CATALOG_FIXTURE)
+    wait_for(lambda x: has_id(x, "appsGrid") and "000 Catalog v2" not in all_text(x),
+             "Uninstalling the package did not remove the tile")
+    key(4)
+    wait_for(home_visible, "Back did not close the refreshed app grid")
+    assert shell("pidof", PKG) == launcher_pid, "Launcher process restarted during install/update/remove"
+
+    # A user can also install from another app while the HOME task is in the background.
+    shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity")
+    wait_input_focus(FIXTURE)
+    adb("install", fixture_apk)
+    key(3, FIXTURE)
+    wait_input_focus()
+    adb("shell", "am", "force-stop", FIXTURE)
+    open_catalog_grid()
+    wait_for(lambda x: has_id(x, "appsGrid") and "000 Catalog v1" in all_text(x),
+             "Installing while backgrounded did not reconcile the grid on HOME")
+    assert shell("pidof", PKG) == launcher_pid, "HOME reconciliation restarted the launcher"
+    adb("uninstall", CATALOG_FIXTURE)
+    wait_for(lambda x: has_id(x, "appsGrid") and "000 Catalog v1" not in all_text(x),
+             "Background-install fixture did not disappear from the refreshed grid")
+    key(4)
+    wait_for(home_visible, "Back did not restore HOME after catalog smoke")
+    print("PASS: live catalog install, replace, remove, no-launch-intent exclusion and background install/Home, same launcher PID", flush=True)
+
+
 def main():
     global PROBE_AVAILABLE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher-apk", required=True)
     parser.add_argument("--fixture-apk")
     parser.add_argument("--probe-apk", help="Isolated non-idle hierarchy instrumentation APK")
+    parser.add_argument("--catalog-fixture-apk", help="Disposable launchable app, not installed before catalog test")
+    parser.add_argument("--catalog-update-apk", help="Same fixture package upgraded with a different label")
     args = parser.parse_args()
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to alter a physical device: test requires a disposable emulator")
@@ -678,6 +732,8 @@ def main():
     check_panel(default_home, bool(args.fixture_apk))
     check_preview(default_home)
     check_update()
+    if args.catalog_fixture_apk and args.catalog_update_apk and args.fixture_apk and default_home:
+        check_catalog_refresh(args.catalog_fixture_apk, args.catalog_update_apk)
     if args.fixture_apk and default_home:
         check_media()
         check_delayed_title_history()

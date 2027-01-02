@@ -13,6 +13,10 @@ final class AppInfo implements AppGridModel.Entry {
     Intent launchIntent;
     int launchCount;
     long firstInstallTime;
+    long lastUpdateTime;
+    long versionCode;
+    int iconResource;
+    int bannerResource;
     long lastLaunchTime;
     boolean tvApp;
 

@@ -19,6 +19,15 @@
 .opt-group{margin:12px 0;overflow:hidden}.opt-group summary{padding:14px 15px;cursor:pointer;font-weight:700;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px}.opt-group summary::after{content:"⌄";color:var(--muted)}.opt-group summary::-webkit-details-marker{display:none}
 .opt-item{padding:14px 15px;border-top:1px solid var(--line);overflow-wrap:anywhere}.opt-item strong{display:block;font-weight:650}.opt-item small{display:block;color:var(--muted);font-size:11px;margin:3px 0 6px}.opt-item p{font-size:12px;color:#b8c9d8;margin:6px 0}.opt-empty{padding:14px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}.opt-status{font-size:12px;color:#d4e4f0;margin-top:8px}
 
+
+/* Compact phone-first ADB card. Native details keeps help keyboard and VoiceOver accessible. */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.adb-card{position:relative;padding:12px 14px;margin:12px 0;overflow:hidden}.adb-head{display:flex;align-items:center;gap:8px;min-height:44px;padding-right:44px}.adb-head h3{margin:0;font-size:17px;font-weight:700;letter-spacing:-.02em}.adb-head .opt-badge{margin-left:auto;text-align:right;line-height:1.35}.adb-help>summary{position:absolute;top:12px;right:10px;display:grid;place-items:center;min-width:44px;min-height:44px;list-style:none;border-radius:12px;color:var(--accent);cursor:pointer;font-size:21px;line-height:1}.adb-help>summary::-webkit-details-marker{display:none}.adb-help[open]>summary{background:#b3daff15}.adb-help-body{padding:10px 0;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);overflow-wrap:anywhere}.adb-help-body p{margin:0 0 7px}.adb-help-body p:last-child{margin-bottom:0}.adb-state{display:flex;align-items:center;gap:8px;margin:6px 0 4px;min-height:44px}.adb-state>div{flex:1;min-width:0;font-size:14px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}.adb-device{font-size:12px;color:var(--muted);line-height:1.4;margin:0 0 8px;overflow-wrap:anywhere}.adb-refresh{border:1px solid var(--line);border-radius:12px;background:#d7eaff0b;color:var(--accent);font:500 22px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-width:44px;min-height:44px;padding:0;cursor:pointer}.adb-refresh:disabled{opacity:.42;cursor:default}.adb-package{padding:9px 0;border-top:1px solid var(--line)}.adb-package-line{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.adb-package-line strong{font-size:14px;font-weight:600;min-width:0;overflow-wrap:anywhere}.adb-package-line small{color:var(--muted);font-size:12px;flex-shrink:0}.adb-package .opt-button{margin-top:8px}.adb-journal{font-size:11px;color:var(--accent);margin:3px 0 0}.adb-card .adb-copy-note{font-size:12px;color:var(--muted);margin:10px 0 5px}
+
+
+/* Shared pattern for longer explanations: short visible caption + a 44px information target. */
+.compact-card{position:relative}.compact-card .compact-heading{padding-right:44px}.compact-card .compact-heading h2{margin-bottom:3px}.compact-card .compact-caption{font-size:13px;color:var(--muted);margin:3px 0 0}.compact-help>summary{position:absolute;top:7px;right:9px;min-width:44px;min-height:44px;display:grid;place-items:center;list-style:none;color:var(--accent);border-radius:12px;cursor:pointer;font-size:21px;line-height:1}.compact-help>summary::-webkit-details-marker{display:none}.compact-help>summary::after{content:none}.compact-help>summary{padding:0}.compact-help[open]>summary{background:#b3daff15}.compact-help-body{margin-top:7px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);overflow-wrap:anywhere;line-height:1.45}.compact-help-body p{margin:0 0 7px}.compact-help-body p:last-child{margin-bottom:0}.session-info{padding:9px 5px 5px;margin:5px 0 0}.session-info .compact-heading{min-height:36px;display:flex;align-items:center}.session-info .compact-caption{font-size:12px}.session-info .compact-help>summary{top:3px;right:0}.opt-app{padding:12px 15px}.opt-app .compact-heading{min-height:32px;display:flex;align-items:center;gap:8px;justify-content:space-between}.opt-app .compact-heading strong{min-width:0;overflow-wrap:anywhere;font-size:14px}.opt-app .compact-heading small{white-space:nowrap;flex-shrink:0;margin:0;font-size:11px}.opt-app .compact-help>summary{top:3px}.opt-app .opt-button{margin-top:8px}
+
 @media(min-width:640px){.gallery{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-height:650px) and (orientation:landscape){.screen{position:relative}.frame{max-height:42vh}.frame img{position:absolute}}
 </style>
@@ -26,23 +35,23 @@
 <body><main>
 <header><div class="brand">Liquid Glass TV<small id="subtitle">Настройки с телефона</small></div><button id="stop" type="button" class="stop">Завершить</button></header>
 <section class="screen glass"><div class="frame"><img id="frame" alt=""><span id="frameMessage">Ожидаем изображение с телевизора…</span></div><div class="legend"><i class="light" id="light"></i><span id="previewLabel">Подключение</span></div></section>
-<p id="note" class="note">Сессия на 10 минут. Изменения сохраняются сразу, пока открыт лаунчер. Используйте только доверенную локальную сеть.</p>
+<div id="sessionInfo" class="compact-card session-info"><div class="compact-heading"><p id="note" class="compact-caption">10 мин · доверенная сеть</p></div><div id="sessionHelp"></div></div>
 <div role="status" id="status" class="status">Подключение…</div>
 <nav id="webTabs" class="tabs glass hidden" role="tablist"><button id="settingsTab" type="button" role="tab" aria-selected="true">Настройки</button><button id="optimizerTab" type="button" role="tab" aria-selected="false">Ускорить Android</button><button id="backupTab" type="button" role="tab" aria-selected="false">Копии</button></nav>
-<div id="controls" role="tabpanel"></div><section id="optimizer" class="hidden" role="tabpanel"><div id="optimizerHero" class="glass opt-hero"></div><details class="glass opt-group"><summary id="adbTitle">ADB</summary><div id="adbPanel" class="opt-item"><button id="adbRefresh" class="opt-button" type="button">Проверить ADB</button><div id="adbStatus" role="status"></div><div id="adbRows"></div></div></details><button id="optimizerRefresh" type="button" class="opt-button primary">Проверить состояние</button><div id="optimizerStatus" class="opt-status" role="status"></div><div id="optimizerGroups"></div></section><section id="backupPanel" class="hidden" role="tabpanel"><div id="backupHero" class="glass opt-hero"></div><button id="backupDownloadLast" type="button" class="opt-button primary" disabled>Скачать последнюю копию</button><button id="backupRefresh" type="button" class="opt-button">Обновить список копий</button><label class="opt-button" style="display:block;text-align:center" for="backupFile" id="backupFileLabel">Выбрать файл для проверки</label><input id="backupFile" type="file" accept=".json,application/json" style="max-width:100%;margin:8px 0"><div id="backupStatus" class="opt-status" role="status"></div><button id="backupApply" type="button" class="opt-button warn" disabled>Восстановить проверенную копию</button><div id="backupEntries"></div></section><footer>Liquid Glass TV · by AquaMonolith</footer>
+<div id="controls" role="tabpanel"></div><section id="optimizer" class="hidden" role="tabpanel"><div id="optimizerHero" class="glass opt-hero compact-card"></div><section class="glass adb-card" aria-labelledby="adbTitle"><div class="adb-head"><h3 id="adbTitle">ADB</h3><span id="adbMode" class="opt-badge" aria-live="polite"></span></div><details id="adbInfo" class="adb-help"><summary><span aria-hidden="true">ⓘ</span><span id="adbInfoLabel" class="sr-only">Справка ADB</span></summary><div id="adbInfoBody" class="adb-help-body"></div></details><div id="adbPanel"><div class="adb-state"><div id="adbStatus" role="status">Проверка…</div><button id="adbRefresh" class="adb-refresh" type="button" aria-label="Обновить статус ADB" title="Обновить статус ADB"><span aria-hidden="true">↻</span></button></div><p id="adbDevice" class="adb-device"></p><div id="adbRows"></div></div></section><button id="optimizerRefresh" type="button" class="opt-button primary">Проверить состояние</button><div id="optimizerStatus" class="opt-status" role="status"></div><div id="optimizerGroups"></div></section><section id="backupPanel" class="hidden" role="tabpanel"><div id="backupHero" class="glass opt-hero compact-card"></div><button id="backupDownloadLast" type="button" class="opt-button primary" disabled>Скачать последнюю копию</button><button id="backupRefresh" type="button" class="opt-button">Обновить список копий</button><label class="opt-button" style="display:block;text-align:center" for="backupFile" id="backupFileLabel">Выбрать файл для проверки</label><input id="backupFile" type="file" accept=".json,application/json" style="max-width:100%;margin:8px 0"><div id="backupStatus" class="opt-status" role="status"></div><button id="backupApply" type="button" class="opt-button warn" disabled>Восстановить проверенную копию</button><div id="backupEntries"></div></section><footer>Liquid Glass TV · by AquaMonolith</footer>
 </main>
 <script>
 'use strict';
 const en = !navigator.language.toLowerCase().startsWith('ru');
 const T = en ? {
- subtitle:'Settings on your phone',stop:'End session',note:'10 minute session. Changes are saved immediately while the launcher is open. Use only a trusted local network.',
+ subtitle:'Settings on your phone',stop:'End session',shortNote:'10 min · trusted local network',sessionHelp:'About this session',note:'10 minute session. Changes are saved immediately while the launcher is open. Use only a trusted local network.',
  decrease:'Decrease',increase:'Increase',connecting:'Connecting…',wait:'Waiting for the TV picture…',ready:'Connected · changes apply instantly',saving:'Saving…',saved:'Saved',bad:'Could not save. Refresh the settings or reconnect.',
  ended:'Session ended. Start a new session on the TV.',pair:'Scan the QR code displayed on the TV to pair.',screen:'Live TV screen · Android screen sharing',
  launcher:'Live launcher window only',screenNote:'Protected video and apps may appear black. Stop screen sharing on the TV at any time.',
  launcherNote:'Only the launcher’s actual window is captured, not other apps or system dialogs.',unavailable:'No frame available. Return to the launcher or check screen sharing on the TV.',
  error:'Could not reach the TV. Check the local network.',lost:'Connection lost. End the session on the TV or scan its QR code again.',stopFailed:'Could not stop remotely. End the session on the TV.',confirm:'End this session and screen sharing?'
 } : {
- subtitle:'Настройки с телефона',stop:'Завершить',note:'Сессия на 10 минут. Изменения сохраняются сразу, пока открыт лаунчер. Используйте только доверенную локальную сеть.',
+ subtitle:'Настройки с телефона',stop:'Завершить',shortNote:'10 мин · доверенная сеть',sessionHelp:'О сессии',note:'Сессия на 10 минут. Изменения сохраняются сразу, пока открыт лаунчер. Используйте только доверенную локальную сеть.',
  decrease:'Уменьшить',increase:'Увеличить',connecting:'Подключение…',wait:'Ожидаем изображение с телевизора…',ready:'Подключено · изменения применяются сразу',saving:'Сохранение…',saved:'Сохранено',bad:'Не удалось сохранить. Обновите настройки или подключитесь заново.',
  ended:'Сессия завершена. Запустите новую на телевизоре.',pair:'Отсканируйте QR-код с телевизора для подключения.',screen:'Живой экран ТВ · трансляция Android',
  launcher:'Живое окно лаунчера, не весь экран',screenNote:'Защищённое видео и приложения могут быть чёрными. Трансляцию можно остановить на телевизоре.',
@@ -50,7 +59,7 @@ const T = en ? {
  error:'Телевизор недоступен. Проверьте локальную сеть.',lost:'Связь потеряна. Завершите сессию на телевизоре или снова отсканируйте QR-код.',stopFailed:'Не удалось завершить удалённо. Остановите сессию на телевизоре.',confirm:'Завершить сессию и трансляцию?'
 };
 const O=en?{
- settings:'Settings',title:'Speed up Android',mode:'Android app info · manual mode',
+ settings:'Settings',title:'Speed up Android',shortIntro:'Confirm app changes on the TV.',help:'Android optimization help',appHelp:'About this app',mode:'Android app info · manual mode',
  intro:'Recommended packages are a narrow allowlist. Select an action to open Android app info on the TV. Confirm the real change on the TV; in manual mode the launcher does not disable or hide apps itself.',
  caution:'No guaranteed speed increase. Do not clear data or remove system updates unless you understand the consequences. Some firmware will not offer Disable.',
  refresh:'Check state',loading:'Checking installed system apps…',idle:'Select a recommended app or review protected packages.',
@@ -70,7 +79,7 @@ const O=en?{
  checksIncomplete:'System role checks could not be completed. Recommended actions are blocked.',
  results:{waiting:'Waiting for return',disabled_observed:'Disabled state observed',restored_observed:'Enabled state observed',updates_changed_observed:'Update/version change observed',unchanged:'No state change observed',other_change_observed:'Other change observed',unknown:'State could not be verified',failed_to_open:'App info failed to open',not_installed_observed:'Package no longer installed for this user'}
 }:{
- settings:'Настройки',title:'Ускорить Android',mode:'Системная карточка Android · ручной режим',
+ settings:'Настройки',title:'Ускорить Android',shortIntro:'Изменения приложений подтверждаются на ТВ.',help:'Справка об оптимизации Android',appHelp:'Об этом приложении',mode:'Системная карточка Android · ручной режим',
  intro:'Рекомендуемые приложения — узкий список допустимых пакетов. Выберите действие, чтобы открыть карточку Android на ТВ. Реальное изменение подтверждаете на телевизоре; в ручном режиме лаунчер не отключает и не скрывает приложения самостоятельно.',
  caution:'Ускорение не гарантируется. Не очищайте данные и не удаляйте системные обновления без необходимости. На некоторых прошивках кнопка «Отключить» недоступна.',
  refresh:'Проверить состояние',loading:'Проверяем установленные системные приложения…',idle:'Выберите рекомендуемое приложение или проверьте защищённые.',
@@ -92,7 +101,7 @@ const O=en?{
 };
 const $=id=>document.getElementById(id);
 document.documentElement.lang=en?'en':'ru';
-$('subtitle').textContent=T.subtitle;$('stop').textContent=T.stop;$('note').textContent=T.note;$('frameMessage').textContent=T.wait;
+$('subtitle').textContent=T.subtitle;$('stop').textContent=T.stop;$('note').textContent=T.shortNote;$('frameMessage').textContent=T.wait;
 let token=location.hash.slice(1);
 if(token) {
  if(!/^[A-Za-z0-9_-]{32}$/.test(token)) token='';
@@ -121,10 +130,17 @@ function presentText(value){
  return value.replace(/[\p{Zs}\t]+[-–—][\p{Zs}\t]+/gu,' — ');
 }
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=presentText(text);return e;}
+function infoDisclosure(label,texts){
+ const details=el('details','compact-help'),head=el('summary'),icon=el('span','','ⓘ'),content=el('div','compact-help-body');
+ icon.setAttribute('aria-hidden','true');head.append(icon,el('span','sr-only',label));details.append(head,content);
+ for(const text of texts)content.append(el('p','',text));
+ return {details,content};
+}
+const sessionHelp=infoDisclosure(T.sessionHelp,[T.note]);$('sessionHelp').append(sessionHelp.details);
 function render(snapshot){
  if(active)$('webTabs').classList.remove('hidden');
  $('previewLabel').textContent=snapshot.preview==='screen'?T.screen:T.launcher;
- $('note').textContent=T.note+' '+(snapshot.preview==='screen'?T.screenNote:T.launcherNote);
+ sessionHelp.content.replaceChildren(el('p','',T.note),el('p','',snapshot.preview==='screen'?T.screenNote:T.launcherNote));
  if(!fields.size){
    let category=null, group=null, categoryContainer=null, container=null, nav=null;
    const controls=$('controls');
@@ -238,7 +254,9 @@ async function send(id,value){
 }
 let optimizerOpen=false,optimizerBusy=false,optimizerScan=false,optimizerPending=false,optimizerTimer=null;
 $('settingsTab').textContent=O.settings;$('optimizerTab').textContent=O.title;$('optimizerRefresh').textContent=O.refresh;
-const hero=$('optimizerHero');hero.append(el('span','opt-badge',O.mode),el('h2','',O.title),el('p','',O.intro),el('p','',O.caution));
+const hero=$('optimizerHero'),optimizerHeading=el('div','compact-heading');
+optimizerHeading.append(el('h2','',O.title),el('p','compact-caption',O.shortIntro));
+hero.append(optimizerHeading,infoDisclosure(O.help,[O.mode,O.intro,O.caution]).details);
 function optMessage(text){$('optimizerStatus').textContent=presentText(text);}
 function optAvailability(){
  $('optimizerRefresh').disabled=!active||optimizerBusy||optimizerScan;
@@ -255,7 +273,7 @@ function showWebTab(tab){
  $('controls').classList.toggle('hidden',show||backup);
  $('optimizer').classList.toggle('hidden',!show);
  if(show&&active&&!optimizerScan&&!optimizerBusy)loadOptimizer();
- if(show&&active&&adbData)loadAdb();
+ if(show&&active)loadAdb();
  if(backup&&active)loadBackups();
  if(!show&&optimizerTimer){clearTimeout(optimizerTimer);optimizerTimer=null;}
 }
@@ -272,9 +290,9 @@ function optimizerGroup(title,items,kind,expanded){
  box.append(head);
  if(!items.length)box.append(el('div','opt-empty',O.empty));
  for(const item of items){
-  const row=el('div','opt-item');
-  row.append(el('strong','',item.label),el('small','',item.package+' · '+(item.enabled?O.enabled:O.disabled)));
-  row.append(el('p','',kind==='recommended'?recommendation(item.package):kind==='user'?O.userReview:kind==='manual'?O.review:O.locked));
+  const row=el('div','opt-item opt-app compact-card'),heading=el('div','compact-heading');
+  heading.append(el('strong','',item.label),el('small','',item.enabled?O.enabled:O.disabled));
+  row.append(heading,infoDisclosure(O.appHelp+' · '+item.label,[item.package,kind==='recommended'?recommendation(item.package):kind==='user'?O.userReview:kind==='manual'?O.review:O.locked]).details);
   if(kind==='recommended'||kind==='user')for(const action of item.actions){
    if(kind==='user'&&action!=='uninstall'||kind==='recommended'&&action==='uninstall')continue;
    const b=el('button','opt-button '+(action==='updates'||action==='uninstall'?'warn':'primary'),actionLabel(action));
@@ -335,48 +353,65 @@ async function openOptimizerCard(item,action){
  }
 }
 const A=en?{
- title:'ADB · experimental local connection',refresh:'Check ADB compatibility',connect:'Connect ADB',disconnect:'Disconnect ADB',
+ title:'ADB',refresh:'Refresh ADB status',info:'ADB help',loading:'Checking compatibility…',readOnly:'Read-only',experimental:'Experimental',unavailable:'Pairing is not available yet',profileUnavailable:'ADB not available for this device',modern:'Secure wireless pairing for Android 11+ is not yet available in this version. App states are informational only; no ADB changes are offered.',shortSafety:'Trusted network only. Approve on TV; turn debugging off after use.',connect:'Connect ADB',disconnect:'Disconnect ADB',
  note:'Trusted LAN only. Enable legacy Android debugging manually and approve the temporary key on the TV. After use, turn debugging off and revoke authorization. Android 11+ wireless pairing is not supported.',
  unsupported:'Read-only: this firmware is not in the checked ADB profile. No system ADB actions are available.',
  supported:'Checked profile; real hardware compatibility still depends on the firmware. Only optional telemetry packages are offered. No guaranteed speed increase.',
  prepareDisable:'Prepare Disable',prepareRestore:'Prepare Restore',download:'Save package-state copy to phone',apply:'File saved · request change',
  copy:'Download the state copy first. It includes the exact firmware and original package state. No app data or OS image. The built-in restore requires a working launcher and ADB; external authorized ADB may be needed if the launcher is unavailable.',
  confirm:'Confirm the exact operation on your TV. No action will run before that confirmation.',
- states:{preparing_key:'Preparing temporary authorization key',idle:'Not connected',confirm_tv:'Confirm on the TV',working:'Working · if prompted, approve the Android ADB key',connected:'ADB authorized on this TV',prepared:'State copy prepared; no package change yet',disabled:'Disabled state verified',restored:'Original state verified',cancelled:'Cancelled',disconnected:'Disconnected · turn debugging off',error:'Not verified. ADB disconnected. The durable journal is retained; check state before retrying.'},
+ states:{preparing_key:'Preparing temporary authorization key',idle:'Not connected',confirm_tv:'Confirm on the TV',working:'Working · if prompted, approve the Android ADB key',connected:'ADB authorized on this TV',prepared:'State copy prepared; no package change yet',disabled:'Disabled state verified',restored:'Original state verified',cancelled:'Cancelled',disconnecting:'Disconnect requested · waiting for verification',operation_pending:'Another package change is still being verified',disabled_disconnected:'Disabled state verified · disconnected',restored_disconnected:'Original state verified · disconnected',disconnected:'Disconnected · turn debugging off',error:'Not verified. ADB disconnected. The durable journal is retained; check state before retrying.'},
  error:'ADB request unavailable. No success is claimed.',journal:'Saved recovery journal on TV'
 }:{
- title:'ADB · экспериментальное локальное подключение',refresh:'Проверить совместимость ADB',connect:'Подключить ADB',disconnect:'Отключить ADB',
+ title:'ADB',refresh:'Обновить статус ADB',info:'Справка ADB',loading:'Проверка совместимости…',readOnly:'Только просмотр',experimental:'Эксперимент',unavailable:'Сопряжение пока недоступно',profileUnavailable:'ADB для этого устройства недоступен',modern:'Защищённое беспроводное сопряжение Android 11+ ещё не поддерживается в этой версии. Состояние приложений показано только для сведения; изменения через ADB недоступны.',shortSafety:'Только доверенная сеть. Подтвердите на ТВ; после работы выключите отладку.',connect:'Подключить ADB',disconnect:'Отключить ADB',
  note:'Только доверенная домашняя сеть. Включите отладку Android вручную и разрешите временный ключ на ТВ. После работы выключите отладку и отзовите разрешение. Беспроводное сопряжение Android 11+ пока не поддерживается.',
  unsupported:'Только просмотр: прошивка отсутствует в проверенном профиле ADB. Изменения системных приложений через ADB недоступны.',
  supported:'Профиль известен, работа на реальном ТВ зависит от прошивки. Доступны только необязательные компоненты телеметрии. Ускорение не гарантируется.',
  prepareDisable:'Подготовить отключение',prepareRestore:'Подготовить восстановление',download:'Скачать копию состояния на телефон',apply:'Файл сохранён · запросить изменение',
  copy:'Сначала сохраните файл с точной прошивкой и исходным состоянием пакета. В нём нет данных приложений или образа Android. Для восстановления в интерфейсе нужны работающий лаунчер и ADB; если лаунчер недоступен, может понадобиться внешний авторизованный ADB.',
  confirm:'Подтвердите конкретное действие на телевизоре. Без подтверждения оно не выполняется.',
- states:{preparing_key:'Подготовка временного ключа',idle:'Не подключено',confirm_tv:'Подтвердите на ТВ',working:'Выполняется · при запросе Android разрешите ключ ADB',connected:'ADB авторизован на этом ТВ',prepared:'Копия подготовлена, пакет не изменён',disabled:'Отключение проверено',restored:'Исходное состояние проверено',cancelled:'Отменено',disconnected:'Отключено · выключите отладку',error:'Результат не подтверждён. ADB отключён. Журнал сохранён, проверьте состояние перед повтором.'},
+ states:{preparing_key:'Подготовка временного ключа',idle:'Не подключено',confirm_tv:'Подтвердите на ТВ',working:'Выполняется · при запросе Android разрешите ключ ADB',connected:'ADB авторизован на этом ТВ',prepared:'Копия подготовлена, пакет не изменён',disabled:'Отключение проверено',restored:'Исходное состояние проверено',cancelled:'Отменено',disconnecting:'Отключение после проверки результата',operation_pending:'Ещё проверяется другая операция с пакетом',disabled_disconnected:'Отключение пакета проверено · ADB отключён',restored_disconnected:'Исходное состояние проверено · ADB отключён',disconnected:'Отключено · выключите отладку',error:'Результат не подтверждён. ADB отключён. Журнал сохранён, проверьте состояние перед повтором.'},
  error:'Запрос ADB недоступен. Успешное изменение не подтверждено.',journal:'Журнал восстановления сохранён на ТВ'
 };
-let adbData=null,adbPolling=null,adbBusy=false,adbDownloaded='';
-$('adbTitle').textContent=A.title;$('adbRefresh').textContent=A.refresh;
+let adbData=null,adbPolling=null,adbBusy=false,adbLoading=false,adbDownloaded='';
+$('adbTitle').textContent=A.title;$('adbInfoLabel').textContent=A.info;$('adbStatus').textContent=A.loading;
+$('adbRefresh').setAttribute('aria-label',A.refresh);$('adbRefresh').setAttribute('title',A.refresh);
+// The only released legacy transport is Android 9. Never expose its actions on modern Android,
+// even if a stale or malformed capability snapshot incorrectly claims support.
+function adbSupported(data){return data.supported===true&&data.sdk===28;}
+function androidVersion(sdk){const versions={26:'8',27:'8.1',28:'9',29:'10',30:'11',31:'12',32:'12L',33:'13',34:'14',35:'15',36:'16'};return versions[sdk]?'Android '+versions[sdk]:'Android SDK '+sdk;}
+function adbAvailability(){ $('adbRefresh').disabled=!active||adbBusy||adbLoading; }
+function adbUnavailable(){adbData=null;$('adbRows').replaceChildren();$('adbStatus').textContent=A.error;}
+
 function adbButton(label,action){
  const button=el('button','opt-button primary',label);button.type='button';button.disabled=adbBusy||!active;
  button.addEventListener('click',action);return button;
 }
 function renderAdb(data){
  adbData=data;
- $('adbStatus').textContent=(A.states[data.status]||A.error);
- const rows=$('adbRows');rows.replaceChildren(el('p','',data.model+' · Android SDK '+data.sdk+' · '+data.firmware),
-  el('p','',A.note),el('p','',data.supported?A.supported:A.unsupported));
- if(data.connected||data.busy)rows.append(adbButton(A.disconnect,()=>adbRequest('disconnect')));
- else if(data.supported)rows.append(adbButton(A.connect,()=>adbRequest('connect')));
+ const supported=adbSupported(data),modern=Number(data.sdk)>=30;
+ $('adbMode').textContent=supported?A.experimental:A.readOnly;
+ $('adbStatus').textContent=supported?(A.states[data.status]||A.error):(modern?A.unavailable:A.profileUnavailable);
+ $('adbDevice').textContent=presentText(data.model+' · '+androidVersion(data.sdk));
+ // Keep the native details element mounted while polling. Technical names, firmware and safety
+ // explanation are accessible on demand, without filling the phone screen on every refresh.
+ const info=$('adbInfoBody');info.replaceChildren(el('p','',data.model+' · Android SDK '+data.sdk+' · '+data.firmware),
+  el('p','',supported?A.supported:modern?A.modern:A.unsupported));
+ if(supported)info.append(el('p','',A.note));
+ for(const item of data.packages||[])info.append(el('p','',item.label+' · '+item.package));
+ const rows=$('adbRows');rows.replaceChildren();
+ if((data.connected||data.busy)&&data.status!=='disconnecting'&&data.status!=='operation_pending')rows.append(adbButton(A.disconnect,()=>adbRequest('disconnect')));
+ else if(supported&&!data.busy&&!data.connected)rows.append(el('p','adb-copy-note',A.shortSafety),adbButton(A.connect,()=>adbRequest('connect')));
  for(const item of data.packages||[]){
-  const row=el('div','opt-item');row.append(el('strong','',item.label),el('small','',item.package+' · '+(item.enabled?O.enabled:O.disabled)));
-  if(item.journal)row.append(el('p','',A.journal));
-  if(data.supported&&data.connected&&!data.busy&&item.canDisable)row.append(adbButton(A.prepareDisable,()=>adbRequest('prepare_disable',item.package)));
-  if(data.supported&&data.connected&&!data.busy&&item.canRestore)row.append(adbButton(A.prepareRestore,()=>adbRequest('prepare_restore',item.package)));
+  const row=el('div','adb-package'),line=el('div','adb-package-line');
+  line.append(el('strong','',item.label),el('small','',item.enabled?O.enabled:O.disabled));row.append(line);
+  if(item.journal)row.append(el('p','adb-journal',A.journal));
+  if(supported&&data.connected&&!data.busy&&item.canDisable)row.append(adbButton(A.prepareDisable,()=>adbRequest('prepare_disable',item.package)));
+  if(supported&&data.connected&&!data.busy&&item.canRestore)row.append(adbButton(A.prepareRestore,()=>adbRequest('prepare_restore',item.package)));
   rows.append(row);
  }
- if(data.supported&&data.connected&&!data.busy&&data.prepared){
-  const copy=data.prepared;rows.append(el('p','',copy.package+' · '+(copy.action==='disable'?A.prepareDisable:A.prepareRestore)),el('p','',A.copy));
+ if(supported&&data.connected&&!data.busy&&data.prepared){
+  const copy=data.prepared;rows.append(el('p','adb-copy-note',copy.package+' · '+(copy.action==='disable'?A.prepareDisable:A.prepareRestore)),el('p','adb-copy-note',A.copy));
   if(copy.launcherBackup)rememberBackup(copy.launcherBackup);
   rows.append(adbButton(A.download,()=>{
    const blob=new Blob([JSON.stringify(copy,null,2)],{type:'application/json'});
@@ -389,25 +424,31 @@ function renderAdb(data){
  }
  if(adbPolling)clearTimeout(adbPolling);
  if(data.busy&&active&&optimizerOpen)adbPolling=setTimeout(loadAdb,1000);
+ adbAvailability();
 }
 async function loadAdb(){
- if(!active||adbBusy)return;
- try{renderAdb(await(await api('/api/adb')).json());}catch(e){if(active)$('adbStatus').textContent=A.error;}
+ if(!active||adbBusy||adbLoading)return;
+ adbLoading=true;adbAvailability();
+ try{const data=await(await api('/api/adb')).json();if(active)renderAdb(data);}catch(e){if(active)adbUnavailable();}
+ finally{adbLoading=false;adbAvailability();}
 }
 async function adbRequest(action,pkg){
- if(!active||adbBusy||!adbData)return;
- if(action!=='disconnect'&&!adbData.supported)return;
+ if(!active||adbBusy||adbLoading||!adbData)return;
+ if(action!=='disconnect'&&!adbSupported(adbData))return;
+ if(adbData.status==='disconnecting'||adbData.status==='operation_pending')return;
+ if(adbData.busy&&action!=='disconnect')return;
  if(!['connect','disconnect','prepare_disable','prepare_restore','disable','restore'].includes(action))return;
  if(['disable','restore'].includes(action)&&(adbDownloaded!==adbData.nonce||
     adbData.prepared?.action!==action||adbData.prepared?.package!==pkg))return;
- adbBusy=true;
+ adbBusy=true;adbAvailability();
  const request={action,confirm:true,nonce:adbData.nonce};if(pkg)request.package=pkg;
  try{const data=await(await api('/api/adb','POST',request)).json();adbBusy=false;renderAdb(data);}
- catch(e){adbBusy=false;if(active)$('adbStatus').textContent=A.error;}
+ catch(e){adbBusy=false;if(active)adbUnavailable();}
+ finally{adbAvailability();}
 }
 $('adbRefresh').addEventListener('click',loadAdb);
 const B=en?{
- tab:'Backups',title:'Settings backups',note:'Every accepted change saves the previous launcher settings on the TV first. The latest copy is also kept in this browser session; download a JSON file to keep it on your phone. Files include launcher preferences such as app shortcuts and weather location, not OS images, app data, ADB credentials or tokens.',
+ tab:'Backups',title:'Settings backups',shortNote:'Only launcher settings are restored.',help:'About backups',note:'Every accepted change saves the previous launcher settings on the TV first. The latest copy is also kept in this browser session; download a JSON file to keep it on your phone. Files include launcher preferences such as app shortcuts and weather location, not OS images, app data, ADB credentials or tokens.',
  download:'Download latest previous copy',refresh:'Refresh backups',choose:'Choose JSON file to verify',restore:'Restore verified copy',
  verify:'Checking file…',verified:'File verified. Restore only launcher settings?',invalid:'Invalid, unsupported or unreadable backup. No changes were made.',
  current:'Current settings',previous:'Previous snapshots',file:'Download file',rollback:'Restore this copy',
@@ -416,7 +457,7 @@ const B=en?{
  restored:'Launcher settings restored. Previous settings saved. A language change may require restarting the launcher.',failed:'Could not restore. Check the TV connection and validation.',
  busy:'Loading backups…',empty:'No previous copy yet. Change a setting to create one.'
 }:{
- tab:'Копии',title:'Резервные копии настроек',note:'Перед каждым принятым изменением ТВ сохраняет прежние настройки лаунчера. Последняя копия также остаётся в текущей сессии браузера; скачайте JSON-файл, чтобы сохранить его на телефоне. Копия содержит настройки, избранное и город погоды, но не образ ОС, данные приложений, ADB-ключи или токены.',
+ tab:'Копии',title:'Резервные копии настроек',shortNote:'Восстанавливаются только настройки лаунчера.',help:'Справка о резервных копиях',note:'Перед каждым принятым изменением ТВ сохраняет прежние настройки лаунчера. Последняя копия также остаётся в текущей сессии браузера; скачайте JSON-файл, чтобы сохранить его на телефоне. Копия содержит настройки, избранное и город погоды, но не образ ОС, данные приложений, ADB-ключи или токены.',
  download:'Скачать последнюю копию',refresh:'Обновить список копий',choose:'Выбрать JSON для проверки',restore:'Восстановить проверенную копию',
  verify:'Проверяем файл…',verified:'Файл проверен. Можно восстановить только настройки лаунчера.',invalid:'Неподдерживаемая, повреждённая или нечитаемая копия. Изменений не внесено.',
  current:'Текущие настройки',previous:'Предыдущие копии',file:'Скачать файл',rollback:'Восстановить эту копию',
@@ -429,7 +470,8 @@ let lastBackup=null,currentBackup=null,verifiedBackup=null,backupBusy=false;
 try{const saved=sessionStorage.getItem('tv-last-backup');if(saved)lastBackup=JSON.parse(saved);}catch(_){}
 $('backupTab').textContent=B.tab;$('backupDownloadLast').textContent=B.download;$('backupRefresh').textContent=B.refresh;
 $('backupFileLabel').textContent=B.choose;$('backupApply').textContent=B.restore;
-$('backupHero').append(el('h2','',B.title),el('p','',B.note),el('p','',B.systemNote));
+const backupHeading=el('div','compact-heading');backupHeading.append(el('h2','',B.title),el('p','compact-caption',B.shortNote));
+$('backupHero').append(backupHeading,infoDisclosure(B.help,[B.note,B.systemNote]).details);
 function backupMessage(message){$('backupStatus').textContent=presentText(message);}
 function backupAvailability(){
  $('backupDownloadLast').disabled=!lastBackup;

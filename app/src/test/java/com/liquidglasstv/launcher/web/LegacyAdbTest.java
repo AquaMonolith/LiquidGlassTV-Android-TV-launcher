@@ -93,6 +93,55 @@ public class LegacyAdbTest {
             peer.get(10,TimeUnit.SECONDS);
         }finally{executor.shutdownNow();}
     }
+    @Test public void shellMarkerIsStrictAndAllowsEmptyStdout()throws Exception{
+        assertEquals("2000",LegacyAdb.shellOutput(bytes("2000\nLGT_EXIT:0\n")));
+        assertEquals("2000",LegacyAdb.shellOutput(bytes("2000\r\nLGT_EXIT:0\r\n")));
+        assertEquals("",LegacyAdb.shellOutput(bytes("\nLGT_EXIT:0\n")));
+        assertEquals("",LegacyAdb.shellOutput(bytes("\r\nLGT_EXIT:0\r\n")));
+        for(String invalid:new String[]{"2000\nLGT_EXIT:1\n","2000LGT_EXIT:0\n",
+                "2000\nLGT_EXIT:0\nextra","2000\nLGT_EXIT:0","2000\nLGT_EXIT:0\n "}) {
+            try{LegacyAdb.shellOutput(bytes(invalid));fail("Malformed marker accepted");}catch(IOException expected){}
+        }
+    }
+    @Test public void actualWirePrintfMarkerMatchesPosixShellWithCrLf()throws Exception{
+        // Reproduce the exact trailer from the ADB wire, NOT a PM command: run only
+        // a fixed benign host printf. CI on POSIX also emulates ordinary PTY CRLF.
+        org.junit.Assume.assumeTrue(new File("/bin/sh").canExecute());
+        ExecutorService executor=Executors.newSingleThreadExecutor();
+        try(ServerSocket server=new ServerSocket(0,1,InetAddress.getLoopbackAddress())){
+            Future<?> peer=executor.submit(()->{
+                try(Socket s=server.accept()){
+                    s.setSoTimeout(5000);assertEquals(CONNECT,receive(s).c);
+                    send(s,AUTH,1,0,new byte[20]);
+                    Packet signature=receive(s);assertEquals(AUTH,signature.c);assertEquals(2,signature.a);
+                    send(s,CONNECT,0x01000000,4096,bytes("device::\0"));
+                    for(boolean empty:new boolean[]{false,true}){
+                        Packet request=receive(s);assertEquals(OPEN,request.c);
+                        String wire=new String(request.data,StandardCharsets.UTF_8);
+                        String prefix="shell:id -u";
+                        String expectedTrailer="; printf '\\nLGT_EXIT:%s\\n' $?";
+                        assertEquals(prefix+expectedTrailer+"\0",wire);
+                        String trailer=wire.substring(prefix.length(),wire.length()-1);
+                        Process process=new ProcessBuilder("/bin/sh","-c","printf '%s' \"$1\""+trailer,
+                                "fixture",empty?"":"2000").start();
+                        ByteArrayOutputStream data=new ByteArrayOutputStream();
+                        byte[] buf=new byte[128];int n;while((n=process.getInputStream().read(buf))>=0)data.write(buf,0,n);
+                        assertTrue(process.waitFor(5,TimeUnit.SECONDS));assertEquals(0,process.exitValue());
+                        String stdout=new String(data.toByteArray(),StandardCharsets.UTF_8);
+                        assertEquals((empty?"":"2000")+"\nLGT_EXIT:0\n",stdout);
+                        byte[] crlf=bytes(stdout.replace("\n","\r\n"));
+                        send(s,OKAY,25,request.a,new byte[0]);send(s,WRTE,25,request.a,crlf);
+                        assertEquals(OKAY,receive(s).c);send(s,CLOSE,25,request.a,new byte[0]);assertEquals(CLOSE,receive(s).c);
+                    }
+                }catch(Exception e){throw new RuntimeException(e);}
+            });
+            try(LegacyAdb adb=LegacyAdb.testConnection(new Socket(server.getInetAddress(),server.getLocalPort()))){
+                assertEquals("2000",adb.uid());assertEquals("",adb.uid());
+            }
+            peer.get(10,TimeUnit.SECONDS);
+        }finally{executor.shutdownNow();}
+    }
+
     @Test public void exactProfileAndPolicyRejectUnknowns(){
         assertTrue(AdbOptimizerPolicy.supported("MIBOX3","once",28,"PI.3934","Xiaomi"));
         assertFalse(AdbOptimizerPolicy.supported("MIBOX3","once",30,"PI.3934","Xiaomi"));

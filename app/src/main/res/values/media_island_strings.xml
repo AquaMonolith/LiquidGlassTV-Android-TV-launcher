@@ -21,7 +21,7 @@
     <string name="di_media_playing">Воспроизведение</string>
     <string name="di_media_paused">На паузе</string>
     <string name="di_diag_title">Диагностика Dynamic Island</string>
-    <string name="di_diag_intro">Отчёт собирается 3 минуты только для выбранных приложений. Названия фильмов, треков, обложки и сообщения не записываются и никуда не отправляются. Запустите сбор, откройте нужное приложение, включите воспроизведение, вернитесь домой и снова откройте этот отчёт. Отчёт хранится в памяти не более 10 минут.</string>
+    <string name="di_diag_intro">Отчёт собирается 3 минуты только для выбранных приложений. Приложения, выбранные во время сбора, учитываются с момента выбора. Снятие выбора удаляет данные диагностики приложения. Названия фильмов, треков, обложки и сообщения не записываются и никуда не отправляются. Запустите сбор, откройте нужное приложение, включите воспроизведение, вернитесь домой и снова откройте этот отчёт. Отчёт хранится в памяти не более 10 минут.</string>
     <string name="di_diag_start">Начать сбор</string>
     <string name="di_diag_restart">Новый сбор</string>
     <string name="di_diag_clear">Очистить</string>
@@ -35,11 +35,16 @@
     <string name="di_diag_key_generic">ярлык/имя приложения</string>
     <string name="di_diag_key_missing">нет</string>
     <string name="di_diag_access">Доступ к уведомлениям: %1$s · Служба подключена: %2$s</string>
-    <string name="di_diag_foreign">Другой владелец медиасессии замечен: %1$s</string>
-    <string name="di_diag_source">Сессия была: %1$s · Сейчас есть: %2$s · Это открытое приложение: %3$s</string>
+    <string name="di_diag_foreign">Другой владелец медиасессии замечен после последней смены выбора: %1$s</string>
+    <string name="di_diag_source">Сессия была: %1$s · При последней проверке: %2$s · Это открытое приложение: %3$s</string>
     <string name="di_diag_tokens">Активная сессия: %1$s · Токен медиауведомления: %2$s · Медиа-кнопки: %3$s · Callback: %4$s</string>
     <string name="di_diag_metadata">DISPLAY_TITLE: %1$s · TITLE: %2$s · Реальное название: %3$s</string>
     <string name="di_diag_playback">Состояние: %1$d · Действия: %2$s · Позиция >0: %3$s · 0: %4$s · Неизвестна: %5$s · Длительность: %6$s</string>
     <string name="di_diag_history">История сохранена: %1$s · Последнее событие (секунд назад): %2$s</string>
     <string name="di_diag_key_both">настоящее и ярлык</string>
+    <string name="di_diag_not_rechecked">не проверялся заново</string>
+    <string name="di_diag_selection_during">Выбор изменился во время сбора. Данные исключённых приложений удалены; новые учитываются только с момента выбора.</string>
+    <string name="di_diag_selection_after">Выбор изменился после сбора. Новые приложения не учитывались, данные исключённых удалены. Запустите новый сбор для текущего выбора.</string>
+    <string name="di_diag_no_apps_report">В отчёте не осталось выбранных приложений.</string>
+    <string name="di_diag_app_added">Выбрано после начала сбора.</string>
 </resources>

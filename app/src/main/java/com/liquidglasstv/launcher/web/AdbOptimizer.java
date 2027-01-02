@@ -29,7 +29,8 @@ final class AdbOptimizer implements AutoCloseable {
     private final ExecutorService worker=Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"adb-optimizer");t.setDaemon(true);return t;
     });
-    private volatile boolean closed=false, busy=false;
+    private volatile boolean closed=false;
+    private final AdbOperation operation=new AdbOperation();
     private volatile String status="idle", nonce=UUID.randomUUID().toString();
     private volatile LegacyAdb adb;
     private volatile JSONObject prepared;
@@ -53,22 +54,23 @@ final class AdbOptimizer implements AutoCloseable {
     }
     synchronized byte[] snapshot() throws Exception {
         JSONArray packages=new JSONArray();
+        boolean blocked=operation.busy()||operation.otherMutation();
         for(String pkg:PACKAGES)try{
             PhoneOptimizer.State state=PhoneOptimizer.safeAdbState(context,pkg);
             JSONObject previous=record(pkg);
             boolean matching=matches(previous,state);
             packages.put(new JSONObject().put("package",pkg).put("label",state.label)
                     .put("enabled",state.enabled).put("enabledSetting",state.enabledSetting)
-                    .put("canDisable",supported()&&state.user==0&&adb!=null&&!busy&& (previous==null||matching&&previous.optInt("setting")==state.enabledSetting)&&state.enabled
+                    .put("canDisable",supported()&&state.user==0&&adb!=null&&!blocked&& (previous==null||matching&&previous.optInt("setting")==state.enabledSetting)&&state.enabled
                             &&AdbOptimizerPolicy.reversibleBefore(state.enabledSetting))
-                    .put("canRestore",supported()&&state.user==0&&adb!=null&&!busy&&matching
+                    .put("canRestore",supported()&&state.user==0&&adb!=null&&!blocked&&matching
                             &&state.enabledSetting==3)
                     .put("journal",previous!=null));
         }catch(Exception unsafe){ /* On incomplete inventory, offer no action. */ }
         JSONObject plan=prepared;
         return WebBackupStore.bytes(new JSONObject().put("model",Build.MODEL).put("firmware",Build.DISPLAY)
                 .put("sdk",Build.VERSION.SDK_INT).put("supported",supported()).put("connected",adb!=null)
-                .put("busy",busy).put("status",status).put("nonce",nonce).put("packages",packages)
+                .put("busy",blocked).put("status",!operation.busy()&&blocked?"operation_pending":status).put("nonce",nonce).put("packages",packages)
                 .put("prepared",plan==null?JSONObject.NULL:plan));
     }
     synchronized byte[] request(String body) throws Exception{
@@ -79,11 +81,11 @@ final class AdbOptimizer implements AutoCloseable {
         if(!open()||!Boolean.TRUE.equals(req.opt("confirm"))||!nonce.equals(req.optString("nonce")))
             throw new IllegalArgumentException("Fresh confirmation required");
         if("disconnect".equals(action)&&req.length()==3) {
-            nonce=UUID.randomUUID().toString();
-            disconnect();prepared=null;busy=false;status="disconnected";
+            if(operation.disconnectPending()||!operation.busy()&&operation.otherMutation())throw new IllegalArgumentException("Disconnect or package operation already pending");
+            requestDisconnect();
             main.post(()->{if(dialog!=null){dialog.dismiss();dialog=null;}});return snapshot();
         }
-        if(!supported()||busy)throw new IllegalArgumentException("Unsupported or busy");
+        if(!supported()||operation.busy()||operation.otherMutation())throw new IllegalArgumentException("Unsupported or busy");
         if("prepare_disable".equals(action)||"prepare_restore".equals(action)){
             if(req.length()!=4||!(req.opt("package") instanceof String)||adb==null)throw new IllegalArgumentException("Connect first");
             String pkg=req.optString("package"), operation=action.substring(8);
@@ -116,7 +118,7 @@ final class AdbOptimizer implements AutoCloseable {
         }
         prepared=null;
         final String ticket=UUID.randomUUID().toString();
-        nonce=ticket;busy=true;status="confirm_tv";
+        nonce=ticket;operation.begin();status="confirm_tv";
         if("connect".equals(action)){
             status="preparing_key";
             worker.execute(()->{
@@ -130,7 +132,11 @@ final class AdbOptimizer implements AutoCloseable {
         }else main.post(()->confirmOnTv(ticket,action,pkg,plan,null));
         return snapshot();
     }
-    private boolean active(String ticket){return open()&&ticket.equals(nonce)&&busy;}
+    private boolean active(String ticket){return open()&&ticket.equals(nonce)&&operation.active();}
+    private synchronized boolean startWorking(String ticket){
+        if(!active(ticket)||!mainVisible()||!operation.beginWork())return false;
+        status="working";return true;
+    }
     private void confirmOnTv(String ticket,String action,String pkg,JSONObject plan,LegacyAdb.Identity identity) {
         if(!active(ticket)||!mainVisible()){finish(ticket,"cancelled");return;}
         String message="connect".equals(action)?activity.getString(R.string.adb_connect_warning,identity.fingerprint)
@@ -138,8 +144,7 @@ final class AdbOptimizer implements AutoCloseable {
         dialog=new AlertDialog.Builder(activity).setTitle(R.string.adb_title).setMessage(message)
                 .setNegativeButton(android.R.string.cancel,(d,w)->finish(ticket,"cancelled"))
                 .setPositiveButton(android.R.string.ok,(d,w)->{
-                    if(active(ticket)&&mainVisible()) {
-                        status="working";
+                    if(startWorking(ticket)) {
                         try {worker.execute(()->perform(ticket,action,pkg,plan,identity));}
                         catch(RejectedExecutionException closed){finish(ticket,"cancelled");}
                     } else finish(ticket,"cancelled");
@@ -192,7 +197,14 @@ final class AdbOptimizer implements AutoCloseable {
                             ||fresh.enabledSetting!=state.enabledSetting||fresh.enabled!=state.enabled
                             ||!matches(record(pkg),fresh))throw new IOException("Package state changed");
                 },
-                ()->transport.change(pkg,next),
+                ()->{
+                    synchronized(this){
+                        if(!active(ticket)||!operation.beginMutation())throw new IOException("Session ended");
+                    }
+                    // Disconnect can no longer close the socket or clear busy while this command
+                    // may be executing. Verify package state (or retain an ambiguous journal).
+                    transport.change(pkg,next);
+                },
                 ()->{
                     PhoneOptimizer.State after=PhoneOptimizer.safeAdbState(context,pkg);
                     if(after.enabledSetting!=next||after.enabled!=(next!=3)||!matches(record(pkg),after))
@@ -242,7 +254,24 @@ final class AdbOptimizer implements AutoCloseable {
         return state;
     }
     private synchronized void finish(String ticket,String result){
-        if(!ticket.equals(nonce))return;status=result;busy=false;nonce=UUID.randomUUID().toString();
+        if(!ticket.equals(nonce))return;
+        boolean end=closed||operation.disconnectPending();
+        status=operation.finish(result);
+        if(end)disconnect();
+        nonce=UUID.randomUUID().toString();
+    }
+    /** Called with the session lock, shared with the mutation boundary. */
+    private synchronized void requestDisconnect(){
+        prepared=null;
+        AdbOperation.Disconnect action=operation.requestDisconnect();
+        if(action==AdbOperation.Disconnect.IMMEDIATE){
+            nonce=UUID.randomUUID().toString();disconnect();status="disconnected";
+        }else{
+            // A read-only / connection step can be interrupted immediately, but it remains busy
+            // until the worker returns. Never close an authenticated socket during a PM call.
+            if(action==AdbOperation.Disconnect.CANCEL_WORKER)disconnect();
+            status="disconnecting";
+        }
     }
     private synchronized void disconnect(){
         adb=null;
@@ -250,7 +279,8 @@ final class AdbOptimizer implements AutoCloseable {
         if(old!=null)try{old.close();}catch(IOException ignored){}
     }
     @Override public synchronized void close(){
-        closed=true;nonce=UUID.randomUUID().toString();busy=false;prepared=null;disconnect();
-        worker.shutdownNow();main.post(()->{if(dialog!=null)dialog.dismiss();});
+        closed=true;requestDisconnect();
+        // Let any queued/running worker finish cancellation or verify an in-flight PM call.
+        worker.shutdown();main.post(()->{if(dialog!=null)dialog.dismiss();});
     }
 }

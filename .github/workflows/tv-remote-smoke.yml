@@ -38,6 +38,14 @@ jobs:
           bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/fixture"
           bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/probe" tests/tv-smoke/probe
           bash tests/tv-smoke/build-adb-probe.sh "$RUNNER_TEMP/adb-probe"
+          if [[ '${{ matrix.api }}' == '34' ]]; then
+            bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/catalog-v1" tests/tv-smoke/catalog
+            cp -r tests/tv-smoke/catalog "$RUNNER_TEMP/catalog-src-v2"
+            sed -i 's/000 Catalog v1/000 Catalog v2/g' "$RUNNER_TEMP/catalog-src-v2/AndroidManifest.xml"
+            mkdir -p "$RUNNER_TEMP/catalog-v2"
+            cp "$RUNNER_TEMP/catalog-v1/test-only.jks" "$RUNNER_TEMP/catalog-v2/test-only.jks"
+            SMOKE_VERSION_CODE=2 bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/catalog-v2" "$RUNNER_TEMP/catalog-src-v2"
+          fi
       - name: Start official Android TV emulator
         env:
           TV_API: ${{ matrix.api }}
@@ -85,7 +93,11 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-          python3 tests/tv-smoke/smoke.py --launcher-apk app/build/outputs/apk/debug/app-debug.apk --fixture-apk "$RUNNER_TEMP/fixture/fixture.apk" --probe-apk "$RUNNER_TEMP/probe/fixture.apk"
+          CATALOG_ARGS=()
+          if [[ '${{ matrix.api }}' == '34' ]]; then
+            CATALOG_ARGS=(--catalog-fixture-apk "$RUNNER_TEMP/catalog-v1/fixture.apk" --catalog-update-apk "$RUNNER_TEMP/catalog-v2/fixture.apk")
+          fi
+          python3 tests/tv-smoke/smoke.py --launcher-apk app/build/outputs/apk/debug/app-debug.apk --fixture-apk "$RUNNER_TEMP/fixture/fixture.apk" --probe-apk "$RUNNER_TEMP/probe/fixture.apk" "${CATALOG_ARGS[@]}"
       - name: Collect diagnostic evidence
         if: always()
         run: |

@@ -44,8 +44,7 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
     private final int[] homeWindowPosition = new int[2];
     private final Runnable refresh = this::capture;
     private final Runnable deadline = this::stopRefresh;
-    private final ControlCenterFirstFrame firstFrame = new ControlCenterFirstFrame();
-    private Runnable onReady;
+    private final ControlCenterFirstFrame firstFrame;
     private Bitmap capture;
     private Bitmap frame;
     private int[] pixels;
@@ -56,27 +55,50 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
     private boolean closed;
     private int errors;
 
-    private ControlCenterBackdrop(Window sourceWindow, View home, View popup, Runnable onReady) {
+    private ControlCenterBackdrop(Window sourceWindow, View home, View popup,
+                                  Runnable onReady, Runnable onCancelled) {
         this.sourceWindow = sourceWindow;
         this.home = home;
         this.popup = popup;
-        this.onReady = onReady;
+        firstFrame = new ControlCenterFirstFrame(() -> {
+            handler.removeCallbacks(deadline);
+            if (onReady != null) onReady.run();
+        }, onCancelled);
         boolean low = DeviceProfile.get(home.getContext()).tier() == DeviceProfile.Tier.LOW;
         sampleEdge = low ? 192 : 256;
         intervalMs = low ? 1400 : 800;
     }
 
+    /** Source-compatible entry point for callers that do not delay their popup reveal. */
+    public static void attach(Window sourceWindow, View home, View popup,
+                              int[] roundedTileIds, int[] circleTileIds) {
+        attach(sourceWindow, home, popup, roundedTileIds, circleTileIds, null, null);
+    }
+
+    /** Ready is only a success/fallback notification, never a detach notification. */
     public static void attach(Window sourceWindow, View home, View popup,
                               int[] roundedTileIds, int[] circleTileIds, Runnable onReady) {
+        attach(sourceWindow, home, popup, roundedTileIds, circleTileIds, onReady, null);
+    }
+
+    /**
+     * Install the backdrop before showing the popup. On the UI thread preparation resolves
+     * once, to ready (first frosted frame or tint fallback) or cancelled (detached before
+     * either frame); after ready, detachment only releases resources. The callbacks may be
+     * null. A popup which is never attached must be discarded by its owner.
+     */
+    public static void attach(Window sourceWindow, View home, View popup, int[] roundedTileIds,
+                              int[] circleTileIds, Runnable onReady, Runnable onCancelled) {
         if (sourceWindow == null || home == null || popup == null) {
-            onReady.run();
+            if (onReady != null) onReady.run();
             return;
         }
-        ControlCenterBackdrop backdrop = new ControlCenterBackdrop(sourceWindow, home, popup, onReady);
+        ControlCenterBackdrop backdrop = new ControlCenterBackdrop(
+                sourceWindow, home, popup, onReady, onCancelled);
         for (int id : roundedTileIds) backdrop.install(popup.findViewById(id), false);
         for (int id : circleTileIds) backdrop.install(popup.findViewById(id), true);
         if (backdrop.tiles.isEmpty()) {
-            onReady.run();
+            if (onReady != null) onReady.run();
             return;
         }
         popup.addOnAttachStateChangeListener(backdrop);
@@ -177,7 +199,7 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
             stopRefresh();
             return;
         }
-        if (firstFrame.useFrosted()) reveal();
+        firstFrame.useFrosted();
         next(intervalMs);
     }
 
@@ -192,13 +214,6 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
         handler.postDelayed(refresh, delay);
     }
 
-    private void reveal() {
-        handler.removeCallbacks(deadline);
-        Runnable ready = onReady;
-        onReady = null;
-        if (ready != null && !closed) ready.run();
-    }
-
     // Once a panel is visible, retain its chosen look. A late initial PixelCopy
     // must not replace the tint, and refresh failures must not remove existing glass.
     private void stopRefresh() {
@@ -208,17 +223,15 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
         handler.removeCallbacks(deadline);
         capture = null;
         pixels = scratch = null;
-        if (firstFrame.useTint()) {
+        if (firstFrame.pending()) {
             frame = null;
-            reveal();
+            firstFrame.useTint();
         }
     }
 
     private void close() {
         if (closed) return;
         closed = true;
-        firstFrame.close();
-        onReady = null;
         handler.removeCallbacks(refresh);
         handler.removeCallbacks(deadline);
         capture = null;
@@ -230,6 +243,8 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
             tile.paint.setShader(null);
         }
         popup.removeOnAttachStateChangeListener(this);
+        // Resolve cancellation only after the old popup's resources and callbacks are cleared.
+        firstFrame.close();
     }
 
     @Override public void onViewAttachedToWindow(View v) { start(); }
