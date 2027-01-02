@@ -99,6 +99,78 @@ def tap(root,label,allowed=SETTINGS):
     raise RuntimeError("Expected visible Settings control absent")
 
 
+def focused_label(root,label,allowed=SETTINGS):
+    # On Android TV the focusable item is often the ancestor of its text node.
+    parents={child:parent for parent in nodes(root) for child in parent if child.tag=="node"}
+    for n in nodes(root):
+        if (n.get("text","") or n.get("content-desc",""))!=label or n.get("package") not in allowed:
+            continue
+        row=n
+        while row is not None and row.get("package") in allowed:
+            if row.get("focused")=="true":return True
+            if row.get("focusable")=="true":
+                return any(x.get("focused")=="true" for x in row.iter("node"))
+            row=parents.get(row)
+    return False
+
+
+def activate_label(root,label,allowed=SETTINGS,limit=16):
+    # Real D-pad activation: tapping TV Preference labels may not click their
+    # focusable parent. Never press OK on a different row or click twice.
+    if not any(n.get("package") in allowed and
+               (n.get("text","") or n.get("content-desc",""))==label for n in nodes(root)):
+        raise RuntimeError("Expected visible Settings control absent")
+    if focused_label(root,label,allowed):
+        shell("input","keyevent","KEYCODE_DPAD_CENTER");return
+    for direction in ("KEYCODE_DPAD_DOWN","KEYCODE_DPAD_UP"):
+        for _ in range(limit):
+            shell("input","keyevent",direction);time.sleep(.2)
+            root=snapshot()
+            if not any(n.get("package") in allowed for n in nodes(root)):
+                raise RuntimeError("Unexpected UI during D-pad selection")
+            if focused_label(root,label,allowed):
+                shell("input","keyevent","KEYCODE_DPAD_CENTER");return
+    raise RuntimeError("Expected Settings control not focusable via D-pad")
+
+
+def wifi_connected():
+    # Read-only classification from the disposable OS; never log SSID/BSSID/MAC.
+    status=shell("cmd","wifi","status")
+    return bool(re.search(r"(?im)^Wifi is connected to\b",status))
+
+
+def ensure_disposable_wifi():
+    require_disposable_emulator()
+    if wifi_connected():
+        print("Disposable emulator has an associated Wi-Fi network")
+        return
+    # AOSP AdbDebuggingManager rejects Ethernet-only network, even when
+    # TV Settings displays the enabling radio. Try the documented virtual
+    # AndroidWifi network through real Settings first; do not scan a LAN,
+    # supply a password, spoof BSSID, or force adb_wifi_enabled.
+    shell("am","start","-W","-a","android.settings.WIFI_SETTINGS")
+    root=wait_for(in_settings,"Wi-Fi Settings unavailable on disposable TV emulator")
+    label=next((x for x in ("Wi-Fi","Wireless network") if x in strings(root)),None)
+    if label and "AndroidWifi" not in strings(root):
+        try:activate_label(root,label)
+        except RuntimeError:pass
+    try:
+        root=wait_for(lambda r: in_settings(r) and "AndroidWifi" in strings(r),
+                      "Official emulator Wi-Fi network AndroidWifi unavailable",timeout=15)
+        activate_label(root,"AndroidWifi")
+    except RuntimeError:
+        if wifi_connected():
+            print("Disposable emulator Wi-Fi associated during Settings setup");return
+        raise RuntimeError("AOSP gate requires actual Wi-Fi association; virtual AndroidWifi is unavailable")
+    until=time.monotonic()+20
+    while time.monotonic()<until:
+        if wifi_connected():
+            print("Disposable emulator associated with its virtual Wi-Fi via Settings")
+            return
+        time.sleep(1)
+    raise RuntimeError("AOSP gate requires actual Wi-Fi association; virtual AndroidWifi did not connect")
+
+
 def find_and_open(labels,limit=45):
     # Bounded physical D-pad scrolling; never enter a different control.
     for _ in range(limit):
@@ -106,7 +178,7 @@ def find_and_open(labels,limit=45):
         if not in_settings(root):raise RuntimeError("Settings is not active")
         for label in labels:
             if label in strings(root):
-                tap(root,label);return
+                activate_label(root,label);return
         shell("input","keyevent","KEYCODE_DPAD_DOWN")
         time.sleep(.25)
     raise RuntimeError("Required Wireless debugging control not reachable on this image")
@@ -126,6 +198,11 @@ def extract_port(root):
     return values.pop()
 
 
+def has_port(root):
+    try:extract_port(root);return True
+    except RuntimeError:return False
+
+
 def extract_pair(root):
     code_nodes=[n.get("text","") for n in nodes(root)
                 if n.get("resource-id","").endswith("/pairing_code") and re.fullmatch(r"\d{6}",n.get("text",""))]
@@ -136,23 +213,32 @@ def extract_pair(root):
     return code_nodes[0],extract_port(root)
 
 
-def run_probe(mode=None, pair=None):
+def run_probe(mode=None, pair=None, relink=False):
     cmd=["am","instrument","-w","-r"]
     if mode=="system":
         code,pair_port,connect_port=pair
         cmd+=["-e","mode","system","-e","code",code,"-e","pair_port",str(pair_port),"-e","connect_port",str(connect_port)]
+    if relink:cmd+=["-e","expect_relinked","1"]
     cmd+=[PROBE]
     output=adb("shell",*cmd,timeout=180).decode(errors="replace")
     marker="ADB_WIFI_SYSTEM_READONLY_PASS" if mode=="system" else "ADB_WIFI_ANDROID_TLS_MOCK_PASS"
     if marker not in output or not re.search(r"(?m)^INSTRUMENTATION_CODE: -1\s*$",output):
         # Error category only, no raw command or Android Settings log/SDP.
         error=re.search(r"(?m)^INSTRUMENTATION_RESULT: error=([A-Za-z0-9_]+)",output)
-        raise RuntimeError("Runtime probe failed: "+(error.group(1) if error else "unknown fixture result"))
+        phase=re.search(r"(?m)^INSTRUMENTATION_RESULT: phase=([A-Za-z0-9_]+)",output)
+        raise RuntimeError("Runtime probe failed: "+(phase.group(1)+":" if phase else "")+
+                           (error.group(1) if error else "unknown fixture result"))
     if mode=="system":
         count=re.search(r"(?m)^INSTRUMENTATION_RESULT: package_count=(\d+)",output)
         if count is None or int(count.group(1))<=0:raise RuntimeError("No real package inventory returned")
         print("PASS: actual AOSP wireless pairing and verified read-only inventory; package count",int(count.group(1)))
-    else:print("PASS: Android runtime TLS/PAKE mock suite")
+    else:
+        tests=re.search(r"(?m)^INSTRUMENTATION_RESULT: tests=(\d+)",output)
+        if tests is None or int(tests.group(1))<=0:raise RuntimeError("No Android runtime test count")
+        if relink and "SPAKE_REPLACEMENT_EXECUTED" not in output:
+            raise RuntimeError("Modified SPAKE library did not execute")
+        print("PASS: Android runtime TLS/PAKE mock suite",int(tests.group(1)),
+              "(modified SPAKE source executed)" if relink else "(original pinned source)")
 
 
 def disable_wifi_debug():
@@ -214,6 +300,7 @@ def actual():
             if shell("settings","get","global","development_settings_enabled")!="1":
                 raise RuntimeError("Unable to seed disposable developer menu")
             print("Developer menu seeded on verified disposable emulator after About UI unlock failed")
+        ensure_disposable_wifi()
         shell("am","start","-W","-a","android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
         wait_for(in_settings,"Developer options unavailable; unlock via About UI manually if needed")
         find_and_open(["Wireless debugging","Wi-Fi debugging"])
@@ -224,18 +311,23 @@ def actual():
         if not enabled(root):
             label=next((x for x in ["Enabled","On"] if x in strings(root)),None)
             if not label:raise RuntimeError("No explicit Wi-Fi debugging enable choice")
-            tap(root,label)
+            activate_label(root,label)
             # If Android prompts to trust the current emulator network, click only Allow,
             # never check an always-allow box. This script never enables USB debugging.
-            for _ in range(12):
+            for _ in range(16):
                 root=snapshot()
                 if enabled(root):break
                 if "Allow" in strings(root) and any("wireless debugging" in x.lower() or "wi-fi debugging" in x.lower() for x in strings(root)):
-                    tap(root,"Allow",SETTINGS|{"com.android.systemui"})
+                    activate_label(root,"Allow",SETTINGS|{"com.android.systemui"},limit=8)
                 time.sleep(.5)
-            else:raise RuntimeError("Wi-Fi debugging not enabled by real Settings")
+            else:
+                print("Disposable radio diagnostic: Wi-Fi associated="+str(wifi_connected())+
+                      "; system flag enabled="+str(shell("settings","get","global","adb_wifi_enabled")=="1"))
+                raise RuntimeError("Wi-Fi debugging not enabled by real Settings after D-pad choice and network consent")
+        root=wait_for(lambda r: in_settings(r) and enabled(r) and has_port(r),
+                      "System Wi-Fi debugging has no displayed data port")
         connect_port=extract_port(root)
-        tap(root,"Pair device with pairing code")
+        activate_label(root,"Pair device with pairing code")
         pair=None
         for _ in range(10):
             root=snapshot()
@@ -263,11 +355,19 @@ def actual():
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe-apk",required=True)
+    parser.add_argument("--relinked-apk",help="Install same-signer modified-library fixture, verify runtime and restore original before system pairing")
     parser.add_argument("--actual",action="store_true",help="Attempt real system Settings pairing on disposable emulator")
     args=parser.parse_args()
     select_emulator()
     adb("install","-r",args.probe_apk)
     run_probe()
+    if args.relinked_apk:
+        adb("install","-r",args.relinked_apk)
+        run_probe(relink=True)
+        # Restore the exact pinned original rather than running real pairing
+        # using source modifications made only for the relinking exercise.
+        adb("install","-r",args.probe_apk)
+        run_probe()
     if args.actual:actual()
 
 

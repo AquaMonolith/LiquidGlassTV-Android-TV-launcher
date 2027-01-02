@@ -71,3 +71,20 @@ python3 experiments/adb-wifi/run-system-emulator-test.py --probe-apk /tmp/adb-wi
 ```
 
 If Developer options / wireless pairing / current emulator network is unavailable, it exits nonzero with the specific blocker instead of faking support. Unlock Developer options via the real About screen first. The official API34 TV CI image failed to unlock via repeated build-row clicks; the runner now seeds only development_settings_enabled after rechecking the disposable qemu/TV/API34 guard, then restores its original flag on cleanup. The actual wireless-debugging radio, network consent, pairing code and ports must still come from real Settings UI. AOSP TvSettings hides the radio when neither Wi-Fi nor Ethernet is connected. Do not enable USB debugging or use production devices. Actual UI and AOSP pairing remain unrun locally because no emulator is attached; the independently verified runtime APK build and JVM mocks do not establish AOSP interoperability.
+
+### Recipient-controlled source/relink and independent emulator gate
+
+The follow-up branch adds a source-only relink exercise and a stricter real-system test. Previous CI run 53291720639 passed Android TLS/PAKE mocks but Android Settings did not retain Wi-Fi debugging enabled. The [AOSP framework source](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android14-release/services/core/java/com/android/server/adb/AdbDebuggingManager.java) requires an associated Wi-Fi access point; a mere Ethernet connection can make the TV Settings radio visible but still cause the framework to reject enabling. The test now checks association (only a boolean is logged) and attempts connection to the official emulator's AndroidWifi virtual network through its Settings UI if necessary. It selects the exact focusable preference via real D-pad rather than tapping a text child. It cannot force adb_wifi_enabled on, suppress the system trust prompt, forge Wi-Fi identity, or serve a real device. If the official TV image cannot establish actual Wi-Fi, the job must fail clearly at that gate.
+
+Test source replacement/rebuild and include the complete pinned NDK notices (see third-party/LICENSES.md):
+
+```sh
+python3 experiments/adb-wifi/fetch-ndk-notices.py /tmp/ndk-r27d-notices
+export NDK_NOTICE_DIR=/tmp/ndk-r27d-notices
+ANDROID_HOME=... bash experiments/adb-wifi/relink-android-probe.sh /tmp/lgt-relink
+python3 experiments/adb-wifi/audit-android-native.py /tmp/lgt-relink/deps/conscrypt-android.aar
+python3 experiments/adb-wifi/test-system-emulator-runner.py
+python3 experiments/adb-wifi/run-system-emulator-test.py --probe-apk /tmp/lgt-relink/original/fixture.apk --relinked-apk /tmp/lgt-relink/relinked/fixture.apk --actual
+```
+
+The output directory contains a disposable recipient-controlled signing key, two test APKs, corresponding edited source and local pinned dependencies. Never publish it or use it as a production signing setup. For a clean source-only kit, use make-spake-source-kit.sh with NDK_NOTICE_DIR set. The scripts permit editing SPAKE source and building/signing your own fixture; marker verification plus actual TLS mocks exercise the modified DEX, then the original pinned APK is restored before attempting AOSP pairing. No system pairing is allowed from a replacement-marked build. See the LGPL combined-work/installation caveat in the license inventory. No real TV key, code, private network inventory, APK distribution, or permanent authorization is involved.

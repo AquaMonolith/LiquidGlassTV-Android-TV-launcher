@@ -27,10 +27,15 @@ public final class AndroidRuntimeProbe extends Instrumentation {
     @Override public void onCreate(Bundle args){super.onCreate(args);this.args=args;start();}
     @Override public void onStart(){
         Bundle result=new Bundle();
+        String phase="hardware_guard";
         try{
             if(!("ranchu".equals(Build.HARDWARE)||"goldfish".equals(Build.HARDWARE))
                     ||Build.VERSION.SDK_INT!=34)throw new IOException("Disposable API34 emulator required");
             if("system".equals(args.getString("mode"))){
+                phase="system_pairing_or_inventory";
+                // A deliberately modified LGPL build is only evaluated against disposable mocks.
+                if(Arrays.asList(getTargetContext().getAssets().list("")).contains("spake-replacement.txt"))
+                    throw new IOException("Modified library fixture is mock-only");
                 // Only a disposable emulator's short-lived displayed code/ports, supplied by the
                 // test operator. Never distribute this fixture or use it on a physical device.
                 String raw=args.getString("code");
@@ -41,6 +46,13 @@ public final class AndroidRuntimeProbe extends Instrumentation {
                 finally{Arrays.fill(code,'\0');}
                 result.putString("result","ADB_WIFI_SYSTEM_READONLY_PASS");result.putInt("package_count",count);
             }else{
+                phase="relink_or_mock";
+                if("1".equals(args.getString("expect_relinked"))){
+                    Object marker=io.github.muntashirakon.crypto.spake2.Spake2Context.class
+                            .getMethod("lgtRelinkExercise").invoke(null);
+                    if(!"LGT_RELINK_EXERCISE".equals(marker))throw new IOException("Replacement marker missing");
+                    result.putString("relinked","SPAKE_REPLACEMENT_EXECUTED");
+                }
                 System.setProperty("fixture.client",asset("client.p12").getAbsolutePath());
                 System.setProperty("fixture.server",asset("server.p12").getAbsolutePath());
                 Result tested=JUnitCore.runClasses(LocalWifiAdbTest.class);
@@ -55,6 +67,7 @@ public final class AndroidRuntimeProbe extends Instrumentation {
             }
             finish(Activity.RESULT_OK,result);
         }catch(Throwable failure){
+            result.putString("phase",phase);
             result.putString("error",failure.getClass().getSimpleName());
             finish(Activity.RESULT_CANCELED,result);
         }
