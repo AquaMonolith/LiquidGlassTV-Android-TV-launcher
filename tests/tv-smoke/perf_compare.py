@@ -5,6 +5,7 @@ No physical-TV support; no global setting, power, or package-optimization operat
 This is comparative instrumentation, not a Mi TV Stick hardware benchmark.
 """
 import argparse
+from xml.sax.saxutils import escape
 import hashlib
 import json
 from pathlib import Path
@@ -18,6 +19,16 @@ import xml.etree.ElementTree as ET
 PACKAGE = "com.liquidglasstv.launcher"
 COMPONENT = PACKAGE + "/.MainActivity"
 PREF = "shared_prefs/liquidglasstv_settings.xml"
+WEATHER_COORDS = "0.0,0.0"  # synthetic fixture only, not any person's location
+WEATHER_CACHE = json.dumps({
+    "current": {"weather_code": 3, "is_day": 1, "temperature_2m": 30},
+    "daily": {"temperature_2m_max": [31, 32, 33, 34],
+              "temperature_2m_min": [20, 21, 22, 23],
+              "weather_code": [3, 3, 3, 3],
+              "time": ["2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05"]}},
+    separators=(",", ":"))
+WEATHER_MARKERS = {"31°", "32°", "33°", "34°"}
+UI_DUMP = "/data/local/tmp/liquidglass-weather-probe.xml"
 
 
 class Adb:
@@ -114,9 +125,13 @@ def seed_preferences(adb, enabled, mode):
     xml = f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>
 <string name="app_lang">en</string><string name="performance_mode">{mode}</string><string name="home_layout">cinematic</string>
 <boolean name="receiver_install_asked_v1" value="true"/><boolean name="di_permission_prompted_v1" value="true"/>
-<boolean name="show_clock" value="true"/><boolean name="show_weather" value="false"/>
+<boolean name="show_clock" value="true"/><boolean name="show_weather" value="{value}"/>
+<string name="weather_style">strip</string><string name="weather_mode">city</string>
+<string name="weather_value">{WEATHER_COORDS}</string><string name="weather_label">Synthetic weather fixture</string>
+<string name="weather_cache">{escape(WEATHER_CACHE)}</string>
+<string name="weather_cache_coords">{WEATHER_COORDS}</string><long name="weather_cache_time" value="{now}"/>
 <boolean name="show_wifi" value="false"/><boolean name="show_control_panel" value="true"/>
-<boolean name="new_year_garland" value="{value}"/><boolean name="new_year_tree" value="{value}"/>
+<boolean name="new_year_garland" value="false"/><boolean name="new_year_tree" value="false"/>
 <boolean name="ambient_on" value="false"/>
 <string name="update_check_result">LATEST</string><long name="update_last_attempt" value="{now}"/>
 </map>""".encode()
@@ -128,12 +143,27 @@ def verify_preferences(adb, enabled, mode):
     root = ET.fromstring(adb.shell("run-as", PACKAGE, "cat", PREF))
     values = {item.attrib["name"]: item.get("value", item.text) for item in root}
     value = "true" if enabled else "false"
-    expected = {"new_year_garland": value, "new_year_tree": value,
+    expected = {"new_year_garland": "false", "new_year_tree": "false",
                 "performance_mode": mode, "home_layout": "cinematic",
-                "show_weather": "false", "ambient_on": "false"}
+                "show_weather": value, "ambient_on": "false", "weather_style": "strip",
+                "weather_cache_coords": WEATHER_COORDS, "weather_cache": WEATHER_CACHE}
     for key, wanted in expected.items():
         if values.get(key) != wanted:
             raise RuntimeError(f"Unexpected benchmark preference: {key}")
+
+
+def verify_weather_ui(adb, enabled):
+    # Accessibility snapshot is outside timed samples; synthetic markers prove
+    # the actual launcher has the seeded forecast (or its visibility is off).
+    adb.shell("uiautomator", "dump", "--compressed", UI_DUMP)
+    try:
+        root = ET.fromstring(adb.shell("cat", UI_DUMP))
+    finally:
+        adb.shell("rm", "-f", UI_DUMP)
+    labels = {node.get("text", "") for node in root.iter("node")}
+    markers = labels & WEATHER_MARKERS
+    if (enabled and markers != WEATHER_MARKERS) or (not enabled and markers):
+        raise RuntimeError(f"Synthetic forecast visibility not verified: enabled={enabled}, markers={markers}")
 
 
 def start_cold(adb):
@@ -164,7 +194,7 @@ def warm_return(adb, original_pid, return_method):
     return elapsed
 
 
-def measure_once(adb, idle_seconds, return_method):
+def measure_once(adb, idle_seconds, return_method, enabled):
     cold = start_cold(adb)
     # Let the wallpaper decode and any initialization settle before the warm trial.
     time.sleep(2)
@@ -174,6 +204,7 @@ def measure_once(adb, idle_seconds, return_method):
 
     return_ms = warm_return(adb, original_pid, return_method)
 
+    verify_weather_ui(adb, enabled)
     time.sleep(1)
     adb.shell("dumpsys", "gfxinfo", PACKAGE, "reset")
     # Same application UID via run-as tolerates restrictive /proc mount options.
@@ -186,6 +217,7 @@ def measure_once(adb, idle_seconds, return_method):
         raise RuntimeError("Launcher process changed during idle measurement")
     gfx = parse_gfx(adb.shell("dumpsys", "gfxinfo", PACKAGE))
     pss = parse_pss_kib(adb.shell("dumpsys", "meminfo", PACKAGE))
+    verify_weather_ui(adb, enabled)
     return {"cold_start_am_total_ms": cold,
             "home_focus_roundtrip_ms": return_ms if return_method == "home" else None,
             "activity_resume_focus_roundtrip_ms": return_ms if return_method == "explicit_activity" else None,
@@ -234,6 +266,7 @@ def choose_return_method(adb, apks, mode):
             start_cold(adb)  # genuine launch failure must not be hidden by fallback
             time.sleep(2)
             verify_preferences(adb, False, mode)
+            verify_weather_ui(adb, False)
         finally:
             adb.command("uninstall", PACKAGE)
     return ("home" if all(check["available"] for check in checks.values()) else "explicit_activity",
@@ -254,7 +287,9 @@ def run_case(adb, apk, enabled, mode, iterations, idle_seconds, return_method):
         verify_preferences(adb, enabled, mode)
         samples = []
         for index in range(iterations):
-            sample = measure_once(adb, idle_seconds, return_method)
+            sample = measure_once(adb, idle_seconds, return_method, enabled)
+            # Refuse any sample overwritten by a live observation.
+            verify_preferences(adb, enabled, mode)
             print(f"sample {index + 1}/{iterations}: {json.dumps(sample)}", file=sys.stderr, flush=True)
             samples.append(sample)
         return samples
@@ -307,7 +342,8 @@ def main():
     adb = Adb(args.serial)
     require_disposable(adb, args.disposable_emulator)
     report = {"scope": "disposable Android TV API 28 emulator; not physical TV",
-              "mode": args.mode, "wm_size": adb.shell("wm", "size"),
+              "mode": args.mode, "weather_fixture": "offline synthetic cached cloud forecast, strip style; decorations off",
+              "wm_size": adb.shell("wm", "size"),
               "wm_density": adb.shell("wm", "density"), "apk_sha256": hashes, "cases": {}}
     return_method, preflight = choose_return_method(adb, apks, args.mode)
     report["return_method"] = return_method
@@ -323,7 +359,7 @@ def main():
     # Each block is a fresh app install. Retain the block order and medians so that
     # host drift, JIT warm-up, and disk cache effects aren't hidden by aggregate medians.
     for enabled, label in case_order(args.crossover):
-        scenario = "festive_on" if enabled else "festive_off"
+        scenario = "weather_on" if enabled else "weather_off"
         print(f"block {len(report['blocks']) + 1}: {scenario}/{label}", file=sys.stderr, flush=True)
         samples = run_case(adb, apks[label], enabled, args.mode, args.iterations,
                            args.idle_seconds, return_method)

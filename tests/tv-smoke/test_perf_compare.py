@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from perf_compare import require_disposable, parse_start_ms, parse_pss_kib, parse_gfx, parse_cpu_ticks, medians, case_order, verify_preferences, select_default_home, choose_return_method, warm_return, run_case, measure_once, PACKAGE, COMPONENT
+from perf_compare import require_disposable, parse_start_ms, parse_pss_kib, parse_gfx, parse_cpu_ticks, medians, case_order, verify_preferences, select_default_home, choose_return_method, warm_return, run_case, measure_once, verify_weather_ui, WEATHER_CACHE, WEATHER_COORDS, PACKAGE, COMPONENT
 
 
 class FakeAdb:
@@ -50,11 +50,13 @@ class PerfCompareTest(unittest.TestCase):
     def test_verify_preferences_refuses_reset_configuration(self):
         class Prefs:
             def shell(self, *args):
-                return """<map>
-<boolean name="new_year_garland" value="true"/>
-<boolean name="new_year_tree" value="true"/>
+                return f"""<map>
+<boolean name="new_year_garland" value="false"/>
+<boolean name="new_year_tree" value="false"/>
 <string name="performance_mode">lite</string><string name="home_layout">cinematic</string>
-<boolean name="show_weather" value="false"/><boolean name="ambient_on" value="false"/>
+<boolean name="show_weather" value="true"/><boolean name="ambient_on" value="false"/>
+<string name="weather_style">strip</string><string name="weather_cache_coords">{WEATHER_COORDS}</string>
+<string name="weather_cache">{WEATHER_CACHE}</string>
 </map>"""
         verify_preferences(Prefs(), True, "lite")
         with self.assertRaises(RuntimeError):
@@ -104,6 +106,7 @@ class PerfCompareTest(unittest.TestCase):
                           side_effect=[{"available": x} for x in values]), \
                     patch("perf_compare.start_cold") as cold, \
                     patch("perf_compare.verify_preferences") as verify, \
+                    patch("perf_compare.verify_weather_ui"), \
                     patch("perf_compare.time.sleep"):
                 method, checks = choose_return_method(adb, {"baseline":"a", "candidate":"b"}, "lite")
             self.assertEqual(method, expected)
@@ -146,8 +149,10 @@ class PerfCompareTest(unittest.TestCase):
             adb = MetricAdb()
             with patch("perf_compare.start_cold", return_value=123), \
                     patch("perf_compare.warm_return", return_value=55.0) as warm, \
+                    patch("perf_compare.verify_weather_ui") as weather, \
                     patch("perf_compare.time.sleep"):
-                sample = measure_once(adb, 8, method)
+                sample = measure_once(adb, 8, method, True)
+                self.assertEqual(weather.call_count, 2)
             self.assertEqual(sample["home_focus_roundtrip_ms"], home)
             self.assertEqual(sample["activity_resume_focus_roundtrip_ms"], resume)
             self.assertEqual(sample["cold_start_am_total_ms"], 123)
@@ -167,6 +172,22 @@ class PerfCompareTest(unittest.TestCase):
             run_case(adb, "apk", False, "lite", 3, 8, "home")
         measure.assert_not_called()
         self.assertEqual(adb.calls, [("uninstall", PACKAGE)])
+
+    def test_weather_markers_enforce_enabled_and_disabled(self):
+        class Surface:
+            def __init__(self, labels):
+                self.labels = labels
+            def shell(self, *args):
+                if args[0] == "cat":
+                    return "<hierarchy>" + "".join(f'<node text="{label}"/>' for label in self.labels) + "</hierarchy>"
+                return ""
+        all_markers = Surface(["31°", "32°", "33°", "34°"])
+        verify_weather_ui(all_markers, True)
+        verify_weather_ui(Surface([]), False)
+        with self.assertRaises(RuntimeError):
+            verify_weather_ui(Surface(["31°"]), True)
+        with self.assertRaises(RuntimeError):
+            verify_weather_ui(all_markers, False)
 
     def test_start_and_memory_parsers(self):
         self.assertEqual(parse_start_ms("Status: ok\nThisTime: 510\nTotalTime: 620\nWaitTime: 630"), 620)

@@ -1,9 +1,9 @@
-name: Controlled API 28 TV performance comparison
+name: API 28 weather geometry comparison
 
 # Dedicated temporary branch. No release, PR, tag or arbitrary-ref triggers.
 on:
   push:
-    branches: [perf/api28-comparison]
+    branches: [perf/api28-weather-comparison]
     paths:
       - '.github/workflows/perf-api28-comparison.yml'
       - 'tests/tv-smoke/perf_compare.py'
@@ -13,17 +13,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: api28-perf-comparison
+  group: api28-weather-comparison
   cancel-in-progress: false
 
 jobs:
   compare:
     if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     env:
-      BASELINE: 0ee27ea1da973efb06d0d152c7129de91ebd878da1dcb497323027c3ee61602d
-      CANDIDATE: f6f1c69a7e36f3095793c47636db4937c3490dafc84aeb29d36e948c0770c51b
+      BASELINE: 10f0727aad173ef062130ff5e07d4ab097b8850b60dfbc62632b09ac27a35a2a
+      CANDIDATE: 196a2589e0290e71edd1593b73910be083e291b27931b07d24d940ec4b93c924
       SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@v4
@@ -41,8 +41,8 @@ jobs:
           git -C harness fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
           git -C harness worktree add --detach "$GITHUB_WORKSPACE/baseline" "$BASELINE"
           git -C harness worktree add --detach "$GITHUB_WORKSPACE/candidate" "$CANDIDATE"
-          test "$(git -C baseline rev-parse HEAD^{tree})" = aafc0dd964337565512d154b098f501e8f5f8d4f9b10a4ea44b275e3e7b09885
-          test "$(git -C candidate rev-parse HEAD^{tree})" = 6fabdd5dabc234949559ce656bc6446702816bcde1e7a42308a206614adb45d0
+          test "$(git -C baseline rev-parse HEAD^{tree})" = 469095f9733475cef91e73aeed6bd9d20e7e2ee2be47dd9797a86e252cea8ed4
+          test "$(git -C candidate rev-parse HEAD^{tree})" = c5bf67befdf9882f93e4103fce594e91948abc6e018250a8c484b479d5747ed6
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -60,8 +60,9 @@ jobs:
           printf 'baseline=%s\nbaseline_tree=%s\ncandidate=%s\ncandidate_tree=%s\nharness=%s\n' "$BASELINE" "$(git -C baseline rev-parse HEAD^{tree})" "$CANDIDATE" "$(git -C candidate rev-parse HEAD^{tree})" "$(git -C harness rev-parse HEAD)" > "$RUNNER_TEMP/perf-report/revisions.txt"
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
           for variant in baseline candidate; do
-            (cd "$variant" && ./gradlew :app:assembleDebug --no-daemon)
+            (cd "$variant" && ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon)
             cp "$variant/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/$variant-debug.apk"
+            bash candidate/tests/tv-smoke/build-weather-probe.sh "$variant" "$RUNNER_TEMP/$variant-weather-probe"
           done
           sha256sum "$RUNNER_TEMP/"{baseline,candidate}-debug.apk > "$RUNNER_TEMP/perf-report/apk-checksums.txt"
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s harness/tests/tv-smoke -p 'test_perf_compare.py'
@@ -88,7 +89,7 @@ jobs:
             printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-28\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/liquidglass-perf.ini"
           fi
           adb start-server
-          nohup "$ANDROID_HOME/emulator/emulator" -avd liquidglass-perf -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 1536 -cores 2 > "$RUNNER_TEMP/perf-report/emulator.log" 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd liquidglass-perf -port 5554 -accel on -no-window -no-audio -no-snapshot -http-proxy http://127.0.0.1:9 -gpu swiftshader -no-boot-anim -memory 1536 -cores 2 > "$RUNNER_TEMP/perf-report/emulator.log" 2>&1 &
           timeout 240 adb -s "$SERIAL" wait-for-device
           timeout 300 bash -c 'until [[ $(timeout 10 adb -s "$SERIAL" shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
           adb -s "$SERIAL" shell wm dismiss-keyguard || true
@@ -108,7 +109,7 @@ jobs:
             fi
           }
           {
-            echo "Requested profile: API28 Android TV x86, 2 cores, 1536 MiB, SwiftShader"
+            echo "Requested profile: API28 Android TV x86, 2 cores, 1536 MiB, SwiftShader, blocked outbound HTTP proxy for synthetic weather"
             test "$(adb -s "$SERIAL" shell getprop sys.boot_completed | tr -d "\r")" = 1
             test "$(adb -s "$SERIAL" shell getprop ro.build.version.sdk | tr -d "\r")" = 28
             test "$(adb -s "$SERIAL" shell getprop ro.kernel.qemu | tr -d "\r")" = 1
@@ -126,6 +127,40 @@ jobs:
             done
           } 2>&1 | tee "$RUNNER_TEMP/perf-report/environment.txt"
           cp "$AVD_DIR/config.ini" "$RUNNER_TEMP/perf-report/avd-config.ini"
+      - name: Verify actual weather geometry lifecycle and attribute idle traversals
+        run: |
+          set -euo pipefail
+          test "$(adb -s "$SERIAL" shell getprop ro.kernel.qemu | tr -d "\r")" = 1
+          test "$(adb -s "$SERIAL" shell getprop ro.build.version.sdk | tr -d "\r")" = 28
+          for variant in baseline candidate; do
+            adb -s "$SERIAL" install "$RUNNER_TEMP/$variant-weather-probe/fixture.apk" | grep -Fx Success
+            timeout 120 adb -s "$SERIAL" shell am instrument -w -r \
+              com.liquidglasstv.weatherprobe/com.liquidglasstv.launcher.WeatherProbeInstrumentation \
+              | tee "$RUNNER_TEMP/perf-report/$variant-weather-probe.txt"
+            adb -s "$SERIAL" uninstall com.liquidglasstv.weatherprobe
+            grep -Fq "INSTRUMENTATION_CODE: -1" "$RUNNER_TEMP/perf-report/$variant-weather-probe.txt"
+          done
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "perf-report"
+          reports = {}
+          for variant in ("baseline", "candidate"):
+              text = (out / f"{variant}-weather-probe.txt").read_text()
+              match = re.search(r"INSTRUMENTATION_RESULT: stats=(\{[^\n]+\})", text)
+              if not match:
+                  raise SystemExit(f"No attributed counters from {variant}")
+              reports[variant] = json.loads(match.group(1))
+          for variant, counts in reports.items():
+              counts["passes_per_pre_draw"] = counts["passes"] / counts["preDraw"]
+              counts["visits_per_pre_draw"] = counts["visits"] / counts["preDraw"]
+              counts["updates_per_callback"] = counts["updates"] / counts["callbacks"]
+          if reports["baseline"]["passes_per_pre_draw"] < 0.9:
+              raise SystemExit("Baseline did not reproduce per-pre-draw geometry scan")
+          if reports["candidate"]["passes_per_pre_draw"] >= reports["baseline"]["passes_per_pre_draw"] * .25:
+              raise SystemExit("Candidate did not substantially reduce idle geometry traversals")
+          (out / "weather-probe-report.json").write_text(json.dumps(reports, indent=2))
+          print(json.dumps(reports, indent=2))
+          PY
       - name: Measure both builds on the same emulator
         run: |
           set -euo pipefail
