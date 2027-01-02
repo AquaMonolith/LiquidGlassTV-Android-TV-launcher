@@ -16,7 +16,16 @@ Lite mode reduces the load from visual effects. The dedicated Speed Up Android t
 
 **Install LiquidGlassTV. Let the Home button open your world every evening.**
 
-Current release: 0.14 (build 220).
+Current release: 0.14.1 (build 221).
+
+## New in 0.14.1
+
+- App catalog — install, update and removal are reflected without manually restarting the launcher. HOME and All apps also reconcile the current catalog.
+- Phone settings — compact cards, concise statuses and expandable help behind ⓘ. Action confirmations and backups are preserved.
+- Dynamic Island diagnostics account for app selection changes during collection, discard observations of deselected apps, and do not record titles, artwork or messages.
+- Control Center cancels background preparation correctly when the panel closes before its first frame.
+- Experimental ADB validates legacy protocol responses and handles disconnect requests during an operation safely. Disconnect waits for verification of an already-issued command; parallel mutations are blocked.
+- ADB limitations are unchanged: writes are allowed only for the Xiaomi Mi Box 3 (MIBOX3/once, Android 9, PI.3934) profile and two optional telemetry packages. Other firmware remains read-only. Modern Android 11+ TLS pairing is not supported. Compatibility with a particular physical device still needs verification.
 
 ## New in 0.14
 
