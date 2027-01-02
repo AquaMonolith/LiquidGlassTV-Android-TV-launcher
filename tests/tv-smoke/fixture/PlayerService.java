@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -76,6 +77,17 @@ public final class PlayerService extends Service {
         String late = intent == null ? null : intent.getStringExtra("late_mode");
         if (late == null || late.isEmpty()) {
             publishTrack();
+            basePosition = 15000L;
+            publishState(true);
+        } else if ("sparse-seed".equals(late)) {
+            // Same title and missing ID as the following paused fixture, but with
+            // a genuinely reported position, duration and cover in this session.
+            Bitmap cover = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888);
+            cover.eraseColor(0xff33aa77);
+            session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, "Smoke Sparse Paused")
+                    .putLong(MediaMetadata.METADATA_KEY_DURATION, 120000L)
+                    .putBitmap(MediaMetadata.METADATA_KEY_ART, cover).build());
             basePosition = 15000L;
             publishState(true);
         } else if ("notification-only".equals(late)) {
@@ -156,7 +168,7 @@ public final class PlayerService extends Service {
                         .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken())).build());
             }, 2000L);
         } else if ("brief".equals(late) || "display".equals(late) || "generic".equals(late)
-                || "terminal-only".equals(late)) {
+                || "terminal-only".equals(late) || "sparse-seed".equals(late)) {
             handler.postDelayed(this::releaseLateSession, 2800L);
         } else if (late != null && (late.startsWith("none") || "null".equals(late))) {
             // The real MediaSession reports a generic app label while PLAYING,

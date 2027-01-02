@@ -59,6 +59,9 @@ class HarnessTest(unittest.TestCase):
         self.assertFalse(fixture_session_state(session, 2, "Smoke Fixture Title"))
         self.assertFalse(fixture_session_state(session, 3, "Other track"))
         self.assertFalse(fixture_session_state(session.replace("active=true", "active=false"), 3, "Smoke Fixture Title"))
+        self.assertTrue(fixture_session_state(session.replace("active=true", "active=false"),
+                                              3, "Smoke Fixture Title", active=False))
+        self.assertFalse(fixture_session_state(session, 3, "Smoke Fixture Title", active=False))
 
     def test_api30_singular_focus(self):
         actual = parse_focus_evidence(

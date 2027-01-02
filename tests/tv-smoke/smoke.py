@@ -624,6 +624,7 @@ def check_delayed_title_history():
                            ("none-conflict", "Smoke Terminal Detached"),
                            ("none-missing", "Smoke Terminal Detached"),
                            ("terminal-only", "Smoke Terminal Detached"),
+                           ("sparse-seed", "Smoke Sparse Paused"),
                            ("sparse-paused", "Smoke Sparse Paused"),
                            ("sparse-detached", "Smoke Sparse Paused")):
         shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity", "--es", "late_mode", mode)
@@ -634,6 +635,8 @@ def check_delayed_title_history():
             # Framework's summary favors DISPLAY_TITLE; launcher must distinguish the
             # real TITLE in display mode and never save the app-label-only generic mode.
             wait_fixture_state(2, "TV smoke player")
+        elif mode == "sparse-seed":
+            wait_fixture_state(3, expected)
         elif mode.startswith("none") or mode == "null" or mode.startswith("sparse"):
             wait_fixture_state(3, "TV smoke player")
         elif mode == "terminal-only":
@@ -653,14 +656,19 @@ def check_delayed_title_history():
                           and not has_desc(x, "Play") and not has_desc(x, "Pause"),
                           "Late title history not preserved or conflicting item replaced real history: " + mode)
         island = next(n for n in result.iter("node") if n.get("resource-id", "").endswith("/dynamicIsland"))
-        assert "Position" not in all_text(island) and not re.search(r"\d+:\d+ /", all_text(island)), \
-            "Unknown/zero terminal position must not be invented as progress"
         saved = json.loads(read_pref("shared_prefs/local_media_history_v1.xml", "last") or "{}")
-        assert saved.get("package") == FIXTURE and saved.get("title") == expected and saved.get("position") == -1, \
-            "Late title was not saved as genuine title-only history"
-        if mode.startswith("none") or mode in ("null", "terminal-only") or mode.startswith("sparse"):
-            assert saved.get("duration") == -1 and not saved.get("artwork"), \
-                "An idle terminal title must not borrow a timeline or artwork"
+        assert saved.get("package") == FIXTURE and saved.get("title") == expected, \
+            "Late title was not saved as genuine history"
+        if mode == "sparse-seed":
+            assert saved.get("position", -1) > 0 and saved.get("duration") == 120000 and saved.get("artwork"), \
+                "The initial same-title fixture must seed real progress/duration/artwork"
+        else:
+            assert "Position" not in all_text(island) and not re.search(r"\d+:\d+ /", all_text(island)), \
+                "Unknown/zero terminal position must not be invented as progress"
+            assert saved.get("position") == -1, "Late title was not saved as title-only history"
+            if mode.startswith("none") or mode in ("null", "terminal-only") or mode.startswith("sparse"):
+                assert saved.get("duration") == -1 and not saved.get("artwork"), \
+                    "A title-only sample must not borrow a timeline or artwork, even for the same title"
         adb("shell", "am", "force-stop", FIXTURE)
     print("PASS: delayed/brief paused titles, current sparse PAUSED, terminal NONE/null title-only, detached callback, conflicting/missing IDs and new-token reuse rejected", flush=True)
 
