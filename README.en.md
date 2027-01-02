@@ -16,7 +16,18 @@ Lite mode reduces the load from visual effects. The dedicated Speed Up Android t
 
 **Install LiquidGlassTV. Let the Home button open your world every evening.**
 
-Current release: 0.13.25 (build 216).
+Current release: 0.14 (build 220).
+
+## New in 0.14
+
+- Dynamic Island preserves genuine media titles across app backgrounding, without mistaking the app name for the media title. Optional, manually started diagnostics do not retain titles or artwork.
+- Control Center opens with one consistent glass style instead of switching tile designs after opening.
+- Experimental local ADB in the phone's Speed Up Android panel: on-TV authorization, state backup, confirmation for every action and reversible disabling of optional telemetry packages. Write access is limited to the Xiaomi Mi Box 3 Android 9 PI.3934 profile; unknown firmware is read-only. Modern Android 11+ TLS pairing is not supported. [Safety and recovery](docs/adb-safety.md).
+
+## New in 0.13.26
+
+- Whole-capsule focus in Dynamic Island, vector controls, shared dock glass styling and genuine media timing and supported playback actions.
+- Refactored settings, live preview, app catalog, update checking and installation.
 
 ## New in 0.13.25
 

@@ -74,6 +74,7 @@ import com.liquidglasstv.launcher.compat.DeviceQuirks;
 import com.liquidglasstv.launcher.compat.RootShell;
 import com.liquidglasstv.launcher.perf.DeviceProfile;
 import com.liquidglasstv.launcher.system.MediaIslandListener;
+import com.liquidglasstv.launcher.system.MediaDiagnostics;
 import com.liquidglasstv.launcher.system.MediaHistoryStore;
 import com.liquidglasstv.launcher.ui.AnimPolicy;
 import com.liquidglasstv.launcher.ui.AppArtworkLoader;
@@ -4191,7 +4192,7 @@ public class MainActivity extends Activity {
                         if (dynamicIsland != null) dynamicIsland.refresh();
                         refreshSettingsSection();
                         GlassToast.makeText(this, R.string.di_history_cleared, Toast.LENGTH_SHORT).show();
-                    });
+                    }, this::showMediaDiagnostics);
 
         } else if (currentSection == SettingsSection.DOCK) {
             SettingsContentSections.renderDock(this, content, dialog,
@@ -5104,6 +5105,30 @@ public class MainActivity extends Activity {
             refreshSettingsSection();
         });
         picker.show();
+    }
+
+    private void startMediaDiagnostics() {
+        if (MediaHistoryStore.selected(this).isEmpty()) {
+            GlassToast.makeText(this, R.string.di_diag_select_first, Toast.LENGTH_LONG).show();
+            return;
+        }
+        MediaDiagnostics.start(this);
+        MediaIslandListener.refreshNow(this);
+        GlassToast.makeText(this, R.string.di_diag_started, Toast.LENGTH_LONG).show();
+    }
+
+    /** Explicitly started, screen-only report. No export/upload and no media content. */
+    private void showMediaDiagnostics() {
+        AlertDialog.Builder builder = launcherDialogs.builder(this).setTitle(R.string.di_diag_title);
+        if (!MediaDiagnostics.hasReport()) {
+            builder.setMessage(R.string.di_diag_intro)
+                    .setPositiveButton(R.string.di_diag_start, (d, w) -> startMediaDiagnostics());
+        } else {
+            builder.setMessage(MediaIslandListener.diagnosticsReport(this))
+                    .setPositiveButton(R.string.di_diag_restart, (d, w) -> startMediaDiagnostics())
+                    .setNeutralButton(R.string.di_diag_clear, (d, w) -> MediaDiagnostics.clear());
+        }
+        builder.setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void maybeAskDynamicIslandPermission() {

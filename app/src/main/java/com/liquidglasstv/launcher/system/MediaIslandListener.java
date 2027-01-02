@@ -157,6 +157,11 @@ public class MediaIslandListener extends NotificationListenerService {
             if (detached || !hasNotificationAccess(context)) return;
             try {
                 if (!MediaHistoryStore.selected(context).contains(controller.getPackageName())) return;
+                if (MediaDiagnostics.recording()) {
+                    String pkg = controller.getPackageName();
+                    MediaDiagnostics.callback(pkg, playback);
+                    noteDiagnosticMetadata(pkg, metadata, false);
+                }
                 if (positionVerified) notePlaybackState(playback);
                 State sample = readState(controller, playback, metadata, true, true, observedQueue);
                 if (sample == null) return;
@@ -396,6 +401,7 @@ public class MediaIslandListener extends NotificationListenerService {
         }
         appContext = app;
         if (!hasNotificationAccess(app)) {
+            MediaDiagnostics.beginScan();
             clearObservers();
             clearPublished();
             activeController = null;
@@ -580,6 +586,26 @@ public class MediaIslandListener extends NotificationListenerService {
         return null;
     }
 
+    private static void noteDiagnosticMetadata(String pkg, MediaMetadata metadata, boolean meaningfulQueueTitle) {
+        if (!MediaDiagnostics.recording()) return;
+        try {
+            String label = MediaHistoryStore.appLabel(appContext, pkg);
+            String display = text(metadata, MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+            String title = text(metadata, MediaMetadata.METADATA_KEY_TITLE);
+            boolean displayReal = MediaTimeline.meaningfulTitle(display, pkg, label);
+            boolean titleReal = MediaTimeline.meaningfulTitle(title, pkg, label);
+            MediaDiagnostics.metadata(pkg, !display.isEmpty(), displayReal, !title.isEmpty(), titleReal,
+                    displayReal || titleReal || meaningfulQueueTitle,
+                    metadata != null && metadata.getLong(MediaMetadata.METADATA_KEY_DURATION) > 0);
+        } catch (RuntimeException ignored) {
+            // Diagnostics must never alter playback/history handling.
+        }
+    }
+
+    public static String diagnosticsReport(Context context) {
+        return MediaDiagnostics.report(context, hasNotificationAccess(context), serviceConnected);
+    }
+
     private static State readState(MediaController controller, boolean artwork) {
         return readState(controller, safePlayback(controller), safeMetadata(controller), artwork, false);
     }
@@ -617,6 +643,8 @@ public class MediaIslandListener extends NotificationListenerService {
                 artist = text(queued.getSubtitle());
                 id = text(queued.getMediaId());
             }
+            if (MediaDiagnostics.recording() && appContext != null && MediaHistoryStore.selected(appContext).contains(pkg))
+                noteDiagnosticMetadata(pkg, metadata, queued != null && !title.isEmpty());
             Bitmap art = null;
             if (artwork) {
                 // If the title came from an exact active queue item, only use its own artwork.
@@ -703,6 +731,11 @@ public class MediaIslandListener extends NotificationListenerService {
                         : (liveSample ? state.positionNow() : state.observedPosition()), state.duration,
                 liveSample ? System.currentTimeMillis() : state.seenAt, state.artwork, !sameMedia);
         lastSavedAt = now;
+        if (MediaDiagnostics.recording()) {
+            MediaHistoryStore.Record stored = MediaHistoryStore.read(context);
+            if (stored != null && stored.packageName.equals(state.packageName)
+                    && stored.title.equals(state.title)) MediaDiagnostics.historySaved(state.packageName);
+        }
     }
 
     private static boolean canOpen(Context context, String pkg) {
@@ -741,11 +774,17 @@ public class MediaIslandListener extends NotificationListenerService {
     private static void updateFromControllers(Context app, List<MediaController> controllers) {
         appContext = app;
         selectedMoving = false;
+        MediaDiagnostics.beginScan();
         if (!hasNotificationAccess(app)) {
             clearObservers(); clearPublished(); activeController = null; emit(history(app, false)); return;
         }
         Set<String> selected = MediaHistoryStore.selected(app);
         syncPublished(app, selected);
+        Set<MediaSession.Token> diagActive = new HashSet<>();
+        if (MediaDiagnostics.recording() && controllers != null)
+            for (MediaController controller : controllers) {
+                try { diagActive.add(controller.getSessionToken()); } catch (RuntimeException ignored) {}
+            }
         controllers = MediaSessionSources.collect(app, controllers, published, selected);
         controllers.removeIf(controller -> {
             try { return destroyedTokens.contains(controller.getSessionToken()); }
@@ -766,8 +805,23 @@ public class MediaIslandListener extends NotificationListenerService {
         if (controllers != null) for (MediaController candidate : controllers) {
             try {
                 PlaybackState ps = safePlayback(candidate);
-                if (ps == null) continue;
                 MediaMetadata metadata = safeMetadata(candidate);
+                if (MediaDiagnostics.recording()) {
+                    String pkg = candidate.getPackageName();
+                    if (selected.contains(pkg)) {
+                        MediaSession.Token token = candidate.getSessionToken();
+                        boolean active = diagActive.contains(token);
+                        boolean notification = false;
+                        for (MediaSessionSources.Published entry : published.values())
+                            if (token.equals(entry.token) && pkg.equals(entry.pkg)) { notification = true; break; }
+                        MediaDiagnostics.source(pkg, active, notification, !active && !notification,
+                                opened != null && opened.packageName.equals(pkg), ps);
+                        noteDiagnosticMetadata(pkg, metadata, false);
+                    } else if (opened != null && ps != null && MediaTimeline.validState(ps.getState())) {
+                        MediaDiagnostics.foreignOwner();
+                    }
+                }
+                if (ps == null) continue;
                 boolean local = false;
                 try {
                     MediaController.PlaybackInfo info = candidate.getPlaybackInfo();

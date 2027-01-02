@@ -38,7 +38,7 @@ public final class PhoneOptimizer {
     private static final int MATCH_DISABLED = PackageManager.MATCH_DISABLED_COMPONENTS;
     private PhoneOptimizer() {}
 
-    private static final class State {
+    static final class State {
         final String pkg, label;
         final boolean system, enabled, disabledByUser, updated, protectedRuntime, launchable;
         final long version;
@@ -116,6 +116,18 @@ public final class PhoneOptimizer {
         if (Build.VERSION.SDK_INT >= 33)
             return pm.getPackageInfo(id, PackageManager.PackageInfoFlags.of(MATCH_DISABLED));
         return pm.getPackageInfo(id, MATCH_DISABLED);
+    }
+
+    /** Re-check live Android role protections and inventory before any ADB mutation. */
+    static State safeAdbState(Context context, String id) throws Exception {
+        if (!AdbOptimizerPolicy.candidate(id)) throw new IllegalArgumentException("Protected package");
+        PackageManager pm = context.getPackageManager();
+        Protection protection = protectedPackages(context);
+        State state = new State(context, pm, packageInfo(pm, id), protection.packages);
+        if (OptimizerPolicy.classify(id, state.system, state.protectedRuntime, protection.complete)
+                != OptimizerPolicy.Group.RECOMMENDED || state.updated || state.user < 0)
+            throw new IllegalArgumentException("Package not safely verified");
+        return state;
     }
 
     public static byte[] snapshot(Context context) throws Exception {

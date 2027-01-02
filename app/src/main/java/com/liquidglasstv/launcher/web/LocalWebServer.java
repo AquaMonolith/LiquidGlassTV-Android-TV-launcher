@@ -40,6 +40,8 @@ public final class LocalWebServer implements AutoCloseable {
         default byte[] applyBackup(String body) throws Exception { throw new IllegalArgumentException("Backup unavailable"); }
         default byte[] optimization() throws Exception { throw new IllegalArgumentException("Optimization unavailable"); }
         default byte[] openOptimizationCard(String body) throws Exception { throw new IllegalArgumentException("Optimization unavailable"); }
+        default byte[] adbStatus() throws Exception { throw new IllegalArgumentException("ADB unavailable"); }
+        default byte[] adbRequest(String body) throws Exception { throw new IllegalArgumentException("ADB unavailable"); }
         void closed();
     }
     private final Inet4Address address;
@@ -168,6 +170,13 @@ public final class LocalWebServer implements AutoCloseable {
                     respond(out, 415, "text/plain", bytes("JSON required")); return;
                 }
                 respond(out, 200, "application/json; charset=utf-8", host.openOptimizationCard(new String(req.body, StandardCharsets.UTF_8)));
+            } else if ("GET".equals(req.method) && "/api/adb".equals(req.path)) {
+                respond(out, 200, "application/json; charset=utf-8", host.adbStatus());
+            } else if ("POST".equals(req.method) && "/api/adb".equals(req.path)) {
+                if (!"application/json".equals(req.headers.get("content-type"))) {
+                    respond(out, 415, "text/plain", bytes("JSON required")); return;
+                }
+                respond(out, 200, "application/json; charset=utf-8", host.adbRequest(new String(req.body, StandardCharsets.UTF_8)));
             } else if ("GET".equals(req.method) && "/api/frame".equals(req.path)) {
                 byte[] frame = host.frame();
                 respond(out, frame == null ? 204 : 200, "image/jpeg", frame == null ? new byte[0] : frame);

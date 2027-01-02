@@ -48,6 +48,7 @@ public final class WebSettingsSession implements AutoCloseable {
     private final ConnectivityManager networkManager;
     private ConnectivityManager.NetworkCallback networkCallback;
     private LocalWebServer server;
+    private final AdbOptimizer adbOptimizer;
 
     public WebSettingsSession(Activity activity, Supplier<RemoteSettings> settings,
                               Supplier<Boolean> launcherVisible, int[] wallpaperIds, SharedPreferences preferences,
@@ -72,6 +73,7 @@ public final class WebSettingsSession implements AutoCloseable {
             while ((n = input.read(buf)) != -1) out.write(buf, 0, n);
             html = out.toByteArray();
         }
+        adbOptimizer = new AdbOptimizer(activity, preferences, this::isOpen, launcherVisible);
         server = new LocalWebServer((Inet4Address) link.getAddress(), link.getPrefixLength(), html,
                 new LocalWebServer.Host() {
                     @Override public byte[] settings() throws Exception { return runOnMain(() -> snapshot()); }
@@ -101,12 +103,15 @@ public final class WebSettingsSession implements AutoCloseable {
                             return PhoneOptimizer.openCard(activity, preferences, body);
                         });
                     }
+                    @Override public byte[] adbStatus() throws Exception { return adbOptimizer.snapshot(); }
+                    @Override public byte[] adbRequest(String body) throws Exception { return adbOptimizer.request(body); }
                     @Override public byte[] frame() throws Exception {
                         return fullScreen ? ScreenProjectionService.running() ? ScreenProjectionService.frame() : null
                                 : launcherFrame();
                     }
                     @Override public byte[] wallpaper(int index) { return wallpaperThumbnail(index); }
                     @Override public void closed() {
+                        adbOptimizer.close();
                         unregisterNetworkCallback();
                         main.post(() -> ended.accept(WebSettingsSession.this));
                     }

@@ -20,4 +20,26 @@
     <string name="di_media_buffering">Buffering</string>
     <string name="di_media_playing">Playing</string>
     <string name="di_media_paused">Paused</string>
+    <string name="di_diag_title">Dynamic Island diagnostics</string>
+    <string name="di_diag_intro">Collects a report for selected apps only for 3 minutes. Movie or track titles, artwork and messages are not recorded or transmitted. Start collection, open the player, play something, return Home and reopen this report. It stays in memory for up to 10 minutes.</string>
+    <string name="di_diag_start">Start collection</string>
+    <string name="di_diag_restart">Start again</string>
+    <string name="di_diag_clear">Clear</string>
+    <string name="di_diag_select_first">Select apps for history first.</string>
+    <string name="di_diag_started">Collection started. Open the player, then return to the report.</string>
+    <string name="di_diag_recording">Collecting</string>
+    <string name="di_diag_finished">Collection finished</string>
+    <string name="di_diag_yes">yes</string>
+    <string name="di_diag_no">no</string>
+    <string name="di_diag_key_real">meaningful</string>
+    <string name="di_diag_key_generic">app label</string>
+    <string name="di_diag_key_missing">missing</string>
+    <string name="di_diag_access">Notification access: %1$s · Listener connected: %2$s</string>
+    <string name="di_diag_foreign">Other media-session owner seen: %1$s</string>
+    <string name="di_diag_source">Session seen: %1$s · Present now: %2$s · Recently opened app: %3$s</string>
+    <string name="di_diag_tokens">Active session: %1$s · Media notification token: %2$s · Media key: %3$s · Callback: %4$s</string>
+    <string name="di_diag_metadata">DISPLAY_TITLE: %1$s · TITLE: %2$s · Meaningful title: %3$s</string>
+    <string name="di_diag_playback">State: %1$d · Actions: %2$s · Position >0: %3$s · Zero: %4$s · Unknown: %5$s · Duration: %6$s</string>
+    <string name="di_diag_history">History saved: %1$s · Last observation (seconds ago): %2$s</string>
+    <string name="di_diag_key_both">meaningful and app label</string>
 </resources>

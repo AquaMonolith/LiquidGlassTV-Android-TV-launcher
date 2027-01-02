@@ -29,7 +29,7 @@
 <p id="note" class="note">Сессия на 10 минут. Изменения сохраняются сразу, пока открыт лаунчер. Используйте только доверенную локальную сеть.</p>
 <div role="status" id="status" class="status">Подключение…</div>
 <nav id="webTabs" class="tabs glass hidden" role="tablist"><button id="settingsTab" type="button" role="tab" aria-selected="true">Настройки</button><button id="optimizerTab" type="button" role="tab" aria-selected="false">Ускорить Android</button><button id="backupTab" type="button" role="tab" aria-selected="false">Копии</button></nav>
-<div id="controls" role="tabpanel"></div><section id="optimizer" class="hidden" role="tabpanel"><div id="optimizerHero" class="glass opt-hero"></div><button id="optimizerRefresh" type="button" class="opt-button primary">Проверить состояние</button><div id="optimizerStatus" class="opt-status" role="status"></div><div id="optimizerGroups"></div></section><section id="backupPanel" class="hidden" role="tabpanel"><div id="backupHero" class="glass opt-hero"></div><button id="backupDownloadLast" type="button" class="opt-button primary" disabled>Скачать последнюю копию</button><button id="backupRefresh" type="button" class="opt-button">Обновить список копий</button><label class="opt-button" style="display:block;text-align:center" for="backupFile" id="backupFileLabel">Выбрать файл для проверки</label><input id="backupFile" type="file" accept=".json,application/json" style="max-width:100%;margin:8px 0"><div id="backupStatus" class="opt-status" role="status"></div><button id="backupApply" type="button" class="opt-button warn" disabled>Восстановить проверенную копию</button><div id="backupEntries"></div></section><footer>Liquid Glass TV · by AquaMonolith</footer>
+<div id="controls" role="tabpanel"></div><section id="optimizer" class="hidden" role="tabpanel"><div id="optimizerHero" class="glass opt-hero"></div><details class="glass opt-group"><summary id="adbTitle">ADB</summary><div id="adbPanel" class="opt-item"><button id="adbRefresh" class="opt-button" type="button">Проверить ADB</button><div id="adbStatus" role="status"></div><div id="adbRows"></div></div></details><button id="optimizerRefresh" type="button" class="opt-button primary">Проверить состояние</button><div id="optimizerStatus" class="opt-status" role="status"></div><div id="optimizerGroups"></div></section><section id="backupPanel" class="hidden" role="tabpanel"><div id="backupHero" class="glass opt-hero"></div><button id="backupDownloadLast" type="button" class="opt-button primary" disabled>Скачать последнюю копию</button><button id="backupRefresh" type="button" class="opt-button">Обновить список копий</button><label class="opt-button" style="display:block;text-align:center" for="backupFile" id="backupFileLabel">Выбрать файл для проверки</label><input id="backupFile" type="file" accept=".json,application/json" style="max-width:100%;margin:8px 0"><div id="backupStatus" class="opt-status" role="status"></div><button id="backupApply" type="button" class="opt-button warn" disabled>Восстановить проверенную копию</button><div id="backupEntries"></div></section><footer>Liquid Glass TV · by AquaMonolith</footer>
 </main>
 <script>
 'use strict';
@@ -50,8 +50,8 @@ const T = en ? {
  error:'Телевизор недоступен. Проверьте локальную сеть.',lost:'Связь потеряна. Завершите сессию на телевизоре или снова отсканируйте QR-код.',stopFailed:'Не удалось завершить удалённо. Остановите сессию на телевизоре.',confirm:'Завершить сессию и трансляцию?'
 };
 const O=en?{
- settings:'Settings',title:'Speed up Android',mode:'Android app info · ADB not connected',
- intro:'Recommended packages are a narrow allowlist. Select an action to open Android app info on the TV. Confirm the real change on the TV; the launcher never disables or hides apps itself.',
+ settings:'Settings',title:'Speed up Android',mode:'Android app info · manual mode',
+ intro:'Recommended packages are a narrow allowlist. Select an action to open Android app info on the TV. Confirm the real change on the TV; in manual mode the launcher does not disable or hide apps itself.',
  caution:'No guaranteed speed increase. Do not clear data or remove system updates unless you understand the consequences. Some firmware will not offer Disable.',
  refresh:'Check state',loading:'Checking installed system apps…',idle:'Select a recommended app or review protected packages.',
  userApps:'User apps · manual removal',removeUser:'Open Uninstall card on TV',removeWarning:'This user-installed app and its local data may be permanently removed. Backup contains settings/metadata only; it cannot reinstall the app or recover its data. Confirm the Android uninstall prompt separately on the TV.',userReview:'User-installed app, no protected role detected. Uninstall only if you no longer need it.',recommended:'Recommended',manual:'Manual review only',protected:'Protected · do not change',audit:'Action history',
@@ -70,8 +70,8 @@ const O=en?{
  checksIncomplete:'System role checks could not be completed. Recommended actions are blocked.',
  results:{waiting:'Waiting for return',disabled_observed:'Disabled state observed',restored_observed:'Enabled state observed',updates_changed_observed:'Update/version change observed',unchanged:'No state change observed',other_change_observed:'Other change observed',unknown:'State could not be verified',failed_to_open:'App info failed to open',not_installed_observed:'Package no longer installed for this user'}
 }:{
- settings:'Настройки',title:'Ускорить Android',mode:'Системная карточка Android · ADB не подключён',
- intro:'Рекомендуемые приложения — узкий список допустимых пакетов. Выберите действие, чтобы открыть карточку Android на ТВ. Реальное изменение подтверждаете на телевизоре; лаунчер не отключает и не скрывает приложения самостоятельно.',
+ settings:'Настройки',title:'Ускорить Android',mode:'Системная карточка Android · ручной режим',
+ intro:'Рекомендуемые приложения — узкий список допустимых пакетов. Выберите действие, чтобы открыть карточку Android на ТВ. Реальное изменение подтверждаете на телевизоре; в ручном режиме лаунчер не отключает и не скрывает приложения самостоятельно.',
  caution:'Ускорение не гарантируется. Не очищайте данные и не удаляйте системные обновления без необходимости. На некоторых прошивках кнопка «Отключить» недоступна.',
  refresh:'Проверить состояние',loading:'Проверяем установленные системные приложения…',idle:'Выберите рекомендуемое приложение или проверьте защищённые.',
  userApps:'Пользовательские · удалить вручную',removeUser:'Открыть карточку удаления на ТВ',removeWarning:'Это пользовательское приложение и его локальные данные могут быть удалены безвозвратно. Копия содержит только настройки и сведения: она не установит приложение обратно и не вернёт данные. Отдельно подтвердите удаление в Android на ТВ.',userReview:'Пользовательское приложение, защищённые роли не обнаружены. Удаляйте только если оно больше не нужно.',recommended:'Рекомендуемые',manual:'Ручная проверка',protected:'Защищённые · не трогать',audit:'Журнал действий',
@@ -255,6 +255,7 @@ function showWebTab(tab){
  $('controls').classList.toggle('hidden',show||backup);
  $('optimizer').classList.toggle('hidden',!show);
  if(show&&active&&!optimizerScan&&!optimizerBusy)loadOptimizer();
+ if(show&&active&&adbData)loadAdb();
  if(backup&&active)loadBackups();
  if(!show&&optimizerTimer){clearTimeout(optimizerTimer);optimizerTimer=null;}
 }
@@ -333,6 +334,78 @@ async function openOptimizerCard(item,action){
   if(active&&optimizerPending)loadOptimizer();
  }
 }
+const A=en?{
+ title:'ADB · experimental local connection',refresh:'Check ADB compatibility',connect:'Connect ADB',disconnect:'Disconnect ADB',
+ note:'Trusted LAN only. Enable legacy Android debugging manually and approve the temporary key on the TV. After use, turn debugging off and revoke authorization. Android 11+ wireless pairing is not supported.',
+ unsupported:'Read-only: this firmware is not in the checked ADB profile. No system ADB actions are available.',
+ supported:'Checked profile; real hardware compatibility still depends on the firmware. Only optional telemetry packages are offered. No guaranteed speed increase.',
+ prepareDisable:'Prepare Disable',prepareRestore:'Prepare Restore',download:'Save package-state copy to phone',apply:'File saved · request change',
+ copy:'Download the state copy first. It includes the exact firmware and original package state. No app data or OS image. The built-in restore requires a working launcher and ADB; external authorized ADB may be needed if the launcher is unavailable.',
+ confirm:'Confirm the exact operation on your TV. No action will run before that confirmation.',
+ states:{preparing_key:'Preparing temporary authorization key',idle:'Not connected',confirm_tv:'Confirm on the TV',working:'Working · if prompted, approve the Android ADB key',connected:'ADB authorized on this TV',prepared:'State copy prepared; no package change yet',disabled:'Disabled state verified',restored:'Original state verified',cancelled:'Cancelled',disconnected:'Disconnected · turn debugging off',error:'Not verified. ADB disconnected. The durable journal is retained; check state before retrying.'},
+ error:'ADB request unavailable. No success is claimed.',journal:'Saved recovery journal on TV'
+}:{
+ title:'ADB · экспериментальное локальное подключение',refresh:'Проверить совместимость ADB',connect:'Подключить ADB',disconnect:'Отключить ADB',
+ note:'Только доверенная домашняя сеть. Включите отладку Android вручную и разрешите временный ключ на ТВ. После работы выключите отладку и отзовите разрешение. Беспроводное сопряжение Android 11+ пока не поддерживается.',
+ unsupported:'Только просмотр: прошивка отсутствует в проверенном профиле ADB. Изменения системных приложений через ADB недоступны.',
+ supported:'Профиль известен, работа на реальном ТВ зависит от прошивки. Доступны только необязательные компоненты телеметрии. Ускорение не гарантируется.',
+ prepareDisable:'Подготовить отключение',prepareRestore:'Подготовить восстановление',download:'Скачать копию состояния на телефон',apply:'Файл сохранён · запросить изменение',
+ copy:'Сначала сохраните файл с точной прошивкой и исходным состоянием пакета. В нём нет данных приложений или образа Android. Для восстановления в интерфейсе нужны работающий лаунчер и ADB; если лаунчер недоступен, может понадобиться внешний авторизованный ADB.',
+ confirm:'Подтвердите конкретное действие на телевизоре. Без подтверждения оно не выполняется.',
+ states:{preparing_key:'Подготовка временного ключа',idle:'Не подключено',confirm_tv:'Подтвердите на ТВ',working:'Выполняется · при запросе Android разрешите ключ ADB',connected:'ADB авторизован на этом ТВ',prepared:'Копия подготовлена, пакет не изменён',disabled:'Отключение проверено',restored:'Исходное состояние проверено',cancelled:'Отменено',disconnected:'Отключено · выключите отладку',error:'Результат не подтверждён. ADB отключён. Журнал сохранён, проверьте состояние перед повтором.'},
+ error:'Запрос ADB недоступен. Успешное изменение не подтверждено.',journal:'Журнал восстановления сохранён на ТВ'
+};
+let adbData=null,adbPolling=null,adbBusy=false,adbDownloaded='';
+$('adbTitle').textContent=A.title;$('adbRefresh').textContent=A.refresh;
+function adbButton(label,action){
+ const button=el('button','opt-button primary',label);button.type='button';button.disabled=adbBusy||!active;
+ button.addEventListener('click',action);return button;
+}
+function renderAdb(data){
+ adbData=data;
+ $('adbStatus').textContent=(A.states[data.status]||A.error);
+ const rows=$('adbRows');rows.replaceChildren(el('p','',data.model+' · Android SDK '+data.sdk+' · '+data.firmware),
+  el('p','',A.note),el('p','',data.supported?A.supported:A.unsupported));
+ if(data.connected||data.busy)rows.append(adbButton(A.disconnect,()=>adbRequest('disconnect')));
+ else if(data.supported)rows.append(adbButton(A.connect,()=>adbRequest('connect')));
+ for(const item of data.packages||[]){
+  const row=el('div','opt-item');row.append(el('strong','',item.label),el('small','',item.package+' · '+(item.enabled?O.enabled:O.disabled)));
+  if(item.journal)row.append(el('p','',A.journal));
+  if(data.supported&&data.connected&&!data.busy&&item.canDisable)row.append(adbButton(A.prepareDisable,()=>adbRequest('prepare_disable',item.package)));
+  if(data.supported&&data.connected&&!data.busy&&item.canRestore)row.append(adbButton(A.prepareRestore,()=>adbRequest('prepare_restore',item.package)));
+  rows.append(row);
+ }
+ if(data.supported&&data.connected&&!data.busy&&data.prepared){
+  const copy=data.prepared;rows.append(el('p','',copy.package+' · '+(copy.action==='disable'?A.prepareDisable:A.prepareRestore)),el('p','',A.copy));
+  if(copy.launcherBackup)rememberBackup(copy.launcherBackup);
+  rows.append(adbButton(A.download,()=>{
+   const blob=new Blob([JSON.stringify(copy,null,2)],{type:'application/json'});
+   const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='LiquidGlassTV-ADB-'+copy.package+'.json';
+   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+   adbDownloaded=data.nonce;renderAdb(data);
+  }));
+  const apply=adbButton(A.apply,()=>{if(adbDownloaded===data.nonce&&confirm(A.confirm))adbRequest(copy.action,copy.package);});
+  apply.disabled=apply.disabled||adbDownloaded!==data.nonce;rows.append(apply);
+ }
+ if(adbPolling)clearTimeout(adbPolling);
+ if(data.busy&&active&&optimizerOpen)adbPolling=setTimeout(loadAdb,1000);
+}
+async function loadAdb(){
+ if(!active||adbBusy)return;
+ try{renderAdb(await(await api('/api/adb')).json());}catch(e){if(active)$('adbStatus').textContent=A.error;}
+}
+async function adbRequest(action,pkg){
+ if(!active||adbBusy||!adbData)return;
+ if(action!=='disconnect'&&!adbData.supported)return;
+ if(!['connect','disconnect','prepare_disable','prepare_restore','disable','restore'].includes(action))return;
+ if(['disable','restore'].includes(action)&&(adbDownloaded!==adbData.nonce||
+    adbData.prepared?.action!==action||adbData.prepared?.package!==pkg))return;
+ adbBusy=true;
+ const request={action,confirm:true,nonce:adbData.nonce};if(pkg)request.package=pkg;
+ try{const data=await(await api('/api/adb','POST',request)).json();adbBusy=false;renderAdb(data);}
+ catch(e){adbBusy=false;if(active)$('adbStatus').textContent=A.error;}
+}
+$('adbRefresh').addEventListener('click',loadAdb);
 const B=en?{
  tab:'Backups',title:'Settings backups',note:'Every accepted change saves the previous launcher settings on the TV first. The latest copy is also kept in this browser session; download a JSON file to keep it on your phone. Files include launcher preferences such as app shortcuts and weather location, not OS images, app data, ADB credentials or tokens.',
  download:'Download latest previous copy',refresh:'Refresh backups',choose:'Choose JSON file to verify',restore:'Restore verified copy',
