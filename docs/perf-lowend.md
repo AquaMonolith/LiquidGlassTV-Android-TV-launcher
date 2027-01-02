@@ -71,7 +71,7 @@ python3 tests/tv-smoke/perf_compare.py --serial emulator-5554 --disposable-emula
 
 The two test scenarios use unchanged lite graphics settings, weather hidden, and seasonal
 decorations respectively off/on. Each build has fresh app state, a discarded warm-up, then
-repeated cold starts (`am start -W` TotalTime), real Home presses from TV Settings with the
+repeated cold starts (`am start -W` TotalTime), a verified warm return from TV Settings with the
 same launcher PID, a settled idle sample, and process PSS and `gfxinfo` statistics.
 If permitted, the script reads process CPU ticks per second from `/proc/PID/stat`; missing
 metrics remain null. The host roundtrip to window focus includes ADB/polling overhead, not
@@ -99,8 +99,16 @@ and draft PR29
 It runs the off/start-on version blocks in the original order, then reverses the entire
 order (`--crossover`). Each block has a new app installation, discarded initial launch,
 and three samples. There are six measured trials per build per festive scenario, 24
-in all. The benchmark disables no stock application and refuses to report warm HOME
-if the real default launcher cannot be selected. It checks the fixture settings after
+in all. Before timing, a fresh install of each exact build tries the supported platform HOME
+selector, polls the actual resolver, and verifies a real launcher start. Both installs are
+removed before the measured blocks. If either resolver does not select LiquidGlassTV
+(Android TV 9 can retain stock HOME despite the preferred-activity command), the entire
+comparison uniformly uses explicit activity resume from TV Settings instead. The report
+then sets `home_metric_available` false and `home_focus_roundtrip_ms` null for all samples.
+The distinctly named `activity_resume_focus_roundtrip_ms` includes the explicit start
+command and window-focus polling; it is not HOME latency. Any launcher start, focus, or
+same-PID failure still fails the benchmark; no stock application is disabled.
+It checks the fixture settings after
 startup and suppresses scheduled update checks for the short test through identical fresh
 app preferences—not by changing the network. Every sample is logged as it completes.
 The artifact `api28-perf-comparison` contains raw blocks, medians, exact revision and APK

@@ -144,22 +144,35 @@ def start_cold(adb):
     return start_ms
 
 
-def measure_once(adb, idle_seconds):
+def warm_return(adb, original_pid, return_method):
+    # Both methods leave the launcher for actual system Settings and demand focus
+    # back on the same launcher PID; an explicit start is NEVER called HOME.
+    if return_method not in ("home", "explicit_activity"):
+        raise ValueError(f"Unknown return method: {return_method}")
+    adb.shell("am", "start", "-W", "-a", "android.settings.SETTINGS")
+    wait_focus(adb, "settings")
+    started = time.monotonic()
+    if return_method == "home":
+        adb.shell("input", "keyevent", "3")  # actual HOME
+    else:
+        # Same component as the cold trial, but intentionally no force-stop.
+        adb.shell("am", "start", "-n", COMPONENT)
+    wait_focus(adb, PACKAGE)
+    elapsed = round((time.monotonic() - started) * 1000, 1)
+    if adb.shell("pidof", PACKAGE) != original_pid:
+        raise RuntimeError(f"Warm {return_method} restarted the launcher; not a warm sample")
+    return elapsed
+
+
+def measure_once(adb, idle_seconds, return_method):
     cold = start_cold(adb)
-    # Let the wallpaper decode and any initialization settle before the warm HOME trial.
+    # Let the wallpaper decode and any initialization settle before the warm trial.
     time.sleep(2)
     original_pid = adb.shell("pidof", PACKAGE)
     if not original_pid.isdigit():
         raise RuntimeError("Expected one launcher process")
 
-    adb.shell("am", "start", "-W", "-a", "android.settings.SETTINGS")
-    wait_focus(adb, "settings")
-    started = time.monotonic()
-    adb.shell("input", "keyevent", "3")  # actual HOME, not an explicit launcher start
-    wait_focus(adb, PACKAGE)
-    home_ms = round((time.monotonic() - started) * 1000, 1)
-    if adb.shell("pidof", PACKAGE) != original_pid:
-        raise RuntimeError("Warm HOME restarted the launcher; not a warm sample")
+    return_ms = warm_return(adb, original_pid, return_method)
 
     time.sleep(1)
     adb.shell("dumpsys", "gfxinfo", PACKAGE, "reset")
@@ -173,31 +186,75 @@ def measure_once(adb, idle_seconds):
         raise RuntimeError("Launcher process changed during idle measurement")
     gfx = parse_gfx(adb.shell("dumpsys", "gfxinfo", PACKAGE))
     pss = parse_pss_kib(adb.shell("dumpsys", "meminfo", PACKAGE))
-    return {"cold_start_am_total_ms": cold, "home_focus_roundtrip_ms": home_ms,
+    return {"cold_start_am_total_ms": cold,
+            "home_focus_roundtrip_ms": return_ms if return_method == "home" else None,
+            "activity_resume_focus_roundtrip_ms": return_ms if return_method == "explicit_activity" else None,
             "idle_seconds_actual": round(elapsed, 2),
             "idle_cpu_ticks_per_sec": round((after-before)/elapsed, 2)
                 if before is not None and after is not None and after >= before else None,
             "settled_pss_kib": pss, **gfx}
 
 
-def run_case(adb, apk, enabled, mode, iterations, idle_seconds):
+def install_debug(adb, apk):
     installed = adb.command("install", str(apk))
     if "Success" not in installed:
         raise RuntimeError("Debug APK installation did not succeed")
+
+
+def select_default_home(adb, tries=8):
+    # Supported platform selection only. Some Android TV 9 images keep their stock
+    # HOME despite replacing the preferred activity. Never disable a stock app.
     try:
-        seed_preferences(adb, enabled, mode)
-        # Platform home registration only on the confirmed disposable emulator.
-        adb.shell("cmd", "package", "set-home-activity", "--user", "0", COMPONENT)
+        selection = adb.shell("cmd", "package", "set-home-activity", "--user", "0", COMPONENT)
+    except RuntimeError as error:
+        # A working device with an unsupported HOME selection may still provide
+        # comparable cold/resume/idle metrics. Require the subsequent resolver to work.
+        selection = str(error)
+    for attempt in range(tries):
         resolved = adb.shell("cmd", "package", "resolve-activity", "--brief", "--user", "0",
                              "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
-        if not any(line.startswith(PACKAGE + "/") for line in resolved.splitlines()):
-            raise RuntimeError("Real default HOME was not established; no warm-home result")
+        if any(line.strip().startswith(PACKAGE + "/") for line in resolved.splitlines()):
+            return {"available": True, "selection": selection, "resolver": resolved}
+        if attempt + 1 < tries:
+            time.sleep(.5)
+    return {"available": False, "selection": selection, "resolver": resolved}
+
+
+def choose_return_method(adb, apks, mode):
+    # Select one method for the entire report BEFORE timing either variant.
+    # Both receive the same install, preference seed, cold-launch verification and
+    # bounded HOME resolution check, then are uninstalled before measured blocks.
+    checks = {}
+    for label, apk in apks.items():
+        install_debug(adb, apk)
+        try:
+            seed_preferences(adb, False, mode)
+            checks[label] = select_default_home(adb)
+            print(f"HOME preflight {label}: {json.dumps(checks[label])}", file=sys.stderr, flush=True)
+            start_cold(adb)  # genuine launch failure must not be hidden by fallback
+            time.sleep(2)
+            verify_preferences(adb, False, mode)
+        finally:
+            adb.command("uninstall", PACKAGE)
+    return ("home" if all(check["available"] for check in checks.values()) else "explicit_activity",
+            checks)
+
+
+def run_case(adb, apk, enabled, mode, iterations, idle_seconds, return_method):
+    install_debug(adb, apk)
+    try:
+        seed_preferences(adb, enabled, mode)
+        if return_method == "home":
+            # Never switch measurement methods midway through a run.
+            check = select_default_home(adb)
+            if not check["available"]:
+                raise RuntimeError(f"Real default HOME was lost after preflight: {check}")
         start_cold(adb)  # discard first run with migrations/onboarding
         time.sleep(2)
         verify_preferences(adb, enabled, mode)
         samples = []
         for index in range(iterations):
-            sample = measure_once(adb, idle_seconds)
+            sample = measure_once(adb, idle_seconds, return_method)
             print(f"sample {index + 1}/{iterations}: {json.dumps(sample)}", file=sys.stderr, flush=True)
             samples.append(sample)
         return samples
@@ -252,6 +309,15 @@ def main():
     report = {"scope": "disposable Android TV API 28 emulator; not physical TV",
               "mode": args.mode, "wm_size": adb.shell("wm", "size"),
               "wm_density": adb.shell("wm", "density"), "apk_sha256": hashes, "cases": {}}
+    return_method, preflight = choose_return_method(adb, apks, args.mode)
+    report["return_method"] = return_method
+    report["home_preflight"] = preflight
+    report["home_metric_available"] = return_method == "home"
+    if return_method == "explicit_activity":
+        report["home_metric_unavailable_reason"] = (
+            "At least one debug build could not become default HOME using the API28 system resolver; "
+            "both builds use explicitly started activity resume, not HOME.")
+        print(report["home_metric_unavailable_reason"], file=sys.stderr, flush=True)
     report["iterations_per_install"] = args.iterations
     report["blocks"] = []
     # Each block is a fresh app install. Retain the block order and medians so that
@@ -259,7 +325,8 @@ def main():
     for enabled, label in case_order(args.crossover):
         scenario = "festive_on" if enabled else "festive_off"
         print(f"block {len(report['blocks']) + 1}: {scenario}/{label}", file=sys.stderr, flush=True)
-        samples = run_case(adb, apks[label], enabled, args.mode, args.iterations, args.idle_seconds)
+        samples = run_case(adb, apks[label], enabled, args.mode, args.iterations,
+                           args.idle_seconds, return_method)
         report["blocks"].append({"scenario": scenario, "variant": label,
                                  "samples": samples, "median": medians(samples)})
         case = report["cases"].setdefault(scenario, {})
