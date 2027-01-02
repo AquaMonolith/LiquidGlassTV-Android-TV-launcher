@@ -74,7 +74,7 @@ def main():
     finally:
         audio_log=ui.adb('logcat','-d','-s','LiquidCastAudio:I','*:S').decode(errors='replace')
         print(audio_log,flush=True)
-    samples=re.findall(r'decoded=\d+ written=.*?videoInvalid=\d+', audio_log)
+    samples=re.findall(r'decoded=\d+ written=.*?videoInvalid=\d+ videoTimestampSamples=\d+ videoClockErrorMs=\d+', audio_log)
     assert samples, 'No synthetic playback-head and drop evidence'
     v={k:int(n) for k,n in re.findall(r'(\w+)=(-?\d+)',samples[0])}
     # Stricter than the original 96k submitted-frame gate. A clean stream needs
@@ -83,6 +83,11 @@ def main():
     assert v['played']>=v['written']-1024 and v['dropped']==0 and v['underrunsDuringWrites']==0,v
     assert v['encodedPending']==v['pendingBytes']==0 and v['eos']==1 and v['starts']==1,v
     assert 0<=v['startErrorMs']<=80,v
+    # Playback-head accounting alone is not A/V sync evidence. Timestamp both real
+    # AudioTrack and rendered AVC against the same monotonic PTS anchor; conservative
+    # sum of individual maximum errors must not exceed 100 ms.
+    assert v['audioTimestampSamples']>=3 and v['videoTimestampSamples']>=60,v
+    assert v['audioClockErrorMs']+v['videoClockErrorMs']<=100,v
     print('PASS: all AAC fixture samples written; playback head, no underrun/drop, EOS',flush=True)
     ui.key(4);ui.wait_for(ui.home_visible,"Back from combined center did not return home")
     print("PASS: combined native-unverified statuses, both actions reachable; WFD offline playback/cleanup",flush=True)

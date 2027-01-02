@@ -7,11 +7,12 @@ final class PlayoutClock {
     static final long LEAD_NS=160_000_000L, EARLY_LIMIT_NS=500_000_000L, LATE_LIMIT_NS=150_000_000L;
     static final long STARTUP_LIMIT_NS=1_000_000_000L, INPUT_LEAD_NS=350_000_000L;
     static final long INVALID=Long.MIN_VALUE;
-    private final boolean audioExpected;
+    private final boolean audioExpected, requirePrimed;
     private boolean observed,armed,videoReady,audioReady;
     private long firstPtsUs,observedNs,firstNs;
 
-    PlayoutClock(boolean audioExpected){this.audioExpected=audioExpected;}
+    PlayoutClock(boolean audioExpected){this(audioExpected,false);}
+    PlayoutClock(boolean audioExpected,boolean requirePrimed){this.audioExpected=audioExpected;this.requirePrimed=requirePrimed;}
     synchronized void observe(long ptsUs,long nowNs){
         if(!observed&&ptsUs>=0){firstPtsUs=ptsUs;observedNs=nowNs;observed=true;}
     }
@@ -20,7 +21,9 @@ final class PlayoutClock {
         started(nowNs);
     }
     synchronized boolean started(long nowNs){
-        if(!armed&&observed&&((videoReady&&(!audioExpected||audioReady))||nowNs-observedNs>=STARTUP_LIMIT_NS)){
+        if(!armed&&observed&&requirePrimed&&nowNs-observedNs>STARTUP_LIMIT_NS)
+            throw new IllegalStateException("Audio/video pre-roll did not complete within startup bound");
+        if(!armed&&observed&&((videoReady&&(!audioExpected||audioReady))||(!requirePrimed&&nowNs-observedNs>=STARTUP_LIMIT_NS))){
             // Wait only once for the selected codecs, but never shift the clock
             // by more than one second even if codec initialization takes longer.
             firstNs=observedNs+Math.min(STARTUP_LIMIT_NS,Math.max(0,nowNs-observedNs));armed=true;
@@ -39,6 +42,9 @@ final class PlayoutClock {
         // Afterwards retain future compressed inputs, instead of decoding them
         // far ahead and then dropping a valid future decoded frame.
         return ptsUs>=0&&(!started(nowNs)||delta(ptsUs,nowNs)<=INPUT_LEAD_NS);
+    }
+    synchronized long presentationErrorNs(long ptsUs,long nowNs){
+        return armed&&ptsUs>=0?-delta(ptsUs,nowNs):INVALID;
     }
     synchronized long target(long ptsUs,long nowNs){
         if(!started(nowNs)||ptsUs<0)return INVALID;

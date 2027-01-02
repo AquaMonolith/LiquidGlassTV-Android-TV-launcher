@@ -9,6 +9,9 @@ import java.util.*;
 final class VideoDecoder implements WfdDemux.Video{
         final Surface surface;final PlayoutClock clock;final Runnable started;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped,inputBusy,codecStarts,invalidTargets;
         final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
+        private int primedOutput=-1;private long primedPts;
+        final java.util.concurrent.atomic.AtomicInteger actualRenderSamples=new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicLong maxVideoClockErrorNs=new java.util.concurrent.atomic.AtomicLong();
         final EncodedInputQueue encoded=new EncodedInputQueue(2*WfdDemux.MAX_PES,48);
         VideoDecoder(Surface surface,PlayoutClock clock,Runnable started){this.surface=surface;this.clock=clock;this.started=started;}
         private List<byte[]> units(byte[] a){
@@ -35,7 +38,11 @@ final class VideoDecoder implements WfdDemux.Video{
                     format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,WfdDemux.MAX_PES);
                     MediaCodecList list=new MediaCodecList(MediaCodecList.REGULAR_CODECS);
                     String name=list.findDecoderForFormat(format);if(name==null)throw new IOException("Нет AVC-декодера 720p");
-                    codec=MediaCodec.createByCodecName(name);codec.configure(format,surface,null,0);codec.start();codecStarts++;clock.decoderReady(false,System.nanoTime());
+                    codec=MediaCodec.createByCodecName(name);codec.configure(format,surface,null,0);codec.start();codecStarts++;
+                    codec.setOnFrameRenderedListener((owner,presentationTimeUs,nanoTime)->{
+                        long e=clock.presentationErrorNs(presentationTimeUs,nanoTime);
+                        if(e!=PlayoutClock.INVALID){actualRenderSamples.incrementAndGet();maxVideoClockErrorNs.accumulateAndGet(Math.abs(e),Math::max);}
+                    },new android.os.Handler(android.os.Looper.getMainLooper()));
                 }
                 clock.observe(pts,System.nanoTime());
                 if(!encoded.offer(data,pts)){dropped++;gap();return;}
@@ -44,7 +51,7 @@ final class VideoDecoder implements WfdDemux.Video{
         }
         void pump(){
             if(codec==null)return;
-            if(clock.started(System.nanoTime()))drain();
+            drain();
             encoded.pump(8,(data,pts)->{
                 if(!clock.canSubmit(pts,System.nanoTime()))return false;
                 int i=codec.dequeueInputBuffer(0);
@@ -53,9 +60,19 @@ final class VideoDecoder implements WfdDemux.Video{
                 if(buffer==null||buffer.capacity()<data.length)throw new IllegalStateException("Кадр больше буфера");
                 buffer.clear();buffer.put(data);codec.queueInputBuffer(i,0,data.length,pts,0);return true;
             });
-            if(clock.started(System.nanoTime()))drain();
+            drain();
+        }
+        private void render(int output,long pts){
+            long now=System.nanoTime(),target=clock.target(pts,now);
+            if(target==PlayoutClock.INVALID){codec.releaseOutputBuffer(output,false);dropped++;invalidTargets++;return;}
+            codec.releaseOutputBuffer(output,Math.max(now,target));rendered++;
+            if(first){first=false;started.run();}
         }
         private void drain(){
+            if(primedOutput>=0){
+                if(!clock.started(System.nanoTime()))return;
+                int output=primedOutput;primedOutput=-1;render(output,primedPts);
+            }
             for(int n=0;n<8;n++){
                 int output=codec.dequeueOutputBuffer(info,0);
                 if(output==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
@@ -65,13 +82,16 @@ final class VideoDecoder implements WfdDemux.Video{
                 }
                 if(output<0)break;
                 if((info.size==0&&(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)||(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0){codec.releaseOutputBuffer(output,false);continue;}
-                long now=System.nanoTime(),target=clock.target(info.presentationTimeUs,now);
-                if(target==PlayoutClock.INVALID){codec.releaseOutputBuffer(output,false);dropped++;invalidTargets++;continue;}
-                codec.releaseOutputBuffer(output,Math.max(now,target));
-                rendered++;
-                if(first){first=false;started.run();}
+                long now=System.nanoTime();
+                if(!clock.started(now)){
+                    primedOutput=output;primedPts=info.presentationTimeUs;
+                    clock.decoderReady(false,now);
+                    if(!clock.started(now))return;
+                    primedOutput=-1;
+                }
+                render(output,info.presentationTimeUs);
             }
         }
         @Override public void gap(){awaitKey=true;close();}
-        void close(){dropped+=encoded.clear();if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}codec=null;}}
+        void close(){dropped+=encoded.clear();if(primedOutput>=0){dropped++;primedOutput=-1;}if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}codec=null;}}
     }

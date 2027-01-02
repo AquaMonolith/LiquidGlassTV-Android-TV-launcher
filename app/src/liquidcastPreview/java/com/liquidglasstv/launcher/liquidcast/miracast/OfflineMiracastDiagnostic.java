@@ -138,7 +138,7 @@ public final class OfflineMiracastDiagnostic {
         final java.util.concurrent.CountDownLatch audioReady=new java.util.concurrent.CountDownLatch(1);
         final DecoderMailbox videoInput=new DecoderMailbox(2*WfdDemux.MAX_PES,48);
         final DecoderMailbox audioInput=new DecoderMailbox(2*WfdDemux.MAX_AUDIO_PES,64);
-        final PlayoutClock clock=new PlayoutClock(true);
+        final PlayoutClock clock=new PlayoutClock(true,true);
         final VideoDecoder decoder;
         AacPlayer audio;
         String audioEvidence;
@@ -244,7 +244,7 @@ public final class OfflineMiracastDiagnostic {
             if(failure!=null)result=activity.getString(R.string.cast_diag_error,
                     failure.getMessage()==null?"codec":failure.getMessage());
             else if(finished&&running&&target.isValid()&&audio!=null){
-                android.util.Log.i("LiquidCastAudio",audioEvidence+" videoRendered="+decoder.rendered+" videoInvalid="+decoder.invalidTargets);
+                android.util.Log.i("LiquidCastAudio",audioEvidence+" videoRendered="+decoder.rendered+" videoInvalid="+decoder.invalidTargets+" videoTimestampSamples="+decoder.actualRenderSamples.get()+" videoClockErrorMs="+(decoder.maxVideoClockErrorNs.get()/1_000_000));
                 result=activity.getString(R.string.cast_diag_result,decoder.rendered,audio.pcmFramesQueued,
                         audio.droppedTotal(),decoder.dropped,audio.codecStarts,decoder.codecStarts);
             }else result=activity.getString(R.string.cast_diag_stopped);

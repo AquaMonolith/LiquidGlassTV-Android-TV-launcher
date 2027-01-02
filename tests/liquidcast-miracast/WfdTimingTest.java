@@ -55,6 +55,15 @@ public final class WfdTimingTest{
         verySlow.decoderReady(false,1600*MS);
         equal(verySlow.target(450_000,1600*MS),1710*MS,"delayed pump cannot shift startup by more than cap");
     }
+    static void strictPriming(){
+        PlayoutClock c=new PlayoutClock(true,true);c.observe(1_000_000,0);
+        c.decoderReady(false,100*MS);yes(!c.started(600*MS),"AVC output alone cannot arm strict clock");
+        c.decoderReady(true,700*MS);equal(c.target(1_000_000,700*MS),860*MS,"shared timeline starts after real pre-roll");
+        equal(c.presentationErrorNs(1_000_000,865*MS),5*MS,"actual presentation error uses the same clock");
+        PlayoutClock stalled=new PlayoutClock(true,true);stalled.observe(500_000,0);stalled.decoderReady(false,100*MS);
+        boolean failed=false;try{stalled.started(1001*MS);}catch(IllegalStateException expected){failed=true;}
+        yes(failed,"strict audio mode fails closed rather than starting without PCM");
+    }
     static void queue(){
         PcmPlayoutQueue q=new PcmPlayoutQueue();
         byte[] payload=new byte[480*4];for(int i=0;i<payload.length;i++)payload[i]=(byte)i;
@@ -202,7 +211,7 @@ public final class WfdTimingTest{
         equal(videoIn.pendingUnits()+audioIn.pendingUnits()+q.pendingBytes(),0,"startup simulation drains all queues");
     }
     public static void main(String[] args)throws Exception{
-        clock();startup();queue();compressedQueue();mailbox();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
+        clock();startup();strictPriming();queue();compressedQueue();mailbox();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
         System.out.println("PASS clock/PCM timing checks="+checks);
     }
 }

@@ -11,7 +11,16 @@ import java.nio.ByteBuffer;
 final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     private static final int RATE=AacAdts.RATE, CHANNELS=AacAdts.CHANNELS;
     private static final int MAX_PCM_BUFFER=96000, PCM_FRAME=4;
-    private static final int MIN_PCM_BUFFER=19200;
+    private static final int MIN_PCM_BUFFER=19200, PRIME_BYTES=16384;
+    private static final class PrimedPcm{
+        final byte[] bytes;final long pts;
+        PrimedPcm(byte[] bytes,long pts){this.bytes=bytes;this.pts=pts;}
+    }
+    private final java.util.ArrayDeque<PrimedPcm> primed=new java.util.ArrayDeque<>();
+    private int primedBytes;
+    private final AudioTimestamp audioTimestamp=new AudioTimestamp();
+    private long lastTimestampFrame=-1,maxAudioClockErrorNs,maxPlayingPumpGapNs,lastTimestampPollNs;
+    private int audioTimestampSamples;
     private final AacAdts adts=new AacAdts(this::frame);
     private final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
     private final Runnable started;
@@ -59,7 +68,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                 MediaFormat format=aacFormat();
                 String decoder=new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format);
                 if(decoder==null)throw new IOException("Нет AAC-LC декодера");
-                codec=MediaCodec.createByCodecName(decoder);codec.configure(format,null,null,0);codec.start();codecStarts++;clock.decoderReady(true,System.nanoTime());
+                codec=MediaCodec.createByCodecName(decoder);codec.configure(format,null,null,0);codec.start();codecStarts++;
             }
             if(!encoded.offer(raw,ptsUs)){dropped++;return;}
         }catch(Exception e){closePipeline();throw new IllegalStateException("AAC: "+e.getMessage(),e);}
@@ -113,25 +122,36 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
             playStartErrorNs=now-firstTarget;track.play();trackStarts++;
             if(first){first=false;started.run();}
         }
-        if(track.getPlayState()==AudioTrack.PLAYSTATE_PLAYING)
+        if(track.getPlayState()==AudioTrack.PLAYSTATE_PLAYING){
             playedFrames=Math.max(playedFrames,trackWrittenBase+Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
+            if(now-lastTimestampPollNs>=100_000_000L){lastTimestampPollNs=now;
+            if(track.getTimestamp(audioTimestamp)&&audioTimestamp.framePosition>=1024
+                    &&audioTimestamp.framePosition<=pcmFramesQueued-trackWrittenBase
+                    &&audioTimestamp.framePosition>lastTimestampFrame&&audioTimestamp.nanoTime>0){
+                long expected=firstTarget+audioTimestamp.framePosition*1_000_000_000L/RATE;
+                maxAudioClockErrorNs=Math.max(maxAudioClockErrorNs,Math.abs(audioTimestamp.nanoTime-expected));
+                lastTimestampFrame=audioTimestamp.framePosition;audioTimestampSamples++;
+            }}
+        }
     }
     int droppedTotal(){return dropped+pcmQueue.dropped;}
     String evidence(){
         return "decoded="+decodedFrames+" written="+pcmFramesQueued+" played="+playedFrames
-                +" pendingBytes="+pcmQueue.pendingBytes()+" encodedPending="+encoded.pendingUnits()
+                +" pendingBytes="+(pcmQueue.pendingBytes()+primedBytes)+" encodedPending="+encoded.pendingUnits()
                 +" invalidPts="+invalidTargets+" pcmLate="+pcmQueue.lateDrops+" pcmOverflow="+pcmQueue.overflowDrops
                 +" dropped="+droppedTotal()+" busy="+inputBusy+" maxPumpGapMs="+(maxPumpGapNs/1_000_000)
+                +" activePumpGapMs="+(maxPlayingPumpGapNs/1_000_000)+" audioTimestampSamples="+audioTimestampSamples+" audioClockErrorMs="+(maxAudioClockErrorNs/1_000_000)
                 +" starts="+trackStarts+" startErrorMs="+(playStartErrorNs/1_000_000)
                 +" underrunsDuringWrites="+underrunsDuringWrites+" eos="+(eosDecoded?1:0);
     }
     void pump(){
         long now=System.nanoTime();
-        if(lastPumpNs!=0)maxPumpGapNs=Math.max(maxPumpGapNs,now-lastPumpNs);
+        if(lastPumpNs!=0){maxPumpGapNs=Math.max(maxPumpGapNs,now-lastPumpNs);
+            if(trackStarts>0)maxPlayingPumpGapNs=Math.max(maxPlayingPumpGapNs,now-lastPumpNs);}
         lastPumpNs=now;
         pumpPcm();
         if(codec==null)return;
-        if(clock.started(System.nanoTime()))drain();
+        drain();
         encoded.pump(16,(raw,pts)->{
             if(!clock.canSubmit(pts,System.nanoTime()))return false;
             int i=codec.dequeueInputBuffer(0);
@@ -145,17 +165,31 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
             int i=codec.dequeueInputBuffer(0);
             if(i>=0){codec.queueInputBuffer(i,0,0,lastSubmittedPts+1024_000_000L/RATE,MediaCodec.BUFFER_FLAG_END_OF_STREAM);eosSent=true;}
         }
-        if(clock.started(System.nanoTime()))drain();
+        drain();
         pumpPcm();
     }
     void finishInput(){ending=true;}
+    private void enqueuePcm(byte[] bytes,long pts){
+        long t=clock.target(pts,System.nanoTime());
+        if(t==PlayoutClock.INVALID){dropped++;invalidTargets++;return;}
+        pcmQueue.offer(bytes,t);
+    }
+    private void flushPrimed(){
+        if(!clock.started(System.nanoTime()))return;
+        while(!primed.isEmpty()){
+            PrimedPcm unit=primed.removeFirst();primedBytes-=unit.bytes.length;enqueuePcm(unit.bytes,unit.pts);
+        }
+    }
     private void drain(){
+        flushPrimed();
         for(int n=0;n<16;n++){
+            // Retain only the bounded pre-roll; backpressure the decoder while AVC is priming.
+            if(primedBytes>=PRIME_BYTES&&!clock.started(System.nanoTime()))return;
             int i=codec.dequeueOutputBuffer(info,0);
             if(i==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){createOutput(codec.getOutputFormat());continue;}
             if(i<0)break;
             try{
-                if((info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)eosDecoded=true;
+                if((info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0){eosDecoded=true;if(primedBytes>0)clock.decoderReady(true,System.nanoTime());}
                 if(info.size==0||(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0)continue;
                 if(track==null)createOutput(codec.getOutputFormat());
                 ByteBuffer pcm=codec.getOutputBuffer(i);
@@ -164,12 +198,17 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                 pcm.limit(info.offset+info.size);pcm.position(info.offset);
                 decodedFrames+=info.size/PCM_FRAME;
                 if(info.size>PcmPlayoutQueue.MAX_BYTES){dropped++;continue;}
-                long target=clock.target(info.presentationTimeUs,System.nanoTime());
-                if(target==PlayoutClock.INVALID){dropped++;invalidTargets++;continue;}
                 byte[] bytes=new byte[info.size];pcm.get(bytes);
-                pcmQueue.offer(bytes,target);
+                if(!clock.started(System.nanoTime())){
+                    if(bytes.length>PcmPlayoutQueue.MAX_BYTES-primedBytes)throw new IllegalStateException("PCM pre-roll bound exceeded");
+                    primed.addLast(new PrimedPcm(bytes,info.presentationTimeUs));primedBytes+=bytes.length;
+                    if(primedBytes>=PRIME_BYTES||eosDecoded)clock.decoderReady(true,System.nanoTime());
+                }else{
+                    flushPrimed();enqueuePcm(bytes,info.presentationTimeUs);
+                }
             }finally{codec.releaseOutputBuffer(i,false);}
         }
+        flushPrimed();
     }
     @Override public void gap(){adts.reset();closePipeline();}
     private void releaseTrack(){
@@ -179,7 +218,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
         }
     }
     private void closePipeline(){
-        dropped+=encoded.clear();pcmQueue.clear();releaseTrack();eosSent=false;eosDecoded=false;
+        dropped+=encoded.clear()+primed.size();primed.clear();primedBytes=0;pcmQueue.clear();releaseTrack();eosSent=false;eosDecoded=false;
         if(codec!=null){
             try{codec.stop();}catch(RuntimeException ignored){}
             try{codec.release();}catch(RuntimeException ignored){}codec=null;
