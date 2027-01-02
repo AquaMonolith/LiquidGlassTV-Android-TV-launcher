@@ -99,3 +99,6 @@ A separate experiment now attempts the same read-only native protocol on an offi
 python3 experiments/adb-wifi/test-phone-emulator-runner.py
 python3 experiments/adb-wifi/run-phone-emulator-test.py --probe-apk /tmp/adb-wifi-probe/fixture.apk
 ```
+
+
+The first phone experiment [CI 53319091657](https://github.com/AquaMonolith/LiquidGlassTV-Android-TV-launcher/actions/runs/53319091657) confirmed actual Wi-Fi association on the phone image and passed 14 Android provider mock tests. It could not open the system Developer options page after selecting the disposable developer-menu flag. This revision removes the phone's flag-seeding approach and instead attempts the normal Settings → About phone → Build number seven-tap flow, then the public Developer settings intent or normal Settings → System → Developer options. No flag write enables the phone menu; no locked credential is entered and no hidden fragment is forced. If genuine Settings remain inaccessible, stop before pairing. No actual adbd interoperability has yet been established on TV or PHONE.

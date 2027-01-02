@@ -28,4 +28,15 @@ class PhoneTests(unittest.TestCase):
         with patch.object(p.r,"SERIAL","real-phone"),patch.object(p.r,"shell") as shell:
             with self.assertRaises(RuntimeError):p.require_phone()
             shell.assert_not_called()
+    def test_build_number_seven_taps_never_write_developer_flag(self):
+        root=ET.fromstring('<h><node package="com.android.settings" text="Build number" bounds="[0,0][100,100]"/></h>')
+        with patch.object(p,"require_phone"), patch.object(p,"enter_settings_action",return_value=True), \
+             patch.object(p,"find_phone_label",return_value=(root,"Build number")), \
+             patch.object(p.r,"snapshot",return_value=root),patch.object(p.r,"tap") as tap, \
+             patch.object(p.r,"shell",return_value="0") as shell,patch.object(p.time,"sleep"):
+            with self.assertRaisesRegex(RuntimeError,"seven genuine taps"):
+                p.unlock_phone_developer_ui()
+            self.assertEqual(tap.call_count,7)
+            self.assertTrue(all(call.args==("settings","get","global","development_settings_enabled") for call in shell.call_args_list))
+
 if __name__=="__main__":unittest.main()

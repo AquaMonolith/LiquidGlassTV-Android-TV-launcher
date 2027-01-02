@@ -84,9 +84,56 @@ def ensure_wifi():
         time.sleep(.6)
     raise RuntimeError("Phone emulator cannot associate with official AndroidWifi; no platform pairing attempted")
 
+def enter_settings_action(action):
+    # Public Android Settings intent only. Return the observed display state;
+    # never print raw activity or hierarchy contents.
+    response=r.shell("am","start","-W","-a",action)
+    if "Error:" in response or "Exception" in response:
+        return False
+    try:
+        r.wait_for(is_phone_settings,"Official phone Settings activity not visible",timeout=12)
+        return True
+    except RuntimeError:return False
+
+
+def unlock_phone_developer_ui():
+    require_phone()
+    if r.shell("settings","get","global","development_settings_enabled")=="1":return
+    # Genuine public About Phone route; if the specific action is absent,
+    # use the ordinary Settings list and its exact About phone row.
+    if not enter_settings_action("android.settings.DEVICE_INFO_SETTINGS"):
+        if not enter_settings_action("android.settings.SETTINGS"):
+            raise RuntimeError("Official About Phone/Settings UI unavailable")
+        root,label=find_phone_label(("About phone",),limit=15)
+        r.tap(root,label,PHONE_SETTINGS)
+        r.wait_for(is_phone_settings,"About phone row did not open")
+    root,label=find_phone_label(("Build number",),limit=16)
+    # Drive seven ordinary taps on the exact visible Build number row. No
+    # credential, lock bypass, developer-menu flag write or hidden API.
+    for count in range(1,8):
+        if not is_phone_settings(root) or label not in r.strings(root):
+            raise RuntimeError("About Phone Build number vanished or credential gate appeared")
+        r.tap(root,label,PHONE_SETTINGS)
+        time.sleep(.35)
+        if r.shell("settings","get","global","development_settings_enabled")=="1":
+            print("Developer options enabled via actual About Phone Build number taps:",count)
+            return
+        if count<7:root=r.snapshot()
+    raise RuntimeError("About Phone Build number seven genuine taps did not enable developer options")
+
+
 def launch_wireless_debugging():
-    r.shell("am","start","-W","-a","android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
-    r.wait_for(is_phone_settings,"Phone developer options unavailable")
+    if not enter_settings_action("android.settings.APPLICATION_DEVELOPMENT_SETTINGS"):
+        # Genuine alternate navigation through Settings → System → Developer options.
+        # Do not synthesize the menu or launch a hidden fragment.
+        if not enter_settings_action("android.settings.SETTINGS"):
+            raise RuntimeError("Phone developer options and ordinary Settings unavailable")
+        root,label=find_phone_label(("System",),limit=15)
+        r.tap(root,label,PHONE_SETTINGS)
+        r.wait_for(is_phone_settings,"Phone System section unavailable")
+        root,label=find_phone_label(("Developer options",),limit=12)
+        r.tap(root,label,PHONE_SETTINGS)
+        r.wait_for(is_phone_settings,"Phone developer options unavailable through System")
     root,label=find_phone_label(("Wireless debugging",))
     # In AOSP Settings the PrimarySwitchPreference title opens its details;
     # the separate right-side switch is not clicked here.
@@ -120,14 +167,7 @@ def actual():
     original=r.shell("settings","get","global","development_settings_enabled")
     try:
         ensure_wifi()
-        if original!="1":
-            # Developer menu only, not the debugging radio. Same documented
-            # disposable-only setup used for TV; actual pairing still comes
-            # exclusively from the public Settings UI with network consent.
-            require_phone()
-            r.shell("settings","put","global","development_settings_enabled","1")
-            if r.shell("settings","get","global","development_settings_enabled")!="1":
-                raise RuntimeError("Phone developer options could not be exposed")
+        if original!="1":unlock_phone_developer_ui()
         root=launch_wireless_debugging()
         if not r.enabled(root):
             r.tap(root,SWITCH,PHONE_SETTINGS)
