@@ -175,19 +175,28 @@ class PerfCompareTest(unittest.TestCase):
 
     def test_weather_markers_enforce_enabled_and_disabled(self):
         class Surface:
-            def __init__(self, labels):
-                self.labels = labels
+            def __init__(self, labels, package=PACKAGE, success=True):
+                self.labels, self.package, self.success = labels, package, success
+                self.calls = 0
             def shell(self, *args):
-                if args[0] == "cat":
-                    return "<hierarchy>" + "".join(f'<node text="{label}"/>' for label in self.labels) + "</hierarchy>"
-                return ""
+                self.calls += 1
+                if not self.success:
+                    return "INSTRUMENTATION_CODE: 0"
+                nodes = '<node package="' + self.package + '" text=""/>'
+                nodes += "".join(f'<node package="{self.package}" text="{label}"/>' for label in self.labels)
+                return "INSTRUMENTATION_RESULT: tree=<hierarchy>" + nodes + "</hierarchy>\nINSTRUMENTATION_CODE: -1"
         all_markers = Surface(["31°", "32°", "33°", "34°"])
-        verify_weather_ui(all_markers, True)
-        verify_weather_ui(Surface([]), False)
-        with self.assertRaises(RuntimeError):
-            verify_weather_ui(Surface(["31°"]), True)
-        with self.assertRaises(RuntimeError):
-            verify_weather_ui(all_markers, False)
+        with patch("perf_compare.time.sleep"):
+            verify_weather_ui(all_markers, True)
+            verify_weather_ui(Surface([]), False)
+            with self.assertRaises(RuntimeError):
+                verify_weather_ui(Surface(["31°"]), True)
+            with self.assertRaises(RuntimeError):
+                verify_weather_ui(all_markers, False)
+            for invalid in (Surface([], package="other"), Surface([], success=False)):
+                with self.assertRaises(RuntimeError):
+                    verify_weather_ui(invalid, False)
+                self.assertEqual(invalid.calls, 3)
 
     def test_start_and_memory_parsers(self):
         self.assertEqual(parse_start_ms("Status: ok\nThisTime: 510\nTotalTime: 620\nWaitTime: 630"), 620)

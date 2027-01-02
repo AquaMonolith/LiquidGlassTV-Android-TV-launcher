@@ -64,6 +64,7 @@ jobs:
             cp "$variant/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/$variant-debug.apk"
             bash candidate/tests/tv-smoke/build-weather-probe.sh "$variant" "$RUNNER_TEMP/$variant-weather-probe"
           done
+          bash baseline/tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/hierarchy-probe" baseline/tests/tv-smoke/probe
           sha256sum "$RUNNER_TEMP/"{baseline,candidate}-debug.apk > "$RUNNER_TEMP/perf-report/apk-checksums.txt"
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s harness/tests/tv-smoke -p 'test_perf_compare.py'
       - name: Start one fresh resource-limited official Android TV API 28 emulator
@@ -164,6 +165,8 @@ jobs:
       - name: Measure both builds on the same emulator
         run: |
           set -euo pipefail
+          adb -s "$SERIAL" install "$RUNNER_TEMP/hierarchy-probe/fixture.apk" | grep -Fx Success
+          trap 'adb -s "$SERIAL" uninstall com.liquidglasstv.smokeprobe || true' EXIT
           python3 harness/tests/tv-smoke/perf_compare.py \
             --serial "$SERIAL" --disposable-emulator \
             --baseline-apk "$RUNNER_TEMP/baseline-debug.apk" \

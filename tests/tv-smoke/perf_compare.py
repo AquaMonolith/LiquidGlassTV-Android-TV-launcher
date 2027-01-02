@@ -28,7 +28,7 @@ WEATHER_CACHE = json.dumps({
               "time": ["2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05"]}},
     separators=(",", ":"))
 WEATHER_MARKERS = {"31°", "32°", "33°", "34°"}
-UI_DUMP = "/data/local/tmp/liquidglass-weather-probe.xml"
+PROBE = "com.liquidglasstv.smokeprobe/.SnapshotInstrumentation"
 
 
 class Adb:
@@ -153,17 +153,32 @@ def verify_preferences(adb, enabled, mode):
 
 
 def verify_weather_ui(adb, enabled):
-    # Accessibility snapshot is outside timed samples; synthetic markers prove
-    # the actual launcher has the seeded forecast (or its visibility is off).
-    adb.shell("uiautomator", "dump", "--compressed", UI_DUMP)
-    try:
-        root = ET.fromstring(adb.shell("cat", UI_DUMP))
-    finally:
-        adb.shell("rm", "-f", UI_DUMP)
-    labels = {node.get("text", "") for node in root.iter("node")}
-    markers = labels & WEATHER_MARKERS
-    if (enabled and markers != WEATHER_MARKERS) or (not enabled and markers):
-        raise RuntimeError(f"Synthetic forecast visibility not verified: enabled={enabled}, markers={markers}")
+    # Existing self-targeted hierarchy probe bypasses standard UiAutomator's
+    # idle wait. Each fresh root is obtained outside the timed measurements.
+    last_error = "no snapshot"
+    for _ in range(3):
+        output = adb.shell("am", "instrument", "-w", "-r", PROBE)
+        match = re.search(r"INSTRUMENTATION_RESULT: tree=(<hierarchy>.*?</hierarchy>)",
+                          output, re.DOTALL)
+        if not match or not re.search(r"(?m)^INSTRUMENTATION_CODE: -1\s*$", output):
+            last_error = "fresh probe did not return successful snapshot"
+        else:
+            try:
+                root = ET.fromstring(match.group(1))
+            except ET.ParseError as malformed:
+                last_error = str(malformed)
+            else:
+                nodes = [node for node in root.iter("node") if node.get("package") == PACKAGE]
+                if nodes:
+                    labels = {node.get("text", "") for node in nodes}
+                    markers = labels & WEATHER_MARKERS
+                    if (enabled and markers == WEATHER_MARKERS) or (not enabled and not markers):
+                        return
+                    last_error = f"enabled={enabled}, observed markers={markers}"
+                else:
+                    last_error = "snapshot did not contain launcher window"
+        time.sleep(.5)
+    raise RuntimeError(f"Synthetic forecast visibility not verified: {last_error}")
 
 
 def start_cold(adb):
