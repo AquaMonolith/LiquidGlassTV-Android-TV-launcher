@@ -341,6 +341,60 @@ def check_preview(default_home):
     print("PASS: real settings navigation, transient preview, Back/OK and focus restoration", flush=True)
 
 
+def screen_region(raw, bounds):
+    # Actual screenshot evidence within the dialog scroll viewport, ignoring
+    # system/Home background and any button outside the viewport.
+    assert_rendered_pixels(raw)
+    width, height, fmt = struct.unpack_from("<III", raw)
+    channels = {1: 4, 2: 4, 3: 4, 4: 2}[fmt]
+    left, top, right, bottom = bounds
+    assert 0 <= left < right <= width and 0 <= top < bottom <= height, "Invalid license viewport"
+    pixels = memoryview(raw)[-(width * height * channels):]
+    return b"".join(pixels[(y * width + left) * channels:(y * width + right) * channels]
+                    for y in range(top, bottom))
+
+
+def byte_difference(a, b):
+    assert len(a) == len(b) and a, "Incompatible screenshot crops"
+    return sum(x != y for x, y in zip(a, b)) / len(a)
+
+
+def check_license_notices(default_home):
+    open_settings()
+    # Initial focus is the selected section in the wide TV layout.
+    seek_focus("About", count=12)
+    key(22)
+    seek_focus("Licenses", count=8)
+    key(23)
+    def license_focused(root):
+        return has_id(root, "licenseNoticeScroll") and "licenseNoticeScroll" in focus_label(root)
+    shown = wait_for(lambda x: license_focused(x) and "The Outfit Project Authors" in all_text(x),
+                     "Licenses dialog did not show actual local Outfit notice and focus scroll view")
+    bounds = view_bounds(shown, "licenseNoticeScroll")
+    assert bounds is not None
+    before = screen_region(adb("exec-out", "screencap"), bounds)
+    key(20)
+    wait_for(license_focused, "D-pad Down left the license scroll viewport")
+    after = screen_region(adb("exec-out", "screencap"), bounds)
+    changed = byte_difference(before, after)
+    assert changed > .005, f"D-pad Down did not visibly scroll the license viewport ({changed:.4f})"
+    key(19)
+    wait_for(license_focused, "D-pad Up left the license scroll viewport")
+    restored = screen_region(adb("exec-out", "screencap"), bounds)
+    difference = byte_difference(before, restored)
+    assert difference < changed * .65, f"D-pad Up did not return toward initial scroll ({difference:.4f} vs {changed:.4f})"
+    key(4)
+    wait_for(lambda x: not has_id(x, "licenseNoticeScroll") and "Licenses" in focus_label(x),
+             "Back from licenses did not restore the exact About row")
+    if default_home:
+        key(3)
+        wait_for(home_visible, "Home did not close About after license dialog")
+    else:
+        key(4); key(4)
+        wait_for(home_visible, "Back did not close About after license dialog")
+    print(f"PASS: About Licenses real D-pad scroll Down/Up ({changed:.3f}/{difference:.3f}), Back restored row focus", flush=True)
+
+
 def check_panel(default_home, fixture_installed):
     open_panel()
     if fixture_installed:
@@ -403,7 +457,7 @@ def require_fixture_selection(stage):
     print("Verified exact fixture history opt-in:", stage, flush=True)
 
 
-def check_listener_status_in_settings():
+def check_listener_status_in_settings(use_home=True):
     # A live framework binding alone does not establish that the launcher
     # itself recognizes the grant through NotificationManager.
     open_settings()
@@ -420,8 +474,18 @@ def check_listener_status_in_settings():
         key(20)
     else:
         raise EnvironmentError("Could not reach Dynamic Island permission row")
-    key(3)
-    wait_for(home_visible, "Home did not leave permission status settings")
+    if use_home:
+        key(3)
+    else:
+        key(4)
+        # On API28 Back from the right content intentionally returns to the
+        # left settings section. Close only after that exact intermediate UI.
+        intermediate = dump()
+        if not home_visible(intermediate):
+            assert "Launcher settings" in all_text(intermediate) and "Home screen" in focus_label(intermediate), \
+                "Back did not restore settings section focus"
+            key(4)
+    wait_for(home_visible, "Home or Back did not leave permission status settings")
 
 
 def view_bounds(root, suffix):
@@ -452,7 +516,18 @@ def save_media_screenshot(name):
         (Path(os.environ["RUNNER_TEMP"]) / name).write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def check_app_only_island():
+def return_from_fixture(use_home=True):
+    if use_home:
+        key(3, FIXTURE)
+    else:
+        # API28 stock resolver cannot be assumed to honor the launcher as
+        # HOME. Never label an explicit Activity resume as a Home press.
+        wait_input_focus(FIXTURE)
+        shell("am", "start", "-W", "-n", PKG + "/.MainActivity")
+        wait_input_focus()
+
+
+def check_app_only_island(use_home=True):
     # Before granting notification access, intentionally launch the opted-in
     # player from the real dock. With no authorized media metadata, only the
     # fact of opening the app may be shown.
@@ -461,7 +536,7 @@ def check_app_only_island():
     seek_focus("Open TV smoke player", code=22, count=12)
     key(23)
     wait_input_focus(FIXTURE)
-    key(3, FIXTURE)
+    return_from_fixture(use_home)
     wait_for(lambda x: "Recently opened" in all_text(x) and "TV smoke player" in all_text(x),
              "Selected app opening was not shown without media access")
     seek_focus("settingsButton", code=19, count=8)
@@ -473,13 +548,13 @@ def check_app_only_island():
     save_media_screenshot("tv-island-app-only.png")
     key(23)
     wait_input_focus(FIXTURE)
-    key(3, FIXTURE)
+    return_from_fixture(use_home)
     wait_input_focus()
     adb("shell", "am", "force-stop", FIXTURE)
     print("PASS: recently opened whole card, no media inferred, OK returns to app", flush=True)
 
 
-def fixture_session_state(session_dump, state, title):
+def fixture_session_state(session_dump, state, title, active=True):
     # Confirm the fixture's own actual framework session, not a title from a
     # stale accessibility tree or another player's state.
     match = re.search(r"(?m)^([ \t]*)LiquidGlassTVSmokeSession\s+" + re.escape(FIXTURE)
@@ -495,24 +570,24 @@ def fixture_session_state(session_dump, state, title):
             break
         lines.append(line)
     entry = "\n".join(lines)
-    return ("active=true" in entry and title in entry
+    return (("active=true" if active else "active=false") in entry and title in entry
             and re.search(r"\bstate=(?:[A-Z_]+\()?" + str(state) + r"(?:\)|,|\s)", entry) is not None)
 
 
-def wait_fixture_state(state, title):
+def wait_fixture_state(state, title, active=True):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        if fixture_session_state(shell("dumpsys", "media_session"), state, title):
+        if fixture_session_state(shell("dumpsys", "media_session"), state, title, active):
             return
         time.sleep(.5)
     raise AssertionError("Fixture real MediaSession did not reach expected playback state/title")
 
 
-def check_media():
+def check_media(use_home=True):
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to grant a listener on a physical device")
     require_fixture_selection("before notification grant")
-    check_app_only_island()
+    check_app_only_island(use_home)
     try_command("cmd", "notification", "allow_listener", LISTENER)
     # API 34 can bind the granted listener immediately while the deprecated
     # Settings.Secure string remains stale. Require a live framework binding.
@@ -525,7 +600,7 @@ def check_media():
     else:
         raise EnvironmentError("Notification listener did not establish a live system binding")
     require_fixture_selection("after notification grant")
-    check_listener_status_in_settings()
+    check_listener_status_in_settings(use_home)
     shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity")
     wait_input_focus(FIXTURE)
     check_rendered()
@@ -538,12 +613,12 @@ def check_media():
     else:
         raise EnvironmentError("Fixture foreground service did not publish a real MediaSession")
     # Require the selected-app opt-in still present before the actual playback test.
-    require_fixture_selection("before Home")
-    key(3, FIXTURE)
+    require_fixture_selection("before " + ("Home" if use_home else "explicit Activity return"))
+    return_from_fixture(use_home)
     wait_input_focus()
-    print("Fixture session after Home:", shell("dumpsys", "media_session"), flush=True)
+    print("Fixture session after " + ("Home" if use_home else "explicit Activity return") + ":", shell("dumpsys", "media_session"), flush=True)
     wait_for(lambda x: TITLE in all_text(x) and has_desc(x, "Pause"),
-             "Actual media data/controls did not appear after Home")
+             "Actual media data/controls did not appear after return to launcher")
     wait_fixture_state(3, TITLE)
     # Verify a real title, duration, all three reported transport actions,
     # full-capsule focus and no separate open-arrow button.
@@ -609,11 +684,11 @@ def check_media():
     print("PASS: whole island, real timeline and skip/play callbacks, Back/Up/Right routes, history OK opens app", flush=True)
 
 
-def check_delayed_title_history():
+def check_delayed_title_history(use_home=True):
     # Normal test ended after actually opening this opted-in package from its
     # history tile. Now exercise two short real sessions that provide the title
     # only after PAUSED (no positive resume point), plus a mismatching item.
-    key(3, FIXTURE)
+    return_from_fixture(use_home)
     wait_input_focus()
     adb("shell", "am", "force-stop", FIXTURE)
     for mode, expected in (("zero", "Smoke Late Zero"), ("unknown", "Smoke Late Unknown"),
@@ -623,7 +698,10 @@ def check_delayed_title_history():
                            ("none-detached", "Smoke Terminal Detached"),
                            ("none-conflict", "Smoke Terminal Detached"),
                            ("none-missing", "Smoke Terminal Detached"),
-                           ("terminal-only", "Smoke Terminal Detached")):
+                           ("terminal-only", "Smoke Terminal Detached"),
+                           ("sparse-seed", "Smoke Sparse Paused"),
+                           ("sparse-paused", "Smoke Sparse Paused"),
+                           ("sparse-detached", "Smoke Sparse Paused")):
         shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity", "--es", "late_mode", mode)
         wait_input_focus(FIXTURE)
         if mode == "brief":
@@ -632,11 +710,13 @@ def check_delayed_title_history():
             # Framework's summary favors DISPLAY_TITLE; launcher must distinguish the
             # real TITLE in display mode and never save the app-label-only generic mode.
             wait_fixture_state(2, "TV smoke player")
-        elif mode.startswith("none") or mode == "null":
+        elif mode == "sparse-seed":
+            wait_fixture_state(3, expected)
+        elif mode.startswith("none") or mode == "null" or mode.startswith("sparse"):
             wait_fixture_state(3, "TV smoke player")
         elif mode == "terminal-only":
             wait_fixture_state(0, "Smoke Unobserved Terminal")
-        key(3, FIXTURE)
+        return_from_fixture(use_home)
         wait_input_focus()
         # The service emits real delayed metadata and releases the session itself.
         time.sleep(3)
@@ -651,16 +731,39 @@ def check_delayed_title_history():
                           and not has_desc(x, "Play") and not has_desc(x, "Pause"),
                           "Late title history not preserved or conflicting item replaced real history: " + mode)
         island = next(n for n in result.iter("node") if n.get("resource-id", "").endswith("/dynamicIsland"))
-        assert "Position" not in all_text(island) and not re.search(r"\d+:\d+ /", all_text(island)), \
-            "Unknown/zero terminal position must not be invented as progress"
         saved = json.loads(read_pref("shared_prefs/local_media_history_v1.xml", "last") or "{}")
-        assert saved.get("package") == FIXTURE and saved.get("title") == expected and saved.get("position") == -1, \
-            "Late title was not saved as genuine title-only history"
-        if mode.startswith("none") or mode in ("null", "terminal-only"):
-            assert saved.get("duration") == -1 and not saved.get("artwork"), \
-                "An idle terminal title must not borrow a timeline or artwork"
+        assert saved.get("package") == FIXTURE and saved.get("title") == expected, \
+            "Late title was not saved as genuine history"
+        if mode == "sparse-seed":
+            assert saved.get("position", -1) > 0 and saved.get("duration") == 120000 and saved.get("artwork"), \
+                "The initial same-title fixture must seed real progress/duration/artwork"
+        else:
+            assert "Position" not in all_text(island) and not re.search(r"\d+:\d+ /", all_text(island)), \
+                "Unknown/zero terminal position must not be invented as progress"
+            assert saved.get("position") == -1, "Late title was not saved as title-only history"
+            if mode.startswith("none") or mode in ("null", "terminal-only") or mode.startswith("sparse"):
+                assert saved.get("duration") == -1 and not saved.get("artwork"), \
+                    "A title-only sample must not borrow a timeline or artwork, even for the same title"
         adb("shell", "am", "force-stop", FIXTURE)
-    print("PASS: delayed/brief paused titles and terminal NONE/null title-only, detached callback, conflicting/missing IDs and new-token reuse rejected", flush=True)
+    print("PASS: delayed/brief paused titles, current sparse PAUSED, terminal NONE/null title-only, detached callback, conflicting/missing IDs and new-token reuse rejected", flush=True)
+
+
+def check_notification_token_discovery(use_home=True):
+    # A real selected-media token only advertised by a notification, not active
+    # in MediaSessionManager. The same token later publishes real video metadata.
+    shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity", "--es", "late_mode", "notification-only")
+    wait_input_focus(FIXTURE)
+    return_from_fixture(use_home)
+    wait_input_focus()
+    wait_fixture_state(3, "Smoke Notification Video", active=False)
+    media = wait_for(lambda x: "Smoke Notification Video" in all_text(x) and has_desc(x, "Pause")
+                     and re.search(r"\d+:\d+ / 2:00", all_text(x)),
+                     "Selected notification-token-only real video title/timeline missing")
+    assert "NOT MEDIA METADATA" not in all_text(media), "Notification text was mistaken for real media metadata"
+    adb("shell", "am", "force-stop", FIXTURE)
+    wait_for(lambda x: "Smoke Notification Video" in all_text(x) and "Last media" in all_text(x)
+             and not has_desc(x, "Pause"), "Notification-token video history was lost")
+    print("PASS: same-token MediaStyle publication exposes real video metadata from an inactive session, not notification text", flush=True)
 
 
 CATALOG_FIXTURE = "com.liquidglasstv.catalogfixture"
@@ -723,10 +826,15 @@ def main():
     parser.add_argument("--probe-apk", help="Isolated non-idle hierarchy instrumentation APK")
     parser.add_argument("--catalog-fixture-apk", help="Disposable launchable app, not installed before catalog test")
     parser.add_argument("--catalog-update-apk", help="Same fixture package upgraded with a different label")
+    parser.add_argument("--explicit-media-resume", action="store_true",
+                        help="Media-only Android 9 runtime smoke, explicit Activity return; no HOME claim")
     args = parser.parse_args()
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to alter a physical device: test requires a disposable emulator")
-    print("Android SDK:", shell("getprop", "ro.build.version.sdk"), flush=True)
+    api = shell("getprop", "ro.build.version.sdk")
+    print("Android SDK:", api, flush=True)
+    if args.explicit_media_resume and (api != "28" or not args.fixture_apk or not args.probe_apk):
+        raise EnvironmentError("Explicit media resume requires disposable Android 9, media fixture and hierarchy probe")
     adb("install", "-r", args.launcher_apk)
     if args.fixture_apk:
         adb("install", "-r", args.fixture_apk)
@@ -734,6 +842,17 @@ def main():
         adb("install", "-r", args.probe_apk)
         PROBE_AVAILABLE = True
     write_test_preferences()
+    if args.explicit_media_resume:
+        print("Android 9: explicit Activity return; system HOME NOT TESTED", flush=True)
+        shell("am", "start", "-W", "-n", PKG + "/.MainActivity")
+        wait_input_focus()
+        check_rendered()
+        wait_for(lambda x: has_id(x, "clock") and has_id(x, "settingsButton"), "Launcher home did not load")
+        check_media(False)
+        check_delayed_title_history(False)
+        check_notification_token_discovery(False)
+        print("PASS: Android 9 real media listener, metadata, controls and history with explicit Activity return; no system HOME claim", flush=True)
+        return
     default_home = choose_home()
     if not default_home:
         print("NOT TESTED: default HOME; running basic panel, Back and preview only", flush=True)
@@ -743,12 +862,14 @@ def main():
     wait_for(lambda x: has_id(x, "clock") and has_id(x, "settingsButton"), "Launcher home did not load")
     check_panel(default_home, bool(args.fixture_apk))
     check_preview(default_home)
+    check_license_notices(default_home)
     check_update()
     if args.catalog_fixture_apk and args.catalog_update_apk and args.fixture_apk and default_home:
         check_catalog_refresh(args.catalog_fixture_apk, args.catalog_update_apk)
     if args.fixture_apk and default_home:
         check_media()
         check_delayed_title_history()
+        check_notification_token_discovery()
     elif args.fixture_apk:
         print("NOT TESTED: media return via real Home; image refused default HOME", flush=True)
     if not default_home:

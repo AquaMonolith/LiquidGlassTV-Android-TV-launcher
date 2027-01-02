@@ -162,4 +162,31 @@ public class MediaTimelineTest {
                 true, true, 100, 100, 1300, 1000, "same", "same", -1, -1));
     }
 
+
+    @Test public void sparsePausedTitleIsStandaloneAndRequiresCurrentlyDiscoveredSelectedApp() {
+        assertTrue(MediaTimeline.currentSparsePausedTitle(true, true, PlaybackState.STATE_PAUSED,
+                true, true, "", "", -1, -1, -1));
+        assertTrue(MediaTimeline.currentSparsePausedTitle(true, true, PlaybackState.STATE_PAUSED,
+                true, true, "previous", "", -1, -1, 0));
+        assertFalse(MediaTimeline.currentSparsePausedTitle(true, true, PlaybackState.STATE_PAUSED,
+                true, false, "", "", -1, -1, -1)); // disappeared observer
+        assertFalse(MediaTimeline.currentSparsePausedTitle(true, true, PlaybackState.STATE_NONE,
+                true, true, "", "", -1, -1, -1)); // terminal remains strict
+        assertFalse(MediaTimeline.currentSparsePausedTitle(true, true, PlaybackState.STATE_STOPPED,
+                true, true, "", "", -1, -1, -1));
+        assertFalse(MediaTimeline.currentSparsePausedTitle(true, false, PlaybackState.STATE_PAUSED,
+                true, true, "", "", -1, -1, -1));
+        assertFalse(MediaTimeline.currentSparsePausedTitle(false, true, PlaybackState.STATE_PAUSED,
+                true, true, "", "", -1, -1, -1));
+        assertFalse(MediaTimeline.currentSparsePausedTitle(true, true, PlaybackState.STATE_PAUSED,
+                false, true, "", "", -1, -1, -1));
+        assertFalse(MediaTimeline.currentSparsePausedTitle(true, true, PlaybackState.STATE_PAUSED,
+                true, true, "", "", 7, 8, -1)); // explicit conflict
+        assertFalse(MediaTimeline.currentSparsePausedTitle(true, true, PlaybackState.STATE_PAUSED,
+                true, true, "old", "new", -1, -1, -1));
+        assertTrue(MediaTimeline.unidentifiedPausedTitleOnly(PlaybackState.STATE_PAUSED, "", -1));
+        assertTrue(MediaTimeline.unidentifiedPausedTitleOnly(PlaybackState.STATE_PAUSED, "", 0));
+        assertFalse(MediaTimeline.unidentifiedPausedTitleOnly(PlaybackState.STATE_PAUSED, "", 3000));
+        assertFalse(MediaTimeline.unidentifiedPausedTitleOnly(PlaybackState.STATE_PAUSED, "known", -1));
+    }
 }

@@ -47,6 +47,8 @@ final class SettingsContentSections {
         host.settingsRow(group, host.getString(R.string.companion_title),
                 host.getString(companionStatus), R.drawable.ic_cc_updates, true,
                 dialog, installCompanion);
+        host.settingsRow(group, host.getString(R.string.about_licenses), null,
+                R.drawable.ic_tab_info, true, dialog, host::showLicenseNotices);
     }
     static void renderHome(MainActivity host, LinearLayout content, AlertDialog dialog,
                            int clockDefault, int clockMin, int clockMax, String weatherLocation,

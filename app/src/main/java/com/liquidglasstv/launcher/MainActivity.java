@@ -4292,6 +4292,10 @@ public class MainActivity extends Activity {
 
 
 
+    void showLicenseNotices() {
+        LicenseNotices.show(this, launcherDialogs.builder(this));
+    }
+
     private void showAmbientDelayDialog() {
         long cur = ambientDelay();
         int checked = 1;

@@ -43,6 +43,8 @@ public class WeatherFxView extends View {
             size = new float[MAX], phase = new float[MAX];
     private int mode = CLEAR, count;
     private boolean requested, running;
+    private boolean textBoundsDirty = true;
+    private boolean lastTextParentDrawable;
     private long lastNanos;
     private float elapsed;
     private final Bitmap[][] textures = new Bitmap[NIGHT + 1][2];
@@ -54,8 +56,19 @@ public class WeatherFxView extends View {
             if (!running && requested && mode != CLEAR && isShown()) postDelayed(this, 1000L);
         }
     };
+    // Global layout covers child size, visibility, hierarchy and geometry changes.
+    // Text with unchanged measured dimensions is refreshed explicitly by resume()
+    // when MainActivity applies new weather data. Don't scan every TextView on
+    // every animation frame. Parent movement/positive scaling moves text and
+    // particles together; a change in drawable availability still needs a refresh.
+    private final ViewTreeObserver.OnGlobalLayoutListener geometryListener =
+            () -> textBoundsDirty = true;
     private final ViewTreeObserver.OnPreDrawListener textLayoutListener = () -> {
-        if (requested && mode != CLEAR) updateTextBounds();
+        if (requested && mode != CLEAR
+                && (textBoundsDirty || textParentDrawable() != lastTextParentDrawable)) {
+            textBoundsDirty = false;
+            updateTextBounds();
+        }
         return true;
     };
 
@@ -104,6 +117,7 @@ public class WeatherFxView extends View {
                 DeviceProfile.get(getContext()).weatherParticles(desired)));
         if (next == mode && nextCount == count) return;
         stopFrames();
+        textBoundsDirty = true;
         mode = next;
         count = nextCount;
         elapsed = 0f;
@@ -126,6 +140,8 @@ public class WeatherFxView extends View {
 
     public void resume() {
         requested = true;
+        // A same-size text update can invalidate without a new global layout.
+        textBoundsDirty = true;
         updateTextBounds();
         if (!running && mode != CLEAR && isShown()) {
             removeCallbacks(motionRecheck);
@@ -169,14 +185,18 @@ public class WeatherFxView extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        getViewTreeObserver().addOnGlobalLayoutListener(geometryListener);
         getViewTreeObserver().addOnPreDrawListener(textLayoutListener);
+        textBoundsDirty = true;
         updateTextBounds();
     }
 
     @Override protected void onDetachedFromWindow() {
         if (getViewTreeObserver().isAlive()) {
+            getViewTreeObserver().removeOnGlobalLayoutListener(geometryListener);
             getViewTreeObserver().removeOnPreDrawListener(textLayoutListener);
         }
+        textBoundsDirty = true;
         removeCallbacks(motionRecheck);
         stopFrames();
         super.onDetachedFromWindow();
@@ -184,37 +204,45 @@ public class WeatherFxView extends View {
 
     @Override protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
+        textBoundsDirty = true;
         updateRunning();
     }
 
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
+        textBoundsDirty = true;
         updateRunning();
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        textBoundsDirty = true;
         if (requested) updateTextBounds();
+    }
+
+    private boolean textParentDrawable() {
+        if (!(getParent() instanceof ViewGroup) || getWidth() <= 0 || getHeight() <= 0) return false;
+        ViewGroup card = (ViewGroup) getParent();
+        return card.getScaleX() > 0f && card.getScaleY() > 0f && card.isShown();
     }
 
     /** Derive the effect viewport from actual rendered text, not the often much wider card. */
     private void updateTextBounds() {
         if (framePacer == null) return;
         pendingBounds.setEmpty();
-        if (getParent() instanceof ViewGroup && getWidth() > 0 && getHeight() > 0) {
+        lastTextParentDrawable = textParentDrawable();
+        if (lastTextParentDrawable) {
             ViewGroup card = (ViewGroup) getParent();
-            if (card.getScaleX() > 0f && card.getScaleY() > 0f && card.isShown()) {
-                // All weather styles (including generated forecast cells) share this parent.
-                for (int i = 0; i < card.getChildCount(); i++) {
-                    View child = card.getChildAt(i);
-                    if (child != this) collectTextBounds(child, -getLeft(), -getTop());
-                }
-                if (!pendingBounds.isEmpty()) {
-                    // A tiny breathing space for the fade, never the card's full width.
-                    float margin = dp(4f);
-                    pendingBounds.inset(-margin, -margin);
-                    if (!pendingBounds.intersect(0, 0, getWidth(), getHeight())) pendingBounds.setEmpty();
-                }
+            // All weather styles (including generated forecast cells) share this parent.
+            for (int i = 0; i < card.getChildCount(); i++) {
+                View child = card.getChildAt(i);
+                if (child != this) collectTextBounds(child, -getLeft(), -getTop());
+            }
+            if (!pendingBounds.isEmpty()) {
+                // A tiny breathing space for the fade, never the card's full width.
+                float margin = dp(4f);
+                pendingBounds.inset(-margin, -margin);
+                if (!pendingBounds.intersect(0, 0, getWidth(), getHeight())) pendingBounds.setEmpty();
             }
         }
         if (!textBounds.equals(pendingBounds)) {
