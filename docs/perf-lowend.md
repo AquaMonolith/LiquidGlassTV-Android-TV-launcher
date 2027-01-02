@@ -82,3 +82,29 @@ The current cloud executor lacks a local Android TV emulator/ADB/KVM; the compar
 script's guards, parsers and unit tests were exercised, but the live benchmark and
 physical-device startup, frame time, CPU and PSS remain unmeasured. Use GitHub TV emulator
 CI and then validate on a real low-end TV before making device-performance claims.
+
+### Dedicated CI benchmark (exact 0.14.1 release vs PR29)
+
+The separate branch `perf/api28-comparison` adds a push-only workflow
+(`.github/workflows/perf-api28-comparison.yml`). It has read-only repository access,
+no release signing/publishing, no external device connection and no global Android tuning.
+It builds both exact source revisions as debug APKs on the same runner, verifies the
+64-character checkout hashes, and uses one fresh two-core/1536 MiB API28 Android TV
+emulator with software graphics. This constrained setup is not a real Mi TV Stick.
+
+The comparison pins published 0.14.1
+`0ee27ea1da973efb06d0d152c7129de91ebd878da1dcb497323027c3ee61602d`
+and draft PR29
+`f6f1c69a7e36f3095793c47636db4937c3490dafc84aeb29d36e948c0770c51b`.
+It runs the off/start-on version blocks in the original order, then reverses the entire
+order (`--crossover`). Each block has a new app installation, discarded initial launch,
+and three samples. There are six measured trials per build per festive scenario, 24
+in all. The benchmark disables no stock application and refuses to report warm HOME
+if the real default launcher cannot be selected. It checks the fixture settings after
+startup and suppresses scheduled update checks for the short test through identical fresh
+app preferences—not by changing the network. Every sample is logged as it completes.
+The artifact `api28-perf-comparison` contains raw blocks, medians, exact revision and APK
+hashes, the AVD configuration, host/device traits and diagnostic logs. A missing metric
+or unsuccessful run is not evidence of improvement. Compare block dispersion before
+interpreting the aggregate medians; the fresh process start is not a whole-device boot,
+and debug builds, emulated GPU and host load limit absolute timing comparability.

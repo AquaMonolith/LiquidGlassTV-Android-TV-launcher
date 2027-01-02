@@ -11,7 +11,9 @@ from pathlib import Path
 import re
 import statistics
 import subprocess
+import sys
 import time
+import xml.etree.ElementTree as ET
 
 PACKAGE = "com.liquidglasstv.launcher"
 COMPONENT = PACKAGE + "/.MainActivity"
@@ -106,6 +108,9 @@ def seed_preferences(adb, enabled, mode):
     adb.shell("am", "force-stop", PACKAGE)
     adb.shell("run-as", PACKAGE, "mkdir", "-p", "shared_prefs")
     value = "true" if enabled else "false"
+    # Both versions use the same local update schedule; avoid a live network request
+    # or an update popup during the test without changing system network settings.
+    now = int(adb.shell("date", "+%s")) * 1000 - 120_000
     xml = f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>
 <string name="app_lang">en</string><string name="performance_mode">{mode}</string><string name="home_layout">cinematic</string>
 <boolean name="receiver_install_asked_v1" value="true"/><boolean name="di_permission_prompted_v1" value="true"/>
@@ -113,8 +118,22 @@ def seed_preferences(adb, enabled, mode):
 <boolean name="show_wifi" value="false"/><boolean name="show_control_panel" value="true"/>
 <boolean name="new_year_garland" value="{value}"/><boolean name="new_year_tree" value="{value}"/>
 <boolean name="ambient_on" value="false"/>
+<string name="update_check_result">LATEST</string><long name="update_last_attempt" value="{now}"/>
 </map>""".encode()
     adb.shell("run-as", PACKAGE, "sh", "-c", "'cat > " + PREF + "'", data=xml)
+
+
+def verify_preferences(adb, enabled, mode):
+    # Reject a sample if startup migration reset the test configuration.
+    root = ET.fromstring(adb.shell("run-as", PACKAGE, "cat", PREF))
+    values = {item.attrib["name"]: item.get("value", item.text) for item in root}
+    value = "true" if enabled else "false"
+    expected = {"new_year_garland": value, "new_year_tree": value,
+                "performance_mode": mode, "home_layout": "cinematic",
+                "show_weather": "false", "ambient_on": "false"}
+    for key, wanted in expected.items():
+        if values.get(key) != wanted:
+            raise RuntimeError(f"Unexpected benchmark preference: {key}")
 
 
 def start_cold(adb):
@@ -144,10 +163,11 @@ def measure_once(adb, idle_seconds):
 
     time.sleep(1)
     adb.shell("dumpsys", "gfxinfo", PACKAGE, "reset")
-    before = parse_cpu_ticks(adb.shell("cat", f"/proc/{original_pid}/stat", check=False))
+    # Same application UID via run-as tolerates restrictive /proc mount options.
+    before = parse_cpu_ticks(adb.shell("run-as", PACKAGE, "cat", f"/proc/{original_pid}/stat", check=False))
     idle_start = time.monotonic()
     time.sleep(idle_seconds)
-    after = parse_cpu_ticks(adb.shell("cat", f"/proc/{original_pid}/stat", check=False))
+    after = parse_cpu_ticks(adb.shell("run-as", PACKAGE, "cat", f"/proc/{original_pid}/stat", check=False))
     elapsed = time.monotonic() - idle_start
     if adb.shell("pidof", PACKAGE) != original_pid:
         raise RuntimeError("Launcher process changed during idle measurement")
@@ -174,7 +194,13 @@ def run_case(adb, apk, enabled, mode, iterations, idle_seconds):
             raise RuntimeError("Real default HOME was not established; no warm-home result")
         start_cold(adb)  # discard first run with migrations/onboarding
         time.sleep(2)
-        return [measure_once(adb, idle_seconds) for _ in range(iterations)]
+        verify_preferences(adb, enabled, mode)
+        samples = []
+        for index in range(iterations):
+            sample = measure_once(adb, idle_seconds)
+            print(f"sample {index + 1}/{iterations}: {json.dumps(sample)}", file=sys.stderr, flush=True)
+            samples.append(sample)
+        return samples
     finally:
         adb.command("uninstall", PACKAGE)
 
@@ -193,6 +219,14 @@ def checksum(path):
     return digest.hexdigest()
 
 
+def case_order(crossover):
+    order = [(False, "baseline"), (False, "candidate"),
+             (True, "candidate"), (True, "baseline")]
+    # AB/BA per scenario, second half reverses scenario order as well.
+    # Each block starts from a fresh install and discards its first cold launch.
+    return order + list(reversed(order)) if crossover else order
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True, help="Explicit emulator-NNNN serial")
@@ -201,6 +235,8 @@ def main():
     parser.add_argument("--candidate-apk", type=Path, required=True)
     parser.add_argument("--iterations", type=int, default=5)
     parser.add_argument("--idle-seconds", type=float, default=8)
+    parser.add_argument("--crossover", action="store_true",
+                        help="Measure the reversed block order as well; iterations per fresh install")
     parser.add_argument("--mode", choices=("lite", "balanced", "ultra"), default="lite")
     args = parser.parse_args()
     if args.iterations < 3 or args.idle_seconds < 3:
@@ -216,14 +252,20 @@ def main():
     report = {"scope": "disposable Android TV API 28 emulator; not physical TV",
               "mode": args.mode, "wm_size": adb.shell("wm", "size"),
               "wm_density": adb.shell("wm", "density"), "apk_sha256": hashes, "cases": {}}
-    # Reverse version order for the second scenario. Separate APK installs keep app state
-    # identical; this still is not a controlled physical-device comparison.
-    for enabled, labels in [(False, ("baseline", "candidate")), (True, ("candidate", "baseline"))]:
-        case = {}
-        for label in labels:
-            samples = run_case(adb, apks[label], enabled, args.mode, args.iterations, args.idle_seconds)
-            case[label] = {"samples": samples, "median": medians(samples)}
-        report["cases"]["festive_on" if enabled else "festive_off"] = case
+    report["iterations_per_install"] = args.iterations
+    report["blocks"] = []
+    # Each block is a fresh app install. Retain the block order and medians so that
+    # host drift, JIT warm-up, and disk cache effects aren't hidden by aggregate medians.
+    for enabled, label in case_order(args.crossover):
+        scenario = "festive_on" if enabled else "festive_off"
+        print(f"block {len(report['blocks']) + 1}: {scenario}/{label}", file=sys.stderr, flush=True)
+        samples = run_case(adb, apks[label], enabled, args.mode, args.iterations, args.idle_seconds)
+        report["blocks"].append({"scenario": scenario, "variant": label,
+                                 "samples": samples, "median": medians(samples)})
+        case = report["cases"].setdefault(scenario, {})
+        variant = case.setdefault(label, {"samples": []})
+        variant["samples"].extend(samples)
+        variant["median"] = medians(variant["samples"])
     print(json.dumps(report, indent=2))
 
 

@@ -1,5 +1,5 @@
 import unittest
-from perf_compare import require_disposable, parse_start_ms, parse_pss_kib, parse_gfx, parse_cpu_ticks, medians
+from perf_compare import require_disposable, parse_start_ms, parse_pss_kib, parse_gfx, parse_cpu_ticks, medians, case_order, verify_preferences
 
 
 class FakeAdb:
@@ -35,6 +35,31 @@ class PerfCompareTest(unittest.TestCase):
 
     def test_accepts_fresh_api28_emulator(self):
         require_disposable(FakeAdb(), True)
+
+    def test_cross_over_balances_both_hardware_scenarios(self):
+        order = case_order(True)
+        self.assertEqual(len(order), 8)
+        self.assertEqual(order[4:], list(reversed(order[:4])))
+        for enabled in (False, True):
+            labels = [label for case, label in order if case == enabled]
+            self.assertEqual(labels, list(reversed(labels)))
+            self.assertEqual(labels.count("baseline"), 2)
+            self.assertEqual(labels.count("candidate"), 2)
+
+    def test_verify_preferences_refuses_reset_configuration(self):
+        class Prefs:
+            def shell(self, *args):
+                return """<map>
+<boolean name="new_year_garland" value="true"/>
+<boolean name="new_year_tree" value="true"/>
+<string name="performance_mode">lite</string><string name="home_layout">cinematic</string>
+<boolean name="show_weather" value="false"/><boolean name="ambient_on" value="false"/>
+</map>"""
+        verify_preferences(Prefs(), True, "lite")
+        with self.assertRaises(RuntimeError):
+            verify_preferences(Prefs(), False, "lite")
+        with self.assertRaises(RuntimeError):
+            verify_preferences(Prefs(), True, "balanced")
 
     def test_start_and_memory_parsers(self):
         self.assertEqual(parse_start_ms("Status: ok\nThisTime: 510\nTotalTime: 620\nWaitTime: 630"), 620)

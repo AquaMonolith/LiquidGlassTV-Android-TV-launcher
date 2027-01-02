@@ -1,0 +1,137 @@
+name: Controlled API 28 TV performance comparison
+
+# Dedicated temporary branch. No release, PR, tag or arbitrary-ref triggers.
+on:
+  push:
+    branches: [perf/api28-comparison]
+    paths:
+      - '.github/workflows/perf-api28-comparison.yml'
+      - 'tests/tv-smoke/perf_compare.py'
+      - 'tests/tv-smoke/test_perf_compare.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api28-perf-comparison
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BASELINE: 0ee27ea1da973efb06d0d152c7129de91ebd878da1dcb497323027c3ee61602d
+      CANDIDATE: f6f1c69a7e36f3095793c47636db4937c3490dafc84aeb29d36e948c0770c51b
+      SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+          path: harness
+      # checkout@v4 treats only 40-hex inputs as commit hashes. Fetch the exact
+      # SHA-256 objects using Git instead; don't treat these IDs as branch names.
+      - name: Fetch and verify the two pinned source trees
+        run: |
+          set -euo pipefail
+          test "$(git -C harness rev-parse --show-object-format)" = sha256
+          git -C harness fetch --no-tags --depth=1 origin "$BASELINE" "$CANDIDATE"
+          git -C harness worktree add --detach "$GITHUB_WORKSPACE/baseline" "$BASELINE"
+          git -C harness worktree add --detach "$GITHUB_WORKSPACE/candidate" "$CANDIDATE"
+          test "$(git -C baseline rev-parse HEAD^{tree})" = aafc0dd964337565512d154b098f501e8f5f8d4f9b10a4ea44b275e3e7b09885
+          test "$(git -C candidate rev-parse HEAD^{tree})" = 6fabdd5dabc234949559ce656bc6446702816bcde1e7a42308a206614adb45d0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Build equivalent debug app variants
+        run: |
+          set -euo pipefail
+          test "$(git -C baseline rev-parse HEAD)" = "$BASELINE"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          mkdir -p "$RUNNER_TEMP/perf-report"
+          printf 'baseline=%s\nbaseline_tree=%s\ncandidate=%s\ncandidate_tree=%s\nharness=%s\n' "$BASELINE" "$(git -C baseline rev-parse HEAD^{tree})" "$CANDIDATE" "$(git -C candidate rev-parse HEAD^{tree})" "$(git -C harness rev-parse HEAD)" > "$RUNNER_TEMP/perf-report/revisions.txt"
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          for variant in baseline candidate; do
+            (cd "$variant" && ./gradlew :app:assembleDebug --no-daemon)
+            cp "$variant/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/$variant-debug.apk"
+          done
+          sha256sum "$RUNNER_TEMP/"{baseline,candidate}-debug.apk > "$RUNNER_TEMP/perf-report/apk-checksums.txt"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s harness/tests/tv-smoke -p 'test_perf_compare.py'
+      - name: Start one fresh resource-limited official Android TV API 28 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE="system-images;android-28;android-tv;x86"
+          sdkmanager --install "emulator" "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/perf-tv-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_DIR="$ANDROID_AVD_HOME/liquidglass-perf.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then
+            DEVICE_ARGS=(--device tv_1080p)
+          fi
+          printf 'no\n' | avdmanager create avd --force --name liquidglass-perf --path "$AVD_DIR" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD_DIR/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/liquidglass-perf.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-28\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/liquidglass-perf.ini"
+          fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd liquidglass-perf -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 1536 -cores 2 > "$RUNNER_TEMP/perf-report/emulator.log" 2>&1 &
+          timeout 240 adb -s "$SERIAL" wait-for-device
+          timeout 300 bash -c 'until [[ $(timeout 10 adb -s "$SERIAL" shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb -s "$SERIAL" shell wm dismiss-keyguard || true
+          # Let the stock TV environment finish initial boot work. Do not disable any package,
+          # change animation scale, override density/resolution, or run release signing.
+          sleep 30
+          {
+            uname -a
+            nproc
+            "$ANDROID_HOME/emulator/emulator" -version
+            adb -s "$SERIAL" shell getprop ro.build.fingerprint
+            adb -s "$SERIAL" shell wm size
+            adb -s "$SERIAL" shell wm density
+            adb -s "$SERIAL" shell cat /proc/meminfo | sed -n '1,3p'
+            adb -s "$SERIAL" shell cat /sys/devices/system/cpu/online
+            for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+              printf '%s: ' "$scale"
+              adb -s "$SERIAL" shell settings get global "$scale"
+            done
+          } > "$RUNNER_TEMP/perf-report/environment.txt" 2>&1
+          cp "$AVD_DIR/config.ini" "$RUNNER_TEMP/perf-report/avd-config.ini"
+      - name: Measure both builds on the same emulator
+        run: |
+          set -euo pipefail
+          python3 harness/tests/tv-smoke/perf_compare.py \
+            --serial "$SERIAL" --disposable-emulator \
+            --baseline-apk "$RUNNER_TEMP/baseline-debug.apk" \
+            --candidate-apk "$RUNNER_TEMP/candidate-debug.apk" \
+            --mode lite --iterations 3 --idle-seconds 8 --crossover \
+            > "$RUNNER_TEMP/perf-report/lowend-report.json"
+          python3 -m json.tool "$RUNNER_TEMP/perf-report/lowend-report.json"
+      - name: Collect diagnostic evidence
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/perf-report"
+          timeout 20 adb -s "$SERIAL" logcat -d > "$RUNNER_TEMP/perf-report/logcat.txt" || true
+          timeout 15 adb -s "$SERIAL" shell dumpsys window windows > "$RUNNER_TEMP/perf-report/windows.txt" || true
+          timeout 15 adb -s "$SERIAL" shell dumpsys activity activities > "$RUNNER_TEMP/perf-report/activities.txt" || true
+          timeout 10 adb -s "$SERIAL" emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api28-perf-comparison
+          path: ${{ runner.temp }}/perf-report/
+          if-no-files-found: error
+          retention-days: 7
