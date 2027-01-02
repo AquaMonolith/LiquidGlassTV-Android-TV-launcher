@@ -173,7 +173,7 @@ public final class OfflineMiracastDiagnostic {
             finally{
                 audioReady.countDown();
                 if(audio!=null){
-                    try{audioEvidence=audio.finishEvidence();}
+                    try{audioEvidence=audio.finishEvidence();audio.verifySink();}
                     catch(RuntimeException e){failed(e);}
                     finally{audio.close();}
                 }
@@ -245,8 +245,12 @@ public final class OfflineMiracastDiagnostic {
                 catch(InterruptedException interrupted){Thread.currentThread().interrupt();failed(interrupted);}
                 videoInput.clear();audioInput.clear();
             }
-            if(failure!=null)result=activity.getString(R.string.cast_diag_error,
-                    failure.getMessage()==null?"codec":failure.getMessage());
+            if(failure!=null){
+                // Synthetic offline fixture diagnostics: preserve measured counters even when
+                // the clock or sink fails closed. Never mark failure as successful playback.
+                if(audioEvidence!=null)android.util.Log.i("LiquidCastAudio",audioEvidence+" videoRendered="+decoder.rendered+" videoInvalid="+decoder.invalidTargets+" videoTimestampSamples="+decoder.actualRenderSamples.get()+" videoClockErrorMs="+(decoder.maxVideoClockErrorNs.get()/1_000_000)+" failed=1");
+                result=activity.getString(R.string.cast_diag_error,failure.getMessage()==null?"codec":failure.getMessage());
+            }
             else if(finished&&running&&target.isValid()&&audio!=null){
                 android.util.Log.i("LiquidCastAudio",audioEvidence+" videoRendered="+decoder.rendered+" videoInvalid="+decoder.invalidTargets+" videoTimestampSamples="+decoder.actualRenderSamples.get()+" videoClockErrorMs="+(decoder.maxVideoClockErrorNs.get()/1_000_000));
                 result=activity.getString(R.string.cast_diag_result,decoder.rendered,audio.pcmFramesQueued,

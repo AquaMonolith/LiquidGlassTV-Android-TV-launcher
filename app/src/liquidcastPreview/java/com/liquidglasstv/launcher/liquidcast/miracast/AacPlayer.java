@@ -26,7 +26,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     private volatile RuntimeException sinkFailure;
     private Thread sinkWriter, sinkObserver;
     private volatile long sinkPumpGapNs, nativeWriteMaxNs, timestampQueryMaxNs, minReserveFrames=Long.MAX_VALUE, sinkStartFrames;
-    private volatile int effectiveBufferFrames;
+    private volatile int effectiveBufferFrames, effectiveStartFrames;
     private long lastSinkPumpNs;
     private final AudioTimestamp audioTimestamp=new AudioTimestamp();
     private long lastTimestampFrame=-1,maxAudioClockErrorNs,maxPlayingPumpGapNs,lastTimestampPollNs,maxAudioResidualNs,expectedNextPts=-1,initialAudioOffsetNs=PlayoutClock.INVALID;
@@ -113,10 +113,10 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
         effectiveBufferFrames=track.getBufferSizeInFrames();
         if(track.getState()!=AudioTrack.STATE_INITIALIZED||effectiveBufferFrames<START_FRAMES||effectiveBufferFrames>MAX_PCM_BUFFER/PCM_FRAME)throw new IllegalStateException("Вывод звука недоступен");
         // Match the native and application pre-roll; don't call play on an underfilled sink.
-        if(android.os.Build.VERSION.SDK_INT>=31){
-            if(track.setStartThresholdInFrames(START_FRAMES)<START_FRAMES)
-                throw new IllegalStateException("PCM start threshold below measured reserve");
-        }
+        effectiveStartFrames=android.os.Build.VERSION.SDK_INT>=31
+                ?track.setStartThresholdInFrames(START_FRAMES):effectiveBufferFrames;
+        if(effectiveStartFrames<START_FRAMES||effectiveStartFrames>effectiveBufferFrames)
+            throw new IllegalStateException("Invalid native PCM start threshold");
         startSinkWorkers(track);
     }
     private void startSinkWorkers(AudioTrack output){
@@ -176,7 +176,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
         if(playing&&pcmFramesQueued>writtenBefore)underrunsDuringWrites=Math.max(underrunsDuringWrites,output.getUnderrunCount());
         long now=System.nanoTime(), firstTarget=pcmQueue.firstWrittenTargetNs;
         if(output.getPlayState()!=AudioTrack.PLAYSTATE_PLAYING&&firstTarget!=PlayoutClock.INVALID
-                &&now>=firstTarget&&(pcmFramesQueued-trackWrittenBase>=START_FRAMES||producerEosComplete)){
+                &&now>=firstTarget&&(pcmFramesQueued-trackWrittenBase>=effectiveStartFrames||producerEosComplete)){
             sinkStartFrames=pcmFramesQueued-trackWrittenBase;
             playStartErrorNs=now-firstTarget;output.play();trackStarts++;
             if(first){first=false;started.run();}
@@ -207,12 +207,15 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
         }
     }
     String finishEvidence(){
-        stopSinkWorkers();checkSink();
-        if(track!=null&&trackStarts>0)
-            playedFrames=Math.max(playedFrames,trackWrittenBase+Integer.toUnsignedLong(track.getPlaybackHeadPosition()));
+        stopSinkWorkers();
+        if(track!=null&&trackStarts>0){
+            try{playedFrames=Math.max(playedFrames,trackWrittenBase+Integer.toUnsignedLong(track.getPlaybackHeadPosition()));}
+            catch(RuntimeException failure){if(sinkFailure==null)sinkFailure=failure;}
+        }
         pcmFramesQueued=pcmQueue.writtenFrames;
         return evidence();
     }
+    void verifySink(){checkSink();}
     int droppedTotal(){return dropped+pcmQueue.dropped;}
     String evidence(){
         return "decoded="+decodedFrames+" written="+pcmFramesQueued+" played="+playedFrames
@@ -222,7 +225,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                 +" activePumpGapMs="+(maxPlayingPumpGapNs/1_000_000)+" audioTimestampSamples="+audioTimestampSamples+" audioClockErrorMs="+(maxAudioClockErrorNs/1_000_000)
                 +" audioResidualMs="+(maxAudioResidualNs/1_000_000)+" initialAudioOffsetMs="+(initialAudioOffsetNs/1_000_000)
                 +" sinkGapMs="+(sinkPumpGapNs/1_000_000)+" nativeWriteMaxMs="+(nativeWriteMaxNs/1_000_000)+" timestampQueryMaxMs="+(timestampQueryMaxNs/1_000_000)
-                +" sinkStartFrames="+sinkStartFrames+" sinkBufferFrames="+effectiveBufferFrames+" sinkMinReserveFrames="+(minReserveFrames==Long.MAX_VALUE?-1:minReserveFrames)
+                +" sinkStartFrames="+sinkStartFrames+" sinkThresholdFrames="+effectiveStartFrames+" sinkBufferFrames="+effectiveBufferFrames+" sinkMinReserveFrames="+(minReserveFrames==Long.MAX_VALUE?-1:minReserveFrames)
                 +" pcmBackpressure="+pcmQueue.backpressureEvents+" pcmPeakBytes="+pcmQueue.peakAllocatedBytes
                 +" audioRatePermille="+Math.round(clock.audioSlope()*1000)+" starts="+trackStarts+" startErrorMs="+(playStartErrorNs/1_000_000)
                 +" underrunsDuringWrites="+underrunsDuringWrites+" eos="+(eosDecoded?1:0);

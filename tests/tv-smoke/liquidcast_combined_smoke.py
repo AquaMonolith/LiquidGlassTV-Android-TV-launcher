@@ -107,7 +107,7 @@ def main():
     # the entire decoded fixture, no loss, actual playback-head progress, and EOS.
     assert v['decoded']==145408 and v['written']==v['decoded'],v
     assert v['written']-1024<=v['played']<=v['written'] and v['dropped']==0 and v['underrunsDuringWrites']==0,v
-    assert v['sinkStartFrames']>=15360 and 15360<=v['sinkBufferFrames']<=24000 and v['pcmPeakBytes']<=96000,v
+    assert v['sinkStartFrames']>=v['sinkThresholdFrames']>=15360 and v['sinkThresholdFrames']<=v['sinkBufferFrames']<=24000 and v['pcmPeakBytes']<=96000,v
     assert v['encodedPending']==v['pendingBytes']==0 and v['eos']==1 and v['starts']==1,v
     assert 0<=v['startErrorMs']<=80,v
     # Playback-head accounting alone is not A/V sync evidence. Timestamp real AudioTrack and rendered AVC against the audio-master PTS anchor.
