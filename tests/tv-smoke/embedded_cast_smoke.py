@@ -52,7 +52,18 @@ def run(apk,probe):
     s.adb("install","-r",apk)
     s.adb("install","-r",probe)
     s.PROBE_AVAILABLE=True
-    s.PREFER_PROBE=True
+    # Fresh active accessibility root may be temporarily null during popup reveal.
+    # Alternate ordinary and non-idle snapshots with bounded retries; never reuse stale XML.
+    s.PREFER_PROBE=False
+    original_dump=s.dump
+    def resilient_dump():
+        for attempt in range(8):
+            try:return original_dump()
+            except s.EnvironmentError:
+                s.PREFER_PROBE=not s.PREFER_PROBE
+                time.sleep(1)
+        raise s.EnvironmentError("No fresh UI hierarchy after bounded normal/probe retries")
+    s.dump=resilient_dump
     # Exported=false must prevent even the adb shell from launching the QR Activity directly.
     try:
         direct=s.shell("am","start","-W","-n",s.PKG+"/.liquidcast.pc.PhoneCastActivity")
@@ -66,7 +77,7 @@ def run(apk,probe):
     print("PASS actual D-pad Control Center opens built-in LiquidCast",flush=True)
     # First action is Start. No implicit networking or pairing on the initial screen.
     s.key(23)
-    root=s.wait_for(lambda r:"120" in s.all_text(r) or "Scan" in s.all_text(r) or "Скан" in s.all_text(r),
+    root=s.wait_for(lambda r:"120" in s.all_text(r),
                    "QR pairing ready after explicit OK",timeout=20)
     # Do not log, screenshot, or extract QR content. Secure bitmap is tested with a disposable
     # fixture-origin APK in the browser integration job instead.

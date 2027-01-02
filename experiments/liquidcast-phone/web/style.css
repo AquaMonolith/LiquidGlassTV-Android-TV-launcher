@@ -43,7 +43,7 @@ details[open] summary::after { content: "−"; }
 .help-body p + p { margin-top: 10px; }
 footer { margin-top: 22px; text-align: center; color: #9fb6cb; font-size: 12px; }
 @supports selector(:has(*)) {
-  .step:has(input:not(:disabled)) .number,.step:has(button:not(:disabled)) .number { background: #a6d9fc; color: #172d43; border-color: #ccecff; }
+  .step:has(input[type=file]:not(:disabled)) .number,.step:has(button:not(:disabled)) .number { background: #a6d9fc; color: #172d43; border-color: #ccecff; }
 }
 @media (max-width: 340px) {
   main { padding-left: 12px; padding-right: 12px; }

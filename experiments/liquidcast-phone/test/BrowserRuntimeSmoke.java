@@ -130,7 +130,7 @@ public final class BrowserRuntimeSmoke extends Instrumentation {
             cleanup();report("Stop removes private MOV and file");
             stage="exit";runOnMainSync(()->activity.finish());waitFor(this::empty,8000,"exit cleanup");report("exit retains no private media");
             result.putString("stream","PHONE_BROWSER_ANDROID_PASS checks="+checks+"\n");finish(Activity.RESULT_OK,result);
-        }catch(Throwable e){result.putString("stream","PHONE_BROWSER_ANDROID_FAIL stage="+stage+" type="+e.getClass().getSimpleName()+"\n");finish(Activity.RESULT_CANCELED,result);}
+        }catch(Throwable e){String m=e.getMessage();String detail=java.util.Arrays.asList("UI controls","secure QR","QR ready","fixture sender origin","QR capability version","RFC1918 endpoint","announce QR","exact file bytes","one private file","PNG receive","PNG dimensions","PNG pixel","MP4 render/time","media cleanup","HEIC decode","HEIC dimensions","HEIC pixel","MOV render/time","exit cleanup").contains(m)?m:"redacted";result.putString("stream","PHONE_BROWSER_ANDROID_FAIL stage="+stage+" type="+e.getClass().getSimpleName()+" detail="+detail+"\n");finish(Activity.RESULT_CANCELED,result);}
         finally{if(cache!=null)for(int i=1;i<=4;i++){new File(cache,"phone-ci-"+i).delete();new File(cache,"phone-ci-"+i+".tmp").delete();}}
     }
 }

@@ -67,26 +67,38 @@ def run():
                     command('sudo','iptables','-t','nat','-A','OUTPUT',*rule)
                     page=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
                     posts=[];page.on('request',lambda req:posts.append((req.method,req.url,req.post_data)) if req.method=='POST' else None)
+                    phase='load HTTPS fixture'
+                    js_errors=[];page.on('pageerror',lambda error:js_errors.append(type(error).__name__))
                     try:
-                        page.goto(qr);page.wait_for_function("!document.querySelector('#media').disabled")
+                        page.goto(qr)
+                        phase='validate QR and enable picker'
+                        page.wait_for_function("!document.querySelector('#media').disabled")
                         assert page.url=='https://localhost:18443/cast-test-v2'
+                        phase='choose file'
                         if name=='fixture.heic': # iOS picker may report generic/empty MIME, detect actual bytes.
                             page.locator('#media').set_input_files({'name':'test.HEIF','mimeType':'','buffer':(ROOT/'build'/name).read_bytes()})
                         elif name=='fixture.mov':
                             page.locator('#media').set_input_files({'name':'test.MOV','mimeType':'application/octet-stream','buffer':(ROOT/'build'/name).read_bytes()})
                         else:page.locator('#media').set_input_files(str(ROOT/'build'/name))
+                        phase='encrypt and enable submit'
                         page.locator('#prepare').click();page.wait_for_function("!document.querySelector('#send').disabled")
                         assert not posts
+                        phase='submit encrypted local form'
                         page.locator('#send').click()
                         # Never suppress or bypass mixed-form or private-network prompts.
                         page.wait_for_url(f'http://{host}:{port}/receive',timeout=20000)
+                        phase='local HTTP confirmation'
                         assert "Проверьте телевизор" in page.locator('body').inner_text(timeout=8000)
+                        phase='assert privacy and message count'
                         assert len(posts)==1 and fields['k'] not in posts[0][2] and name not in posts[0][2]
                         assert not any(x[0]=='POST' for x in server.seen)
                         assert fields['k'] not in str(server.seen)
                         print("PASS Chromium mobile HTTPS -> RFC1918 encrypted POST -> Android endpoint",name,flush=True)
-                    except Exception:
-                        print("BROWSER_TRANSFER_FAIL no security warning bypassed",name,flush=True)
+                    except Exception as e:
+                        # Diagnostics contain no QR URL, fragment, host, form data, or error stack.
+                        print("BROWSER_TRANSFER_FAIL no security warning bypassed",name,
+                              "phase="+phase,"type="+type(e).__name__,"js_errors="+str(len(js_errors)),
+                              "post_count="+str(len(posts)),flush=True)
                         raise RuntimeError("browser failed/blocked local form; no bypass") from None
                     finally:
                         page.close();command('sudo','iptables','-t','nat','-D','OUTPUT',*rule)
