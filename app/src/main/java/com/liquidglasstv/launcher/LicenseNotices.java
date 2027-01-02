@@ -36,6 +36,7 @@ final class LicenseNotices {
             return;
         }
         ScrollView scroll = new ScrollView(context);
+        scroll.setId(R.id.licenseNoticeScroll);
         scroll.setFocusable(true);
         scroll.setFocusableInTouchMode(true);
         TextView text = new TextView(context);
