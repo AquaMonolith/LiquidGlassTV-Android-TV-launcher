@@ -1,0 +1,175 @@
+name: LiquidCast QR 0.14.3 standalone build and verification
+on:
+  push:
+    branches: [prototype/liquidcast-phone-test-0143]
+permissions:
+  contents: read
+jobs:
+  phone-lan:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Generate original media and verify protocol security
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/phone-python"
+          source "$RUNNER_TEMP/phone-python/bin/activate"
+          pip install --quiet 'Pillow==11.3.0' 'cryptography==44.0.3' 'playwright==1.51.0'
+          playwright install chromium --with-deps
+          if ! command -v ffmpeg; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          TEST=experiments/liquidcast-phone
+          mkdir -p "$TEST/build"
+          python3 - <<'PY'
+          from PIL import Image,ImageDraw
+          im=Image.new('RGB',(320,180),(20,30,50))
+          ImageDraw.Draw(im).rectangle((25,30,295,150),fill=(104,160,215))
+          im.save('experiments/liquidcast-phone/build/fixture.png')
+          im.save('experiments/liquidcast-phone/build/fixture.jpg',quality=95,subsampling=0)
+          PY
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=royalblue:s=320x180:r=25 -f lavfi -i sine=frequency=997:sample_rate=48000 -af volume=0.1 -t 8 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "$TEST/build/fixture.mp4"
+          SRC=phonecast/src/main/java/com/liquidglasstv/launcher/liquidcast/pc
+          javac -d "$TEST/build" "$SRC/CastProtocol.java" "$SRC/PhoneCastProtocol.java" "$TEST/test/PhoneFixture.java"
+          python3 "$TEST/test/phone_check.py"
+      - name: Build and verify signed standalone release
+        run: |
+          set -euo pipefail
+          SRC=phonecast/src/main/java/com/liquidglasstv/launcher/liquidcast/pc
+          cmp "$SRC/PhoneCastActivity.java" app/src/liquidcastPreview/java/com/liquidglasstv/launcher/liquidcast/pc/PhoneCastActivity.java
+          cmp "$SRC/PhoneCastProtocol.java" app/src/liquidcastPreview/java/com/liquidglasstv/launcher/liquidcast/pc/PhoneCastProtocol.java
+          ./gradlew :phonecast:assembleRelease --no-daemon
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          mkdir -p "$RUNNER_TEMP/phone-artifact"
+          APK="$RUNNER_TEMP/phone-artifact/LiquidCast-QR-0.14.3-test.apk"
+          PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$PASS"
+          STORE="$RUNNER_TEMP/phone-key.p12"
+          trap 'rm -f "$STORE"' EXIT
+          keytool -genkeypair -storetype PKCS12 -keystore "$STORE" -storepass "$PASS" -keypass "$PASS" -alias phone-test -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=LiquidCast QR Test"
+          "$BT/zipalign" -f -p 4 phonecast/build/outputs/apk/release/phonecast-release-unsigned.apk "$RUNNER_TEMP/phone-aligned.apk"
+          "$BT/apksigner" sign --ks "$STORE" --ks-key-alias phone-test --ks-pass "pass:$PASS" --key-pass "pass:$PASS" --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --out "$APK" "$RUNNER_TEMP/phone-aligned.apk"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/signature.txt"
+          "$BT/apksigner" verify --min-sdk-version 24 --max-sdk-version 27 --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/signature-v2.txt"
+          grep -q '^Verified using v3 scheme.*: true$' "$RUNNER_TEMP/signature.txt"
+          grep -q '^Verified using v2 scheme.*: true$' "$RUNNER_TEMP/signature-v2.txt"
+          "$BT/aapt2" dump badging "$APK" | tee "$RUNNER_TEMP/badging.txt"
+          grep -Fq "package: name='com.liquidglasstv.castdiagnostic.phone' versionCode='1' versionName='0.14.3-test'" "$RUNNER_TEMP/badging.txt"
+          grep -Fq "sdkVersion:'28'" "$RUNNER_TEMP/badging.txt"
+          grep -Fq "targetSdkVersion:'34'" "$RUNNER_TEMP/badging.txt"
+          diff -u <(printf '%s\n' android.permission.ACCESS_NETWORK_STATE android.permission.INTERNET) <(sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt" | sort)
+          "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+          grep -Fq 'android.intent.category.LEANBACK_LAUNCHER' "$RUNNER_TEMP/manifest.txt"
+          if grep -Eq 'android.intent.category.HOME|E: service|E: receiver|E: provider|android.permission.REQUEST_INSTALL_PACKAGES|application-debuggable' "$RUNNER_TEMP/manifest.txt" "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+          test "$(grep -c 'E: activity (' "$RUNNER_TEMP/manifest.txt")" = 1
+          unzip -l "$APK" | grep 'assets/licenses/ZXing-LICENSE.txt'
+          unzip -l "$APK" | grep 'assets/licenses/ZXing-NOTICE.txt'
+          unzip -l "$APK" | grep 'assets/licenses/LiquidGlassTV-LICENSE.txt'
+          (cd "$RUNNER_TEMP/phone-artifact"; sha256sum LiquidCast-QR-0.14.3-test.apk > LiquidCast-QR-0.14.3-test.apk.sha256; cat *.sha256; stat -c 'APK_SIZE=%s' *.apk)
+          sha256sum "$RUNNER_TEMP/manifest.txt"
+          rm -f "$STORE" "$RUNNER_TEMP/phone-aligned.apk"
+      - name: Stage disposable browser integration instrumentation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('phonecast/src/main/java/com/liquidglasstv/launcher/liquidcast/pc/PhoneCastProtocol.java')
+          s=p.read_text();old='https://studio-preview-production-67765e7d.up.railway.app/cast-test'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'https://localhost:18443/cast-test'))
+          p=Path('experiments/liquidcast-phone/test/browser_android.py')
+          s=p.read_text().replace('APK="com.liquidglasstv.launcher"','APK="com.liquidglasstv.castdiagnostic.phone"')
+          p.write_text(s)
+          PY
+          mkdir -p phonecast/src/androidTest/java/com/liquidglasstv/launcher/test phonecast/src/androidTest/assets
+          sed 's/setClassName("com.liquidglasstv.launcher",/setClassName("com.liquidglasstv.castdiagnostic.phone",/' experiments/liquidcast-phone/test/BrowserRuntimeSmoke.java > phonecast/src/androidTest/java/com/liquidglasstv/launcher/test/BrowserRuntimeSmoke.java
+          cp experiments/liquidcast-phone/build/fixture.png experiments/liquidcast-phone/build/fixture.mp4 phonecast/src/androidTest/assets/
+          ./gradlew :phonecast:assembleDebug :phonecast:assembleDebugAndroidTest --no-daemon
+          # Never publish this fixture-origin APK.
+      - name: Start official Android TV API34 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE='system-images;android-34;android-tv;x86'
+          sdkmanager --install emulator "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/phone-tv"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD="$ANDROID_AVD_HOME/phone-tv.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then DEVICE_ARGS=(--device tv_1080p); fi
+          printf 'no\n' | avdmanager create avd --force --name phone-tv --path "$AVD" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/phone-tv.ini"; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD" > "$ANDROID_AVD_HOME/phone-tv.ini"; fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone-tv -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 300 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+          adb shell pm list features | grep 'android.software.leanback'
+          adb shell wm dismiss-keyguard || true
+      - name: Install exact signed standalone release and exercise TV entry point
+        run: |
+          set -euo pipefail
+          APK="$RUNNER_TEMP/phone-artifact/LiquidCast-QR-0.14.3-test.apk"
+          adb install "$APK"
+          PKG=com.liquidglasstv.castdiagnostic.phone
+          ACT=com.liquidglasstv.launcher.liquidcast.pc.PhoneCastActivity
+          adb shell am start -W -n "$PKG/$ACT" | tee "$RUNNER_TEMP/release-start.txt"
+          grep -F 'Status: ok' "$RUNNER_TEMP/release-start.txt"
+          sleep 2
+          adb shell dumpsys activity activities | grep -E "mResumedActivity.*$PKG"
+          adb shell input keyevent KEYCODE_DPAD_CENTER
+          sleep 3
+          adb shell dumpsys activity activities | grep -E "mResumedActivity.*$PKG"
+          adb shell input keyevent KEYCODE_DPAD_RIGHT
+          adb shell input keyevent KEYCODE_DPAD_CENTER
+          adb shell input keyevent KEYCODE_BACK
+          sleep 2
+          if adb shell dumpsys activity activities | grep -E "mResumedActivity.*$PKG"; then exit 1; fi
+          adb uninstall "$PKG"
+          echo "PASS exact signed release install, TV start, center, right, stop and back"
+      - name: Actual Chromium mobile -> Android TV private receiver
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/phone-python/bin/activate"
+          adb install phonecast/build/outputs/apk/debug/phonecast-debug.apk
+          adb install phonecast/build/outputs/apk/androidTest/debug/phonecast-debug-androidTest.apk
+          timeout 240 adb shell am instrument -w -r com.liquidglasstv.castdiagnostic.phone.test/com.liquidglasstv.launcher.test.BrowserRuntimeSmoke > "$RUNNER_TEMP/instrumentation.txt" 2>&1 &
+          INSTRUMENT=$!
+          set +e
+          python3 experiments/liquidcast-phone/test/browser_android.py | tee "$RUNNER_TEMP/browser.txt"
+          BROWSER=${PIPESTATUS[0]}
+          wait "$INSTRUMENT"; ANDROID=$?
+          set -e
+          cat "$RUNNER_TEMP/instrumentation.txt"
+          test "$BROWSER" = 0
+          test "$ANDROID" = 0
+          grep -F 'PHONE_BROWSER_ANDROID_PASS checks=6' "$RUNNER_TEMP/instrumentation.txt"
+          grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/instrumentation.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liquidcast-qr-0143-signed-verified
+          path: ${{ runner.temp }}/phone-artifact/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop disposable emulator and clean fixture data
+        if: always()
+        run: |
+          timeout 10 adb shell am force-stop com.liquidglasstv.castdiagnostic.phone || true
+          timeout 10 adb emu kill || true

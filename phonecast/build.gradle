@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'com.liquidglasstv.launcher'
+ compileSdk 34
+ buildFeatures { buildConfig true }
+ defaultConfig {
+  applicationId 'com.liquidglasstv.castdiagnostic.phone'
+  minSdk 28
+  targetSdk 34
+  versionCode 1
+  versionName '0.14.3-test'
+  testApplicationId 'com.liquidglasstv.castdiagnostic.phone.test'
+  testInstrumentationRunner 'com.liquidglasstv.launcher.test.BrowserRuntimeSmoke'
+  buildConfigField 'boolean', 'LIQUID_CAST_PREVIEW', 'true'
+ }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+}
+dependencies { implementation 'com.google.zxing:core:3.5.3' }

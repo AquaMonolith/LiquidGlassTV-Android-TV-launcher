@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 rootProject.name = 'LiquidGlassTV'
 include ':app'
 include ':updater'
+
+include ':phonecast'
