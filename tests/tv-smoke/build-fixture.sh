@@ -11,7 +11,7 @@ tools="${SMOKE_BUILD_TOOLS:-$sdk/build-tools/34.0.0}"
 
 mkdir -p "$out/classes" "$out/dex"
 "$tools/aapt2" link -I "$android" --manifest "$src/AndroidManifest.xml" \
-    --min-sdk-version 26 --target-sdk-version 34 --version-code 1 --version-name 1 \
+    --min-sdk-version 26 --target-sdk-version 34 --version-code "${SMOKE_VERSION_CODE:-1}" --version-name "${SMOKE_VERSION_CODE:-1}" \
     -o "$out/unsigned.apk"
 if command -v javac >/dev/null; then
     compiler=(javac)

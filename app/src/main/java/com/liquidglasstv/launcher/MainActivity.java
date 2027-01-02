@@ -377,14 +377,42 @@ public class MainActivity extends Activity {
     private boolean packagesReceiverRegistered;
     private AppArtworkLoader appArtwork;
     private AppsGridController appsGrid;
+    private android.content.pm.LauncherApps launcherApps;
+    private boolean launcherAppsRegistered;
+    private boolean previouslyResumed;
+    // Package replacement often emits several notifications. Keep one bounded refresh queued;
+    // the coordinator rejects stale results if a later package change arrives during the query.
+    private final Runnable catalogRefresh = () -> {
+        if (activityResumed && !isFinishing() && !isDestroyed()) loadAppsAsync(null);
+    };
     private final BroadcastReceiver packageChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            appsCoordinator().markPackagesChanged();
-            iconCache.evictAll();
-            if (appArtwork != null) appArtwork.invalidate();
-            if (activityResumed) loadAppsAsync(null);
+            catalogPackageChanged();
         }
     };
+    private final android.content.pm.LauncherApps.Callback launcherAppsCallback =
+            new android.content.pm.LauncherApps.Callback() {
+        private void changed(android.os.UserHandle user) {
+            // The existing catalog queries activities only for the current Android user.
+            if (android.os.Process.myUserHandle().equals(user)) catalogPackageChanged();
+        }
+        @Override public void onPackageAdded(String pkg, android.os.UserHandle user) { changed(user); }
+        @Override public void onPackageRemoved(String pkg, android.os.UserHandle user) { changed(user); }
+        @Override public void onPackageChanged(String pkg, android.os.UserHandle user) { changed(user); }
+        @Override public void onPackagesAvailable(String[] pkgs, android.os.UserHandle user, boolean replacing) { changed(user); }
+        @Override public void onPackagesUnavailable(String[] pkgs, android.os.UserHandle user, boolean replacing) { changed(user); }
+    };
+
+    private void catalogPackageChanged() {
+        if (isFinishing() || isDestroyed()) return;
+        appsCoordinator().markPackagesChanged();
+        requestCatalogRefresh();
+    }
+
+    private void requestCatalogRefresh() {
+        handler.removeCallbacks(catalogRefresh);
+        if (activityResumed) handler.postDelayed(catalogRefresh, 150L);
+    }
     private final android.util.LruCache<String, Drawable> iconCache =
             new android.util.LruCache<String, Drawable>(2048) {
                 @Override protected int sizeOf(String key, Drawable value) {
@@ -742,7 +770,10 @@ public class MainActivity extends Activity {
         }
         notificationSettingsPending = false;
         PhoneOptimizer.reconcileOnResume(this);
-        if (appsCoordinator().hasPendingPackageChanges() && !appsCoordinator().isLoading()) loadAppsAsync(null);
+        // Vendor broadcasts may be missed while the installer or another app owns the screen.
+        // On every later resume reconcile with PackageManager, independent of callbacks.
+        if (previouslyResumed || !appsCoordinator().isLoading()) requestCatalogRefresh();
+        previouslyResumed = true;
         handler.removeCallbacks(clockTick);
         handler.post(clockTick);
         startVolumeObserver();
@@ -764,6 +795,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        handler.removeCallbacks(catalogRefresh);
         handler.removeCallbacks(islandHomeRecheck);
         handler.removeCallbacks(updateCheckTick);
         if (hubDialog != null && hubDialog.isShowing()) {
@@ -1605,6 +1637,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         activityResumed = false;
+        handler.removeCallbacks(catalogRefresh);
         handler.removeCallbacks(hubBackgroundCleanup);
         hubHome.clear();
         handler.removeCallbacks(updateCheckTick);
@@ -1616,6 +1649,16 @@ public class MainActivity extends Activity {
         if (packagesReceiverRegistered) {
             unregisterReceiver(packageChanges);
             packagesReceiverRegistered = false;
+        }
+        if (launcherAppsRegistered) {
+            try {
+                launcherApps.unregisterCallback(launcherAppsCallback);
+            } catch (RuntimeException unavailable) {
+                android.util.Log.w("LiquidGlassTV", "LauncherApps service unavailable during teardown", unavailable);
+            } finally {
+                launcherAppsRegistered = false;
+                launcherApps = null;
+            }
         }
         if (homeReceiverRegistered) {
             unregisterReceiver(homeReceiver);
@@ -1747,6 +1790,8 @@ public class MainActivity extends Activity {
         
         
         dismissActiveDialogs();
+        // singleTask HOME can deliver onNewIntent without a pause/resume transition.
+        requestCatalogRefresh();
         refreshIslandAfterHome();
         maybeAutoCheckUpdates();
     }
@@ -2335,6 +2380,18 @@ public class MainActivity extends Activity {
             registerReceiver(packageChanges, filter);
         }
         packagesReceiverRegistered = true;
+        // Binder-backed package callbacks provide another system delivery path without
+        // exporting our receiver or requiring any new permission. Keep the receiver
+        // and lifecycle query as fallbacks on firmware where the service is unavailable.
+        try {
+            launcherApps = getSystemService(android.content.pm.LauncherApps.class);
+            if (launcherApps != null) {
+                launcherApps.registerCallback(launcherAppsCallback, handler);
+                launcherAppsRegistered = true;
+            }
+        } catch (RuntimeException unavailable) {
+            android.util.Log.w("LiquidGlassTV", "LauncherApps callback unavailable", unavailable);
+        }
     }
 
     private AppsCoordinator appsCoordinator() {
@@ -2346,12 +2403,16 @@ public class MainActivity extends Activity {
         appsCoordinator().loadAppsAsync(onDone, this::loadApps,
                 () -> isFinishing() || isDestroyed(),
                 () -> iconCache.evictAll(),
-                result -> {
-                    apps = result;
-                    for (AppInfo app : apps) {
+                (result, invalidatePresentation) -> {
+                    for (AppInfo app : result) {
                         app.launchCount = prefs.getInt(KEY_LAUNCH_PREFIX + app.key, 0);
                         app.lastLaunchTime = prefs.getLong(KEY_LAST_LAUNCH_PREFIX + app.key, 0);
                     }
+                    // A plain HOME/resume query must not rebuild the dock or grid when the
+                    // same apps are present: that would replay focus animations on every return.
+                    if (!invalidatePresentation && AppCatalogSnapshot.samePresentation(apps, result)) return;
+                    apps = result;
+                    if (appArtwork != null) appArtwork.invalidate();
                     if (!prefs.getBoolean(KEY_SEEDED, false)) {
                         for (AppInfo app : apps) {
                             if (favorites.size() >= 6) break;
@@ -6464,6 +6525,9 @@ public class MainActivity extends Activity {
                     });
         }
         appsGrid.show();
+        // If OEM callbacks were lost while the launcher stayed in front, opening
+        // All apps also reconciles without blocking the dialog or stealing focus.
+        requestCatalogRefresh();
     }
 
 }
