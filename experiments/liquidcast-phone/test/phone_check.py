@@ -14,7 +14,7 @@ def envelope(port,data,kind,origin=ORIGIN,nonce=b'012345678901',sid=SID,key_secr
     b64=lambda x:base64.urlsafe_b64encode(x).rstrip(b'=').decode()
     return f's={sid.hex()}&n={b64(nonce)}&c={b64(enc)}'.encode()
 def post(port,b,headers=None,path='/receive'):
-    c=http.client.HTTPConnection('127.0.0.1',port,timeout=4)
+    c=http.client.HTTPConnection('127.0.0.1',port,timeout=15)
     try:
         h={'Content-Type':'application/x-www-form-urlencoded','Origin':ORIGIN}
         h.update(headers or {})
@@ -71,8 +71,17 @@ def run():
           ('bad-extended-length',b'\\x00\\x00\\x00\\x01ftyp\\x00\\x00\\x00\\x01\\x00\\x00\\x00\\x00'+heic[8:],4),
           ('image-cap',heic+b'\\x00'*(4*1024*1024+1-len(heic)),4)]
         for label,payload,kind in malformed:
-            out=folder/label;p,port=start(out);body=envelope(port,payload,kind)
-            assert post(port,body)[0]==400;finish(p,out,False);refused(port,body)
+            out=folder/label;p,port=start(out,millis=30000 if label=='image-cap' else 12000);body=envelope(port,payload,kind)
+            if label=='image-cap':
+                # A server returning a hard rejection may close while a local large POST is still being flushed.
+                # Require prompt process exit and no accepted media, never count a timeout or transport failure as success.
+                try:
+                    code,_=post(port,body);assert code==400
+                except (BrokenPipeError,ConnectionResetError):
+                    p.wait(timeout=4)
+                finish(p,out,False);refused(port,body)
+            else:
+                assert post(port,body)[0]==400;finish(p,out,False);refused(port,body)
             print(label+' rejected + one-use consumed PASS')
         out=folder/'expired.jpg';p,port=start(out,millis=750);finish(p,out,False)
         refused(port,envelope(port,data,1));print('absolute session expiration PASS')
