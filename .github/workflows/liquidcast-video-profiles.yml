@@ -52,7 +52,11 @@ jobs:
           unset ANDROID_SDK_HOME
           mkdir -p "$ANDROID_AVD_HOME"
           AVD_DIR="$ANDROID_AVD_HOME/liquidcast-profile.avd"
-          printf 'no\n' | avdmanager create avd --force --name liquidcast-profile --path "$AVD_DIR" --package "$IMAGE"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then
+            DEVICE_ARGS=(--device tv_1080p)
+          fi
+          printf 'no\n' | avdmanager create avd --force --name liquidcast-profile --path "$AVD_DIR" --package "$IMAGE" "${DEVICE_ARGS[@]}"
           test -s "$AVD_DIR/config.ini"
           if ! test -s "$ANDROID_AVD_HOME/liquidcast-profile.ini"; then
             printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/liquidcast-profile.ini"
