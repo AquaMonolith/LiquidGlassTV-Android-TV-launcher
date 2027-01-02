@@ -1,6 +1,6 @@
-# LiquidGlassTV Receiver 0.4.1-dev — experimental timestamped native Miracast prototype
+# LiquidGlassTV Receiver 0.4.2-dev — experimental timestamped native Miracast prototype
 
-**Current standalone test:** `com.liquidglasstv.receiver.clocktest` 0.4.1-dev; see the final section for the new playout scheduler and explicit limits. The 0.3-dev behavior described below is the verified baseline, not the current package.
+**Current standalone test:** `com.liquidglasstv.receiver.clocktest` 0.4.2-dev; see the final section for the new playout scheduler and explicit limits. The 0.3-dev behavior described below is the verified baseline, not the current package.
 
 Baseline standalone test package `com.liquidglasstv.receiver.audiotest`, versionName 0.3-dev, versionCode 3. It installs alongside the 0.2-dev test and the launcher with a separate debug signature; it neither overwrites them nor claims a production receiver. Not production-ready.
 
@@ -63,3 +63,12 @@ The current experimental code keeps the clocktest package but increments version
 
 - Encoded data now waits in a bounded FIFO until MediaCodec accepts an input buffer, rather than recreating codecs on temporary starvation. AAC: 64 KiB/32 access units; AVC: 2 MiB/24 units, preserving decode order. No busy wait and no additional network thread. Each pump is bounded (16 audio, 8 video inputs) and drains before and after. Audio overflow rejects the incoming unit; actual video overflow resets and waits for a keyframe to avoid a damaged dependency chain. Explicit loss/stop clears the relevant pending encoded queue and existing PCM queue.
 - The 160 ms shared PTS lead and late/future limits, actual independent test footage, and runtime acceptance thresholds are unchanged. Self-test reports codec starts, busy-input observations and out-of-window outputs so real decoder rescheduling can be distinguished from timestamp rejection. New host tests verify exact timestamp/data retention on transient starvation, order, bounded pump, oversized/overflow rejection, and clear.
+
+## 0.4.2-dev: bounded startup readiness and future-input throttling
+
+0.4.1 improved actual runtime codec allocations from AAC/AVC 25/2 to 1/1 and produced 17,088 AudioTrack PCM frames and 40 video releases (previously 0 PCM / 30 video). The gate still failed honestly: 117 audio and 50 video outputs were outside the PTS window. On that Android 14 emulator the first H.264 codec allocation was at 15:42:55.220, AAC allocation at 15:42:55.866, and the first AAC output at 15:42:56.232. The common clock had started before expensive codec initialization.
+
+- One shared startup deadline: wait for selected decoder initialization, at most 1 second from first valid PTS, then arm exactly once with 160 ms playout lead. No stale timestamp, repeated codec startup, or disappearing audio track can rebase it. If a selected decoder remains unavailable, the other starts at the fixed deadline. A delayed pump cannot extend the deadline.
+- Pending future compressed frames stay in the bounded input FIFO until within a 350 ms submission horizon rather than being decoded early and discarded by the unchanged 500 ms future/150 ms late output windows. Input cap remains 64 KiB AAC and 2 MiB AVC; unit cap expanded only to 64/48 for at most ~1.37/1.6 sec of normal 48 kHz LC/30fps compressed samples. PCM cap remains 96,000 bytes/24 chunks. No network wait or unbounded catch-up.
+- Decode pump now runs at the receive-loop tick and between local fixture packets, not twice per AAC frame. Local test drains for at most 1.65 seconds after EOF, enough for the bounded startup delay. Runtime acceptance remains >=60 AVC releases, >=96,000 real Android PCM frames and visible colored pixels; the 0.4.1 failure is not hidden.
+- Host model regression simulates a 720 ms startup on the exact same original muxed fixture: 90 AVC, 142 AAC and 145,408 PCM frames, zero rejected outputs/PCM drops and all bounded queues empty. This is not Android playback evidence. A fresh real Android TV emulator run is required before sharing the APK. Physical device latency, lip-sync, native discovery and protected media remain unverified.

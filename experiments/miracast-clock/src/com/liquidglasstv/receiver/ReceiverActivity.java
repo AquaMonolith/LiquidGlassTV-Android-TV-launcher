@@ -266,8 +266,7 @@ public final class ReceiverActivity extends Activity {
             finally{close();if(stream!=null)while(stream.isAlive())try{stream.join();}catch(InterruptedException ignored){}synchronized(ReceiverActivity.this){if(current==this)current=null;}runOnUiThread(()->{if(foreground)connect.setEnabled(ReceiverActivity.this.network!=null);});}
         }
         void receive(){
-            PlayoutClock clock=new PlayoutClock();
-            Decoder decoder=new Decoder(video.getHolder().getSurface(),clock);
+            Decoder decoder=null;
             WfdDemux demux=null;AacPlayer audio=null;
             byte[] data=new byte[8192];
             DatagramPacket packet=new DatagramPacket(data,data.length);
@@ -277,8 +276,8 @@ public final class ReceiverActivity extends Activity {
                     if(playing&&!sawPlay){sawPlay=true;activity=SystemClock.elapsedRealtime();udp.setSoTimeout(10);}
                     long now=SystemClock.elapsedRealtime();
                     if(sawPlay&&now-lastPump>=10){
-                        decoder.pump();if(audio!=null)audio.pump();lastPump=now;
-                        long progress=decoder.rendered+(audio==null?0:audio.pcmFramesQueued);
+                        if(decoder!=null)decoder.pump();if(audio!=null)audio.pump();lastPump=now;
+                        long progress=(decoder==null?0:decoder.rendered)+(audio==null?0:audio.pcmFramesQueued);
                         if(progress>lastMedia){lastMedia=progress;activity=now;}
                         if(now-activity>15000)throw new IOException("Декодированный поток не появился/пропал");
                     }
@@ -286,13 +285,15 @@ public final class ReceiverActivity extends Activity {
                     try{udp.receive(packet);}catch(SocketTimeoutException timeout){continue;}
                     if(!playing||!remote.equals(packet.getAddress()))continue;
                     if(demux==null){
+                        PlayoutClock clock=new PlayoutClock(audioSelected);
+                        decoder=new Decoder(video.getHolder().getSurface(),clock);
                         if(audioSelected)audio=new AacPlayer(ReceiverActivity.this,clock,()->update("WFD: первые PCM-данные переданы аудиовыходу."),()->{if(current==this){close();update("Аудиофокус потерян; сеанс остановлен.");}});
                         demux=new WfdDemux(decoder,audio);
                     }
                     demux.rtp(data,packet.getLength());
                 }
             }catch(Exception e){if(running)update("Видео: "+(e.getMessage()==null?"сбой декодера":e.getMessage()));close();}
-            finally{decoder.close();if(audio!=null)audio.close();}
+            finally{if(decoder!=null)decoder.close();if(audio!=null)audio.close();}
         }
     }
 
@@ -312,7 +313,7 @@ public final class ReceiverActivity extends Activity {
         volatile boolean running=true;
         final Thread worker=new Thread(this::run,"lgt-wfd-local-test");
         void run(){
-            PlayoutClock clock=new PlayoutClock();
+            PlayoutClock clock=new PlayoutClock(true);
             Decoder decoder=new Decoder(video.getHolder().getSurface(),clock);
             AacPlayer audio=null;
             String result;
@@ -337,12 +338,12 @@ public final class ReceiverActivity extends Activity {
                             Thread.sleep(Math.max(1,Math.min(10,target-SystemClock.elapsedRealtime()+1)));
                         }
                         if(!running||!foreground)break;
-                        demux.feed(packet,0,count);sent+=count;
+                        demux.feed(packet,0,count);sent+=count;decoder.pump();audio.pump();
                     }
                 }
                 if(running&&foreground){
                     demux.flush();
-                    for(int i=0;i<70&&running&&foreground;i++){
+                    for(int i=0;i<165&&running&&foreground;i++){
                         decoder.pump();
                         audio.pump();Thread.sleep(10);
                     }
@@ -363,7 +364,7 @@ public final class ReceiverActivity extends Activity {
     private final class Decoder implements WfdDemux.Video{
         final Surface surface;final PlayoutClock clock;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped,inputBusy,codecStarts,invalidTargets;
         final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
-        final EncodedInputQueue encoded=new EncodedInputQueue(2*WfdDemux.MAX_PES,24);
+        final EncodedInputQueue encoded=new EncodedInputQueue(2*WfdDemux.MAX_PES,48);
         Decoder(Surface surface,PlayoutClock clock){this.surface=surface;this.clock=clock;}
         private List<byte[]> units(byte[] a){
             List<byte[]> out=new ArrayList<>();int start=-1,startCode=0;
@@ -389,25 +390,25 @@ public final class ReceiverActivity extends Activity {
                     format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,WfdDemux.MAX_PES);
                     MediaCodecList list=new MediaCodecList(MediaCodecList.REGULAR_CODECS);
                     String name=list.findDecoderForFormat(format);if(name==null)throw new IOException("Нет AVC-декодера 720p");
-                    codec=MediaCodec.createByCodecName(name);codec.configure(format,surface,null,0);codec.start();codecStarts++;
+                    codec=MediaCodec.createByCodecName(name);codec.configure(format,surface,null,0);codec.start();codecStarts++;clock.decoderReady(false,System.nanoTime());
                 }
                 clock.observe(pts,System.nanoTime());
-                pump();
                 if(!encoded.offer(data,pts)){dropped++;gap();return;}
-                awaitKey=false;pump();
+                awaitKey=false;
             }catch(Exception e){throw new IllegalStateException(e);}
         }
         void pump(){
             if(codec==null)return;
-            drain();
+            if(clock.started(System.nanoTime()))drain();
             encoded.pump(8,(data,pts)->{
+                if(!clock.canSubmit(pts,System.nanoTime()))return false;
                 int i=codec.dequeueInputBuffer(0);
                 if(i<0){inputBusy++;return false;}
                 ByteBuffer buffer=codec.getInputBuffer(i);
                 if(buffer==null||buffer.capacity()<data.length)throw new IllegalStateException("Кадр больше буфера");
                 buffer.clear();buffer.put(data);codec.queueInputBuffer(i,0,data.length,pts,0);return true;
             });
-            drain();
+            if(clock.started(System.nanoTime()))drain();
         }
         private void drain(){
             for(int n=0;n<8;n++){

@@ -17,7 +17,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     private final Runnable started;
     private final PlayoutClock clock;
     private final PcmPlayoutQueue pcmQueue=new PcmPlayoutQueue();
-    private final EncodedInputQueue encoded=new EncodedInputQueue(64*1024,32);
+    private final EncodedInputQueue encoded=new EncodedInputQueue(64*1024,64);
     private final AudioManager manager;
     private final AudioFocusRequest focus;
     private boolean ownsFocus;
@@ -55,11 +55,9 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
                 MediaFormat format=aacFormat();
                 String decoder=new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format);
                 if(decoder==null)throw new IOException("Нет AAC-LC декодера");
-                codec=MediaCodec.createByCodecName(decoder);codec.configure(format,null,null,0);codec.start();codecStarts++;
+                codec=MediaCodec.createByCodecName(decoder);codec.configure(format,null,null,0);codec.start();codecStarts++;clock.decoderReady(true,System.nanoTime());
             }
-            pump();
             if(!encoded.offer(raw,ptsUs)){dropped++;return;}
-            pump();
         }catch(Exception e){closePipeline();throw new IllegalStateException("AAC: "+e.getMessage(),e);}
     }
     private void createOutput(MediaFormat output){
@@ -99,8 +97,9 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
     void pump(){
         pumpPcm();
         if(codec==null)return;
-        drain();
+        if(clock.started(System.nanoTime()))drain();
         encoded.pump(16,(raw,pts)->{
+            if(!clock.canSubmit(pts,System.nanoTime()))return false;
             int i=codec.dequeueInputBuffer(0);
             if(i<0){inputBusy++;return false;}
             ByteBuffer input=codec.getInputBuffer(i);
@@ -108,7 +107,7 @@ final class AacPlayer implements WfdDemux.Audio, AutoCloseable {
             input.clear();input.put(raw);codec.queueInputBuffer(i,0,raw.length,pts,0);
             return true;
         });
-        drain();
+        if(clock.started(System.nanoTime()))drain();
         pumpPcm();
     }
     private void drain(){

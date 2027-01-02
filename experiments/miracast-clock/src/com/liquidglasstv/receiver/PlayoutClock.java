@@ -5,21 +5,44 @@ final class PlayoutClock {
     // 33-bit MPEG-TS 90 kHz PTS rollover, rounded to microseconds.
     static final long PERIOD_US=((1L<<33)*1_000_000L+45_000)/90_000;
     static final long LEAD_NS=160_000_000L, EARLY_LIMIT_NS=500_000_000L, LATE_LIMIT_NS=150_000_000L;
+    static final long STARTUP_LIMIT_NS=1_000_000_000L, INPUT_LEAD_NS=350_000_000L;
     static final long INVALID=Long.MIN_VALUE;
-    private boolean armed;
-    private long firstPtsUs, firstNs;
+    private final boolean audioExpected;
+    private boolean observed,armed,videoReady,audioReady;
+    private long firstPtsUs,observedNs,firstNs;
 
+    PlayoutClock(boolean audioExpected){this.audioExpected=audioExpected;}
     void observe(long ptsUs,long nowNs){
-        if(!armed&&ptsUs>=0){firstPtsUs=ptsUs;firstNs=nowNs;armed=true;}
+        if(!observed&&ptsUs>=0){firstPtsUs=ptsUs;observedNs=nowNs;observed=true;}
     }
-    long target(long ptsUs,long nowNs){
-        if(!armed||ptsUs<0)return INVALID;
+    void decoderReady(boolean audio,long nowNs){
+        if(audio)audioReady=true;else videoReady=true;
+        started(nowNs);
+    }
+    boolean started(long nowNs){
+        if(!armed&&observed&&((videoReady&&(!audioExpected||audioReady))||nowNs-observedNs>=STARTUP_LIMIT_NS)){
+            // Wait only once for the selected codecs, but never shift the clock
+            // by more than one second even if codec initialization takes longer.
+            firstNs=observedNs+Math.min(STARTUP_LIMIT_NS,Math.max(0,nowNs-observedNs));armed=true;
+        }
+        return armed;
+    }
+    private long delta(long ptsUs,long nowNs){
         long elapsedUs=(nowNs-firstNs)/1000;
-        // The two PES tracks may start on opposite sides of a 33-bit wrap. Select
-        // the epoch nearest elapsed media time, not the independent per-PID epoch.
+        // Independent PES tracks can start on opposite sides of the 33-bit wrap.
         long residual=Math.floorMod(Math.floorMod(ptsUs,PERIOD_US)
             -Math.floorMod(firstPtsUs,PERIOD_US)-Math.floorMod(elapsedUs,PERIOD_US)+PERIOD_US/2,PERIOD_US)-PERIOD_US/2;
-        long deltaNs=LEAD_NS+residual*1000;
+        return LEAD_NS+residual*1000;
+    }
+    boolean canSubmit(long ptsUs,long nowNs){
+        // Before startup, feed codecs in their own bounded buffers to initialize.
+        // Afterwards retain future compressed inputs, instead of decoding them
+        // far ahead and then dropping a valid future decoded frame.
+        return ptsUs>=0&&(!started(nowNs)||delta(ptsUs,nowNs)<=INPUT_LEAD_NS);
+    }
+    long target(long ptsUs,long nowNs){
+        if(!started(nowNs)||ptsUs<0)return INVALID;
+        long deltaNs=delta(ptsUs,nowNs);
         if(deltaNs>EARLY_LIMIT_NS||deltaNs< -LATE_LIMIT_NS)return INVALID;
         return nowNs+deltaNs;
     }
