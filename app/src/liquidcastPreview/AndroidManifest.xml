@@ -3,5 +3,8 @@
     <activity android:name="com.liquidglasstv.launcher.liquidcast.pc.PcCastActivity"
       android:exported="false" android:screenOrientation="landscape"
       android:excludeFromRecents="true" android:finishOnTaskLaunch="true"/>
+    <activity android:name="com.liquidglasstv.launcher.liquidcast.pc.PhoneCastActivity"
+      android:exported="false" android:screenOrientation="landscape"
+      android:excludeFromRecents="true" android:finishOnTaskLaunch="true"/>
   </application>
 </manifest>

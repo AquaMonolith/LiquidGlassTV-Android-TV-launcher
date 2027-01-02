@@ -1,0 +1,10 @@
+# LiquidCast Phone LAN — development only
+
+Integrated debug preview from candidate a7b836dde765440a7b24688e67647636e4f0efb323095aff304e92badb62c382. Uses previous reviewed phone transport from 169675ef5abda8f1419418ffacfa0ad5ace90c6639a0c6e1ce0bc640c79e7791, with separate foreground PhoneCastActivity and native Android JPEG/PNG/MP4 rendering. It does not change the existing PC pinned-TLS adapter, PCM/AVC diagnostic pipeline, AirPlay/Miracast status, stable update or release flow.
+
+• In explicit `-PliquidCastPreview=true` debug build, open LiquidCast → Photos/videos by QR → Open QR test → Start. A 120s one-file QR links to the trusted HTTPS /cast-test page (not deployed by this change). Both devices must be on trusted home LAN; no VPN.
+• JS strips the fragment and encrypts locally using HKDF-SHA256/AES-256-GCM, with session/destination/origin authenticated. Only ciphertext traverses the LAN form POST. No media or key goes to the HTTPS host. No plaintext fallback.
+• Only JPEG/PNG up to 4 MiB or MP4 up to 8 MiB. Media remains private app-cache; Stop/Back removes file and socket, video playback ends on completion or after 120s. FLAG_SECURE protects the QR. Stale cache cleared on next launch.
+• A LAN attacker may deny service, spoof an HTTP response or learn traffic size/timing; QR possession grants one-file access. Trust the static HTTPS sender and browser. Display on TV is the evidence; browser response is not proof.
+• Never bypass browser mixed-content/private-network warnings. The physical iPhone Safari /cast-test path has not been verified. This is not mirroring, AirPlay or Miracast.
+• Host security tests cover one-use/replay, wrong secret, tamper, origin/destination/format limits and expiry. CI test-only origin is trusted by exact fixture certificate SPKI, with emulator NAT bridge preserving the real private URL. No production allowances are widened. Actual Chromium→Android test must pass independently; neither a Java sender nor a loopback test proves Safari compatibility. No APK, key or site is published by workflow.

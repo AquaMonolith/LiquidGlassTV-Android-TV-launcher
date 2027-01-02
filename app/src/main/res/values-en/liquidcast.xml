@@ -20,4 +20,6 @@
     <string name="liquidcast_pc_development">TLS test available. Physical LAN testing is still pending.</string>
     <string name="liquidcast_pc_action">Open PC test</string>
     <string name="liquidcast_pc_unavailable">A private Wi-Fi or Ethernet network without VPN is required for this test.</string>
+    <string name="liquidcast_phone_action">Open QR test</string>
+    <string name="liquidcast_phone_development">Experimental file transfer. Requires a test HTTPS sender; Safari not yet verified.</string>
 </resources>

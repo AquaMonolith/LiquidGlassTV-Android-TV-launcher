@@ -72,7 +72,7 @@ final class LiquidCastCenter {
                 Button open = new Button(context);
                 open.setId(View.generateViewId());
                 actions.add(open);
-                int action = mode == LiquidCastCapabilities.Mode.PC_FILES ? R.string.liquidcast_pc_action : R.string.liquidcast_open;
+                int action = mode == LiquidCastCapabilities.Mode.PC_FILES ? R.string.liquidcast_pc_action : mode == LiquidCastCapabilities.Mode.LOCAL_FILES ? R.string.liquidcast_phone_action : R.string.liquidcast_open;
                 open.setText(action);
                 open.setAllCaps(false);
                 open.setContentDescription(context.getString(title(mode)) + " · " + context.getString(action));
@@ -134,7 +134,7 @@ final class LiquidCastCenter {
     private static int status(LiquidCastCapabilities.Mode mode, LiquidCastCapabilities.Status status) {
         switch (status) {
             case READY: return R.string.liquidcast_ready;
-            case DEVELOPMENT_AVAILABLE: return R.string.liquidcast_pc_development;
+            case DEVELOPMENT_AVAILABLE: return mode == LiquidCastCapabilities.Mode.LOCAL_FILES ? R.string.liquidcast_phone_development : R.string.liquidcast_pc_development;
             case NO_WIFI_DIRECT: return R.string.liquidcast_miracast_unavailable;
             case NOT_INTEGRATED: return mode == LiquidCastCapabilities.Mode.PC_FILES ? R.string.liquidcast_pc_unavailable : R.string.liquidcast_files_unconnected;
             default:

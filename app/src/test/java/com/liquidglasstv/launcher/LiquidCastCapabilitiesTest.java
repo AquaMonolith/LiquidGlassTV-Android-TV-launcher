@@ -40,7 +40,7 @@ public class LiquidCastCapabilitiesTest {
         adapters.put(LiquidCastCapabilities.Mode.LOCAL_FILES, files);
         LiquidCastCapabilities c = new LiquidCastCapabilities(false, adapters);
         adapters.clear(); // registry copied, not a mutable external capability list
-        assertEquals(LiquidCastCapabilities.Status.READY, c.status(LiquidCastCapabilities.Mode.LOCAL_FILES));
+        assertEquals(LiquidCastCapabilities.Status.DEVELOPMENT_AVAILABLE, c.status(LiquidCastCapabilities.Mode.LOCAL_FILES));
         assertFalse(c.open(LiquidCastCapabilities.Mode.AIRPLAY));
         files.ready = false;
         assertFalse(c.open(LiquidCastCapabilities.Mode.LOCAL_FILES));

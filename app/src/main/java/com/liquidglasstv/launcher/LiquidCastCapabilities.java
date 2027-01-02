@@ -14,7 +14,7 @@ final class LiquidCastCapabilities {
 
     interface Receiver {
         /** True only when this adapter can open its own session UI on this device.
-         * Native mode READY still requires verified reception; PC_FILES is always
+         * Native mode READY still requires verified reception; PC_FILES and LOCAL_FILES are always
          * DEVELOPMENT_AVAILABLE, never native protocol readiness. */
         boolean isReady();
         /** Opens this adapter's own in-app session UI and returns whether it actually opened. */
@@ -39,7 +39,7 @@ final class LiquidCastCapabilities {
         if (receiver == null) return mode == Mode.LOCAL_FILES || mode == Mode.PC_FILES ? Status.NOT_INTEGRATED : Status.NOT_VERIFIED;
         try {
             if (!receiver.isReady()) return Status.NOT_VERIFIED;
-            return mode == Mode.PC_FILES ? Status.DEVELOPMENT_AVAILABLE : Status.READY;
+            return mode == Mode.PC_FILES || mode == Mode.LOCAL_FILES ? Status.DEVELOPMENT_AVAILABLE : Status.READY;
         } catch (RuntimeException inaccessible) {
             return Status.NOT_VERIFIED;
         }
