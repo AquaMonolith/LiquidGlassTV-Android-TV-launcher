@@ -28,7 +28,7 @@ input,button { display: block; width: 100%; max-width: 100%; min-width: 0; font:
 input[type=file] { min-height: 48px; padding: 7px; border: 1px solid #a6d9fc4a; color: var(--text); background: #101c2d; font-size: 13px; }
 input[type=file]::file-selector-button { min-height: 34px; margin: 0 7px 0 0; padding: 4px 10px; color: var(--text); background: #354e6a; border: 0; border-radius: 8px; font: inherit; font-weight: 650; }
 button { min-height: 48px; padding: 10px 12px; border: 1px solid #acd9fc66; background: #a6d9fc; color: #132d45; font-weight: 740; cursor: pointer; }
-#send { background: #ccecff; color: #122a42; }
+#send:not(:disabled) { background: #ccecff; color: #122a42; }
 button:disabled,input:disabled { background: #283a50; color: #b1c2d5; border-color: #b4cbe229; cursor: default; opacity: 1; }
 input:disabled::file-selector-button { background: #3a4b60; color: #b1c2d5; }
 button:focus-visible,input:focus-visible,summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
@@ -43,7 +43,7 @@ details[open] summary::after { content: "−"; }
 .help-body p + p { margin-top: 10px; }
 footer { margin-top: 22px; text-align: center; color: #9fb6cb; font-size: 12px; }
 @supports selector(:has(*)) {
-  .step:has(input:not(:disabled)) .number,.step:has(button:not(:disabled)) .number { background: #a6d9fc; color: #172d43; border-color: #ccecff; }
+  .step:has(input[type=file]:not(:disabled)) .number,.step:has(button:not(:disabled)) .number { background: #a6d9fc; color: #172d43; border-color: #ccecff; }
 }
 @media (max-width: 340px) {
   main { padding-left: 12px; padding-right: 12px; }
