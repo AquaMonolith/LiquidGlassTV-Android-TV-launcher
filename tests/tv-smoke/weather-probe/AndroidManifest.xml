@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.liquidglasstv.weatherprobe">
+    <application android:label="Weather geometry test fixture" android:debuggable="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name="com.liquidglasstv.launcher.WeatherProbeActivity"
+            android:exported="false" />
+    </application>
+    <instrumentation android:name="com.liquidglasstv.launcher.WeatherProbeInstrumentation"
+        android:targetPackage="com.liquidglasstv.weatherprobe" />
+</manifest>
