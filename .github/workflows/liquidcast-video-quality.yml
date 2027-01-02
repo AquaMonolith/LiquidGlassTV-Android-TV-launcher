@@ -8,9 +8,14 @@ jobs:
   preview:
     if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
     runs-on: ubuntu-latest
-    timeout-minutes: 24
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [tv_1080p, tv_4k]
     env:
       ANDROID_SERIAL: emulator-5554
+      DEVICE_PROFILE: ${{ matrix.profile }}
     steps:
       - uses: actions/checkout@v4
         env:
@@ -25,14 +30,30 @@ jobs:
         with:
           packages: 'platform-tools'
           log-accepted-android-sdk-licenses: 'false'
+      - name: Check official AVD hardware profile availability
+        id: profile
+        run: |
+          set -euo pipefail
+          devices=$(avdmanager list device)
+          echo "$devices" | grep -Ei 'TV|television' || true
+          if grep -Fq "\"$DEVICE_PROFILE\"" <<< "$devices"; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$DEVICE_PROFILE" == tv_4k ]]; then
+            echo 'LGT_VIDEO_SKIP_AVD profile=tv_4k reason=no_official_4K_hardware_profile'
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Required 1080p hardware profile unavailable' >&2; exit 1
+          fi
       - name: Build exact preview and separate synthetic video runtime fixture
+        if: steps.profile.outputs.available == 'true'
         run: |
           set -euo pipefail
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
           SRC=app/src/liquidcastPreview/java/com/liquidglasstv/launcher/liquidcast/miracast
           mkdir -p "$RUNNER_TEMP/profiles"
-          javac -source 8 -target 8 -d "$RUNNER_TEMP/profiles" "$SRC/VideoProfile.java" tests/liquidcast-miracast/VideoProfileTest.java
+          javac -source 8 -target 8 -d "$RUNNER_TEMP/profiles" "$SRC/VideoProfile.java" "$SRC/AvcAccessUnit.java" tests/liquidcast-miracast/VideoProfileTest.java tests/liquidcast-miracast/AvcAccessUnitTest.java
           java -cp "$RUNNER_TEMP/profiles" com.liquidglasstv.launcher.liquidcast.miracast.VideoProfileTest
+          java -cp "$RUNNER_TEMP/profiles" com.liquidglasstv.launcher.liquidcast.miracast.AvcAccessUnitTest
           ./gradlew :app:assembleDebug :app:testDebugUnitTest -PliquidCastPreview=true --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/preview.apk"
           python3 -m venv "$RUNNER_TEMP/video-python"
@@ -57,6 +78,7 @@ jobs:
           print('PASS target code/resources unchanged; synthetic fixtures isolated in instrumentation APK')
           PY
       - name: Start official disposable TV14
+        if: steps.profile.outputs.available == 'true'
         run: |
           set -euo pipefail
           test -e /dev/kvm
@@ -69,11 +91,7 @@ jobs:
           unset ANDROID_SDK_HOME
           mkdir -p "$ANDROID_AVD_HOME"
           AVD_DIR="$ANDROID_AVD_HOME/liquidcast-profile.avd"
-          DEVICE_ARGS=()
-          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then
-            DEVICE_ARGS=(--device tv_1080p)
-          fi
-          printf 'no\n' | avdmanager create avd --force --name liquidcast-profile --path "$AVD_DIR" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          printf 'no\n' | avdmanager create avd --force --name liquidcast-profile --path "$AVD_DIR" --package "$IMAGE" --device "$DEVICE_PROFILE"
           test -s "$AVD_DIR/config.ini"
           if ! test -s "$ANDROID_AVD_HOME/liquidcast-profile.ini"; then
             printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/liquidcast-profile.ini"
@@ -92,6 +110,7 @@ jobs:
           grep -Fq 'android.software.leanback' <<< "${features:-}"
           adb shell wm dismiss-keyguard || true
       - name: Decode exact common high-resolution offers through actual target decoder
+        if: steps.profile.outputs.available == 'true'
         run: |
           set -euo pipefail
           test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
@@ -101,5 +120,5 @@ jobs:
           grep -F 'LGT_HIGHRES_PASS' "$RUNNER_TEMP/video-runtime.txt"
           grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/video-runtime.txt"
       - name: Stop disposable emulator; no APK uploaded
-        if: always()
+        if: always() && steps.profile.outputs.available == 'true'
         run: timeout 10 adb emu kill || true

@@ -187,7 +187,7 @@ public final class RuntimeVideo extends Instrumentation {
         Map<Long,Long> rendered=Collections.synchronizedMap(new TreeMap<>());
         Set<Long> wanted=new HashSet<>();for(Frame f:frames)wanted.add(f.pts);
         AtomicInteger callbackOther=new AtomicInteger();
-        int submitted=0,outputW=0,outputH=0,detail=0,scheduled=0,dropped=0,starts=0;
+        int submitted=0,outputW=0,outputH=0,detail=0,scheduled=0,dropped=0,starts=0,invalid=0,busy=0;
         double lowerFps=0;long startedNs=0,firstTime=0,lastTime=0;
         String codecName="unknown";
         try{
@@ -212,7 +212,7 @@ public final class RuntimeVideo extends Instrumentation {
                 Thread.sleep(4);
             }
             Thread.sleep(200);
-            scheduled=val(decoder,"rendered");dropped=val(decoder,"dropped");starts=val(decoder,"codecStarts");
+            scheduled=val(decoder,"rendered");dropped=val(decoder,"dropped");starts=val(decoder,"codecStarts");invalid=val(decoder,"invalidTargets");busy=val(decoder,"inputBusy");
             MediaCodec current=(MediaCodec)get(decoder,"codec");require(current!=null&&current==codec,"decoder reset");
             MediaFormat f=current.getOutputFormat();
             outputW=crop(f,"crop-left","crop-right",MediaFormat.KEY_WIDTH);outputH=crop(f,"crop-top","crop-bottom",MediaFormat.KEY_HEIGHT);
@@ -222,11 +222,11 @@ public final class RuntimeVideo extends Instrumentation {
                     if(lastTime>firstTime)lowerFps=(rendered.size()-1)*1_000_000_000.0/(lastTime-firstTime);
                 }
             }
-            report(String.format(Locale.ROOT,"LGT_VIDEO_DECODE profile=%s codec=%s output=%dx%d source=%d submitted=%d scheduled=%d dropped=%d starts=%d frame_callbacks=%d observed_lower_fps=%.2f",label,codecName,outputW,outputH,expected,submitted,scheduled,dropped,starts,rendered.size(),lowerFps));
+            report(String.format(Locale.ROOT,"LGT_VIDEO_DECODE profile=%s codec=%s output=%dx%d source=%d submitted=%d scheduled=%d dropped=%d starts=%d invalid_targets=%d input_busy=%d realtime_hints=%s low_latency_hint=%s frame_callbacks=%d observed_lower_fps=%.2f",label,codecName,outputW,outputH,expected,submitted,scheduled,dropped,starts,invalid,busy,get(decoder,"realtimeHints"),get(decoder,"lowLatencyHint"),rendered.size(),lowerFps));
             require(outputW==w&&outputH==h,"actual decoder output "+outputW+"x"+outputH+" instead of "+w+"x"+h);
             detail=pixelEvidence(renderSurface,w,h,handler);
-            report(String.format(Locale.ROOT,"LGT_VIDEO_METRICS profile=%s sdk_hw=%s codec=%s output=%dx%d source=%d submitted=%d scheduled=%d dropped=%d starts=%d frame_callbacks=%d other_callbacks=%d observed_lower_fps=%.2f actual_span_ms=%d detail_transitions=%d",
-                    label,sdkSupported(profile,true),codecName,outputW,outputH,expected,submitted,scheduled,dropped,starts,rendered.size(),callbackOther.get(),lowerFps,(lastTime-firstTime)/1_000_000,detail));
+            report(String.format(Locale.ROOT,"LGT_VIDEO_METRICS profile=%s sdk_hw=%s codec=%s output=%dx%d source=%d submitted=%d scheduled=%d dropped=%d starts=%d invalid_targets=%d input_busy=%d realtime_hints=%s low_latency_hint=%s frame_callbacks=%d other_callbacks=%d observed_lower_fps=%.2f actual_span_ms=%d detail_transitions=%d",
+                    label,sdkSupported(profile,true),codecName,outputW,outputH,expected,submitted,scheduled,dropped,starts,invalid,busy,get(decoder,"realtimeHints"),get(decoder,"lowLatencyHint"),rendered.size(),callbackOther.get(),lowerFps,(lastTime-firstTime)/1_000_000,detail));
             require(submitted==expected&&scheduled==expected&&dropped==0&&starts==1,"actual target scheduling loss/reset");
             // Android may omit render callbacks under contention. Require enough real observations
             // to substantiate smoothness; do not treat scheduled release count as rendered proof.

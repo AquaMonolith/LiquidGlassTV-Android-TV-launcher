@@ -10,3 +10,11 @@ This is a test of the existing target `WfdDemux` and `VideoDecoder` classes, not
 * No confidential material, audio, external network traffic, receiver service, user package installation, production release, test APK publication, or production signing key is needed. A private GitHub Actions runner creates and discards both APKs and its ephemeral test signer.
 
 CI only runs on `prototype/liquidcast-video-quality-rounds`. A successful local high-resolution run would establish this synthetic decode path under its exact emulator conditions, not a guarantee of native 4K casting or loss-free audiovisual playback on a Xiaomi.
+
+## Round 7 — codec configuration and copy reduction
+
+The follow-up retains the same frame and pixel gates. On Android API 29+ an exact-format, non-secure/non-tunneled hardware accelerated decoder is preferred where the SDK reports one; otherwise use the standard exact-format selector. Frame rate is explicit, operating-rate/realtime priority are hints, and low-latency is requested only if the decoder declares the API 30 feature. A single fallback re-creates the **unstarted** codec with the same exact format if optional hints are rejected. No performance is inferred from those hints.
+
+AVC scanning inspects headers without copying large slice NALs (only bounded SPS/PPS copies). The host test exercises a 1 MB IDR and exact CSD bytes. Visible output crop must match the negotiated profile exactly; coded dimensions may include bounded alignment padding, never an unexplained smaller or stretched frame.
+
+CI runs the same proof on the official TV1080p hardware profile and additionally on the official TV4K profile **only if avdmanager lists it**. Each actual mode is read from Display.Mode, not fabricated via wm override. Unsupported or unavailable UHD is printed as a skip. The full actual decode status remains separate from the SDK report and from stable release readiness.

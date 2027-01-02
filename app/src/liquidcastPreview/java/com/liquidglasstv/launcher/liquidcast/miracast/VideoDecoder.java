@@ -4,41 +4,39 @@ import android.media.*;
 import android.view.Surface;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.*;
 
 final class VideoDecoder implements WfdDemux.Video{
         final Surface surface;final PlayoutClock clock;final Runnable started;final VideoProfile profile;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped,inputBusy,codecStarts,invalidTargets;
+        boolean realtimeHints,lowLatencyHint;
         final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
         private int primedOutput=-1;private long primedPts;
         final java.util.concurrent.atomic.AtomicInteger actualRenderSamples=new java.util.concurrent.atomic.AtomicInteger();
         final java.util.concurrent.atomic.AtomicLong maxVideoClockErrorNs=new java.util.concurrent.atomic.AtomicLong();
         final EncodedInputQueue encoded=new EncodedInputQueue(2*WfdDemux.MAX_PES,48);
         VideoDecoder(Surface surface,PlayoutClock clock,Runnable started,VideoProfile profile){this.surface=surface;this.clock=clock;this.started=started;this.profile=profile;}
-        private List<byte[]> units(byte[] a){
-            List<byte[]> out=new ArrayList<>();int start=-1,startCode=0;
-            for(int i=0;i+3<a.length;i++){
-                int length=a[i]==0&&a[i+1]==0&&a[i+2]==1?3:(a[i]==0&&a[i+1]==0&&a[i+2]==0&&a[i+3]==1?4:0);
-                if(length==0)continue;
-                if(start>=0&&i>start+startCode)out.add(Arrays.copyOfRange(a,start+startCode,i));
-                start=i;startCode=length;i+=length-1;
-            }
-            if(start>=0&&a.length>start+startCode)out.add(Arrays.copyOfRange(a,start+startCode,a.length));return out;
-        }
-        private byte[] csd(byte[] nal){byte[] a=new byte[nal.length+4];a[3]=1;System.arraycopy(nal,0,a,4,nal.length);return a;}
         @Override public void accessUnit(byte[] data,long pts){
-            boolean key=false;
-            for(byte[] nal:units(data)){if(nal.length==0)continue;int type=nal[0]&31;if(type==7&&nal.length<4096)sps=csd(nal);else if(type==8&&nal.length<4096)pps=csd(nal);else if(type==5)key=true;}
-            if(awaitKey&&!key)return;
+            AvcAccessUnit.Scan nal=AvcAccessUnit.scan(data);
+            if(nal.sps!=null)sps=nal.sps;if(nal.pps!=null)pps=nal.pps;
+            if(awaitKey&&!nal.key)return;
             try{
                 if(codec==null){
                     if(sps==null||pps==null||!surface.isValid())return;
                     clock.observe(pts,System.nanoTime());
-                    MediaFormat format=MediaFormat.createVideoFormat("video/avc",profile.width,profile.height);
-                    format.setByteBuffer("csd-0",ByteBuffer.wrap(sps));format.setByteBuffer("csd-1",ByteBuffer.wrap(pps));
-                    format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,WfdDemux.MAX_PES);
+                    MediaFormat base=VideoCodecConfiguration.format(profile,sps,pps,false,false);
                     MediaCodecList list=new MediaCodecList(MediaCodecList.REGULAR_CODECS);
-                    String name=list.findDecoderForFormat(format);if(name==null)throw new IOException("Нет AVC-декодера 720p");
-                    codec=MediaCodec.createByCodecName(name);codec.configure(format,surface,null,0);codec.start();codecStarts++;
+                    String name=VideoCodecConfiguration.decoder(list,base);if(name==null)throw new IOException("No AVC decoder for "+profile);
+                    codec=MediaCodec.createByCodecName(name);
+                    lowLatencyHint=VideoCodecConfiguration.lowLatency(codec.getCodecInfo());realtimeHints=true;
+                    try{codec.configure(VideoCodecConfiguration.format(profile,sps,pps,true,lowLatencyHint),surface,null,0);}
+                    catch(RuntimeException unsupportedHints){
+                        // Some vendor components reject optional real-time hints. Re-create the
+                        // unstarted codec once, with the same exact mode and no optional hints.
+                        try{codec.release();}finally{codec=null;}
+                        if(!surface.isValid())throw unsupportedHints;
+                        realtimeHints=false;lowLatencyHint=false;
+                        codec=MediaCodec.createByCodecName(name);codec.configure(base,surface,null,0);
+                    }
+                    codec.start();codecStarts++;
                     codec.setOnFrameRenderedListener((owner,presentationTimeUs,nanoTime)->{
                         long e=clock.presentationErrorNs(presentationTimeUs,nanoTime);
                         if(e!=PlayoutClock.INVALID){actualRenderSamples.incrementAndGet();maxVideoClockErrorNs.accumulateAndGet(Math.abs(e),Math::max);}
@@ -77,7 +75,7 @@ final class VideoDecoder implements WfdDemux.Video{
                 int output=codec.dequeueOutputBuffer(info,0);
                 if(output==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
                     MediaFormat f=codec.getOutputFormat();
-                    if(f.getInteger(MediaFormat.KEY_WIDTH)>profile.width||f.getInteger(MediaFormat.KEY_HEIGHT)>profile.height)throw new IllegalStateException("Неразрешённое разрешение");
+                    VideoCodecConfiguration.validateOutput(f,profile);
                     continue;
                 }
                 if(output<0)break;
