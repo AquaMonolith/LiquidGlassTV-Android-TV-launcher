@@ -1,0 +1,218 @@
+name: Embedded LiquidCast release and browser QA
+on:
+  push:
+    branches: [feature/liquidcast-embedded-qr]
+permissions:
+  contents: read
+jobs:
+  phone-lan:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Generate original media and verify protocol security
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/phone-python"
+          source "$RUNNER_TEMP/phone-python/bin/activate"
+          pip install --quiet 'Pillow==11.3.0' 'pillow-heif==1.1.0' 'cryptography==44.0.3' 'playwright==1.51.0'
+          playwright install chromium --with-deps
+          if ! command -v ffmpeg; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          TEST=experiments/liquidcast-phone
+          mkdir -p "$TEST/build"
+          python3 - <<'PY'
+          from PIL import Image,ImageDraw
+          import pillow_heif
+          pillow_heif.register_heif_opener()
+          im=Image.new('RGB',(320,180),(20,30,50))
+          ImageDraw.Draw(im).rectangle((25,30,295,150),fill=(104,160,215))
+          im.save('experiments/liquidcast-phone/build/fixture.png')
+          im.save('experiments/liquidcast-phone/build/fixture.jpg',quality=95,subsampling=0)
+          im.save('experiments/liquidcast-phone/build/fixture.heic',format='HEIF',quality=95)
+          PY
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=royalblue:s=320x180:r=25 -f lavfi -i sine=frequency=997:sample_rate=48000 -af volume=0.1 -t 8 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "$TEST/build/fixture.mp4"
+          ffmpeg -hide_banner -loglevel error -y -i "$TEST/build/fixture.mp4" -c copy -f mov -movflags +faststart "$TEST/build/fixture.mov"
+          ffprobe -v error -show_entries format_tags=major_brand -of default=nw=1 "$TEST/build/fixture.mov" | grep -F 'qt  '
+          SRC=app/src/main/java/com/liquidglasstv/launcher/liquidcast/pc
+          javac -d "$TEST/build" "$SRC/CastProtocol.java" "$SRC/PhoneMediaKind.java" "$SRC/PhoneCastProtocol.java" "$TEST/test/PhoneFixture.java"
+          python3 "$TEST/test/phone_check.py"
+          node "$TEST/test/media_kind_node.mjs"
+      - name: Build normal release and verify the embedded nonexported Activity
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease :app:testDebugUnitTest :app:lintDebug --no-daemon
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/release-manifest.txt"
+          python3 tests/tv-smoke/verify-cast-manifest.py "$RUNNER_TEMP/release-manifest.txt"
+          node --test tests/*.test.cjs
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          issues=ET.parse("app/build/reports/lint-results-debug.xml").getroot().findall("issue")
+          errors=[x for x in issues if x.get("severity") in ("Fatal","Error")]
+          for x in errors: print(x.get("id"),x.get("message"))
+          print("Android Lint",len(errors),"errors")
+          assert not errors
+          PY
+      - name: Stage disposable browser integration instrumentation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/liquidglasstv/launcher/liquidcast/pc/PhoneCastProtocol.java')
+          s=p.read_text();old='https://studio-preview-production-67765e7d.up.railway.app/cast-test-v2'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'https://localhost:18443/cast-test-v2'))
+          p=Path('app/build.gradle');s=p.read_text();old="versionName '0.14.1'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,old+"\n        testInstrumentationRunner 'com.liquidglasstv.launcher.test.BrowserRuntimeSmoke'"))
+          PY
+          mkdir -p app/src/androidTest/java/com/liquidglasstv/launcher/test app/src/androidTest/assets
+          cp experiments/liquidcast-phone/test/BrowserRuntimeSmoke.java app/src/androidTest/java/com/liquidglasstv/launcher/test/
+          cp experiments/liquidcast-phone/build/fixture.png experiments/liquidcast-phone/build/fixture.mp4 experiments/liquidcast-phone/build/fixture.heic experiments/liquidcast-phone/build/fixture.mov app/src/androidTest/assets/
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+          # Never publish this fixture-origin APK. All changes remain in the CI workspace.
+      - name: Start official Android TV API34 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE='system-images;android-34;android-tv;x86'
+          sdkmanager --install emulator "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/phone-tv"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD="$ANDROID_AVD_HOME/phone-tv.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then DEVICE_ARGS=(--device tv_1080p); fi
+          printf 'no\n' | avdmanager create avd --force --name phone-tv --path "$AVD" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/phone-tv.ini"; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD" > "$ANDROID_AVD_HOME/phone-tv.ini"; fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone-tv -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 300 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+          adb shell pm list features | grep 'android.software.leanback'
+          adb shell wm dismiss-keyguard || true
+      - name: Actual Chromium mobile -> Android TV private receiver
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/phone-python/bin/activate"
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          timeout 480 adb shell am instrument -w -r com.liquidglasstv.launcher.test/com.liquidglasstv.launcher.test.BrowserRuntimeSmoke > "$RUNNER_TEMP/instrumentation.txt" 2>&1 &
+          INSTRUMENT=$!
+          set +e
+          python3 experiments/liquidcast-phone/test/browser_android.py | tee "$RUNNER_TEMP/browser.txt"
+          BROWSER=${PIPESTATUS[0]}
+          wait "$INSTRUMENT"; ANDROID=$?
+          set -e
+          cat "$RUNNER_TEMP/instrumentation.txt"
+          test "$BROWSER" = 0
+          test "$ANDROID" = 0
+          grep -F 'PHONE_BROWSER_ANDROID_PASS checks=10' "$RUNNER_TEMP/instrumentation.txt"
+          grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/instrumentation.txt"
+      - name: Stop disposable emulator and clean fixture data, no artifact upload
+        if: always()
+        run: |
+          timeout 10 adb shell am force-stop com.liquidglasstv.launcher || true
+          timeout 10 adb emu kill || true
+
+  release-tv-dpad:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 30, 34]
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Build and verify ephemeral-signed release without any preview flags
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease --no-daemon
+          TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/release-manifest.txt"
+          python3 tests/tv-smoke/verify-cast-manifest.py "$RUNNER_TEMP/release-manifest.txt"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/cast-test-only.jks" -storepass android -keypass android -alias candidate -keyalg RSA -keysize 2048 -validity 10 -dname "CN=LiquidCast disposable CI candidate"
+          "$TOOLS/zipalign" -f 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/cast-test-only.jks" --ks-key-alias candidate --ks-pass pass:android --key-pass pass:android --out "$RUNNER_TEMP/candidate.apk" "$RUNNER_TEMP/aligned.apk"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/candidate.apk"
+          rm -f "$RUNNER_TEMP/cast-test-only.jks"
+          bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/probe" tests/tv-smoke/probe
+      - name: Start official Android TV emulator
+        env:
+          TV_API: ${{ matrix.api }}
+        run: |
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE="system-images;android-${TV_API};android-tv;x86"
+          sdkmanager --install "emulator" "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-tv-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_DIR="$ANDROID_AVD_HOME/liquidglass-tv.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep -q '"tv_1080p"'; then
+            DEVICE_ARGS=(--device tv_1080p)
+          fi
+          printf 'no\n' | avdmanager create avd --force --name liquidglass-tv --path "$AVD_DIR" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD_DIR/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/liquidglass-tv.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$AVD_DIR" "$TV_API" > "$ANDROID_AVD_HOME/liquidglass-tv.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx liquidglass-tv
+          adb kill-server || true
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd liquidglass-tv -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb shell wm dismiss-keyguard || true
+          adb shell wm size
+          adb shell wm density
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$TV_API"
+          # Never override the TV's native resolution/density or disable SystemUI/stock launcher.
+      - name: Verify actual Control Center D-pad and Back on signed candidate
+        run: |
+          set -euo pipefail
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          python3 tests/tv-smoke/embedded_cast_smoke.py "$RUNNER_TEMP/candidate.apk" "$RUNNER_TEMP/probe/fixture.apk"
+      - name: Clean test artifacts and emulator
+        if: always()
+        run: |
+          timeout 10 adb shell am force-stop com.liquidglasstv.launcher || true
+          timeout 10 adb emu kill || true
+          rm -f "$RUNNER_TEMP/candidate.apk" "$RUNNER_TEMP/aligned.apk" "$RUNNER_TEMP/cast-test-only.jks"

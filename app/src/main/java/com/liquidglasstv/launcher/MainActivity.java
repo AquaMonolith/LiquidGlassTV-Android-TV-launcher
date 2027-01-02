@@ -34,8 +34,6 @@ import android.media.AudioManager;
 import android.media.MediaRouter;
 import android.net.ConnectivityManager;
 import android.net.Uri;
-import android.net.wifi.p2p.WifiP2pConfig;
-import android.net.wifi.p2p.WifiP2pManager;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -915,79 +913,6 @@ public class MainActivity extends Activity {
     }
 
     
-    @android.annotation.SuppressLint("MissingPermission")
-    private void resetMiracastP2p() {
-        if (!DeviceQuirks.hasWifiDirect(this)) {
-            GlassToast.makeText(this, getString(R.string.lgt_009), Toast.LENGTH_LONG).show();
-            return;
-        }
-        String perm = DeviceQuirks.wifiDirectRuntimePermission();
-        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{perm}, 4242);
-            return;
-        }
-        try {
-            final WifiP2pManager mgr = (WifiP2pManager) getSystemService(Context.WIFI_P2P_SERVICE);
-            if (mgr == null) {
-                GlassToast.makeText(this, getString(R.string.lgt_010), Toast.LENGTH_LONG).show();
-                return;
-            }
-            final WifiP2pManager.Channel ch = mgr.initialize(this, getMainLooper(), null);
-            if (ch == null) {
-                GlassToast.makeText(this, getString(R.string.lgt_011), Toast.LENGTH_LONG).show();
-                return;
-            }
-            mgr.removeGroup(ch, new WifiP2pManager.ActionListener() {
-                @Override public void onSuccess() {
-                    WifiP2pManager.ActionListener createListener = new WifiP2pManager.ActionListener() {
-                        @Override public void onSuccess() {
-                            GlassToast.makeText(MainActivity.this,
-                                    getString(R.string.lgt_012),
-                                    Toast.LENGTH_LONG).show();
-                            try {
-                                Intent r = new Intent();
-                                r.setComponent(new ComponentName("top.jast.miracastreceiver",
-                                        "top.jast.miracastreceiver.ui.MainActivity"));
-                                r.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                                startActivity(r);
-                            } catch (Exception ignored) {
-                            }
-                        }
-                        @Override public void onFailure(int reason) {
-                            GlassToast.makeText(MainActivity.this,
-                                    getString(R.string.lgt_013)
-                                            + " (" + reason + ")", Toast.LENGTH_LONG).show();
-                        }
-                    };
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        mgr.createGroup(ch, buildP2pConfig29(), createListener);
-                    } else {
-                        // До Android 10 createGroup с конфигурацией недоступен: создаём группу без заданной частоты.
-                        mgr.createGroup(ch, createListener);
-                    }
-                }
-                @Override public void onFailure(int reason) {
-                    GlassToast.makeText(MainActivity.this,
-                            getString(R.string.lgt_014)
-                                    + " (" + reason + ")", Toast.LENGTH_LONG).show();
-                }
-            });
-        } catch (Exception e) {
-            android.util.Log.e("LGT_P2P", "resetMiracastP2p failed", e);
-            GlassToast.makeText(this, getString(R.string.lgt_015) + ": " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
-    @android.annotation.TargetApi(29)
-    private static WifiP2pConfig buildP2pConfig29() {
-        return new WifiP2pConfig.Builder()
-                .setNetworkName("DIRECT-LGT")
-                .setPassphrase("liquidglass")
-                .setGroupOperatingFrequency(2437)
-                .build();
-    }
-
     private void migrateLegacyPrefs() {
         if (prefs.getBoolean(KEY_MIGRATED_LEGACY, false)) return;
         new Thread(new Runnable() {
@@ -4965,10 +4890,6 @@ public class MainActivity extends Activity {
             boolean wasOpen = hubOpen;
             if (hubDialog != null) hubDialog.dismiss();
             if (wasOpen) showControlCenter();
-        }
-        if (requestCode == 4242 && grantResults != null && grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            resetMiracastP2p();
         }
     }
 

@@ -1,6 +1,24 @@
 <resources>
     <string name="liquidcast_phone_title">LiquidCast · Phone receiver</string>
-    <string name="liquidcast_phone_intro">One JPEG/PNG up to 4 MiB or MP4 up to 8 MiB. Home network only; not screen mirroring or AirPlay.</string>
-    <string name="liquidcast_phone_start">Start QR test</string>
-    <string name="liquidcast_phone_waiting">120 seconds · one file. Scan QR only with your phone. The HTTPS page must already be deployed.</string>
+    <string name="liquidcast_phone_intro">Ready to connect</string>
+    <string name="liquidcast_phone_start">Show QR</string>
+    <string name="liquidcast_phone_waiting">120 seconds · Waiting for one file from your phone</string>
+    <string name="liquidcast_phone_screen_subtitle">Photos and videos from your phone</string>
+    <string name="liquidcast_phone_local">Local network</string>
+    <string name="liquidcast_phone_placeholder_title">Ready to connect</string>
+    <string name="liquidcast_phone_placeholder_hint">Select Show QR</string>
+    <string name="liquidcast_phone_preparing_title">Preparing connection…</string>
+    <string name="liquidcast_phone_steps">On the big screen</string>
+    <string name="liquidcast_phone_step_one">Connect your phone and TV to the same Wi-Fi network</string>
+    <string name="liquidcast_phone_step_two">Open the QR code in your phone camera</string>
+    <string name="liquidcast_phone_step_three">Choose and send a photo or video</string>
+    <string name="liquidcast_phone_privacy">No phone app to install · One-time QR code</string>
+    <string name="liquidcast_phone_info">Help</string>
+    <string name="liquidcast_phone_help">JPEG, PNG, HEIC and HEIF up to 4 MiB; MP4 and MOV up to 8 MiB. Playback depends on your TV codecs. The file is encrypted and sent over your local network. Never share the QR code. If your browser warns you, stop; do not disable its protections. Not AirPlay or screen mirroring.</string>
+    <string name="liquidcast_phone_qr_description">One-time connection QR code. Do not share it.</string>
+    <string name="liquidcast_phone_image_description">Received image</string>
+    <string name="liquidcast_phone_video_description">Received video</string>
+    <string name="liquidcast_title">LiquidCast</string>
+    <string name="liquidcast_phone_heif_unsupported">The TV decoder does not support this HEIC/HEIF.</string>
+    <string name="liquidcast_phone_mov_unsupported">The TV decoder does not support this MOV.</string>
 </resources>
