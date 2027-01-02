@@ -5,6 +5,7 @@ import android.media.session.PlaybackState;
 import android.os.SystemClock;
 
 import com.liquidglasstv.launcher.R;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -12,13 +13,14 @@ import java.util.Set;
 /** Manually started, memory-only media compatibility report. No media content or notification text. */
 public final class MediaDiagnostics {
     private static final long CAPTURE_MS = 180000L, RETAIN_MS = 600000L;
-    private static final Map<String, Observation> reports = new LinkedHashMap<>();
+    private static final Capture capture = new Capture();
     private static long startedAt = -1;
     private static boolean foreignOwnerObserved;
 
     private MediaDiagnostics() {}
 
     static final class Observation {
+        boolean selectedDuringCapture;
         boolean present, seen, activeSource, notificationSource, mediaKeySource, sameOpened;
         boolean displayPresent, displayMeaningful, displayGeneric, titlePresent, titleMeaningful, titleGeneric, meaningfulTitle;
         boolean callbackSeen, historySaved, positivePosition, zeroPosition, unknownPosition, durationPresent;
@@ -48,37 +50,91 @@ public final class MediaDiagnostics {
         }
     }
 
+    /** Eligible app observations are memory-only. A deselected package is erased, not hidden. */
+    static final class Capture {
+        final Map<String, Observation> reports = new LinkedHashMap<>();
+        private final Set<String> selectedNow = new HashSet<>();
+        boolean selectionChangedDuringCapture, selectionChangedAfterCapture;
+
+        void start(Set<String> selected) {
+            clear();
+            selectedNow.addAll(selected);
+            for (String pkg : selected) reports.put(pkg, new Observation());
+        }
+
+        void clear() {
+            reports.clear();
+            selectedNow.clear();
+            selectionChangedDuringCapture = false;
+            selectionChangedAfterCapture = false;
+        }
+
+        boolean reconcile(Set<String> selected, boolean collecting) {
+            if (selectedNow.equals(selected)) return false;
+            selectedNow.clear();
+            selectedNow.addAll(selected);
+            reports.keySet().retainAll(selected);
+            for (String pkg : selected) {
+                if (reports.containsKey(pkg)) continue;
+                if (collecting) {
+                    Observation observation = new Observation();
+                    observation.selectedDuringCapture = true;
+                    reports.put(pkg, observation);
+                }
+            }
+            if (collecting) selectionChangedDuringCapture = true;
+            else selectionChangedAfterCapture = true;
+            return true;
+        }
+    }
+
     public static void start(Context context) {
         clear();
-        Set<String> selected = MediaHistoryStore.selected(context);
-        for (String pkg : selected) reports.put(pkg, new Observation());
-        if (!reports.isEmpty()) startedAt = SystemClock.elapsedRealtime();
+        capture.start(MediaHistoryStore.selected(context));
+        if (!capture.reports.isEmpty()) startedAt = SystemClock.elapsedRealtime();
+    }
+
+    /** The user's history selection is authoritative immediately, including after collection. */
+    static void selectionChanged(Set<String> selected) {
+        long now = SystemClock.elapsedRealtime();
+        if (!hasReportAt(now)) return;
+        if (capture.reconcile(selected, now - startedAt <= CAPTURE_MS)) {
+            // The aggregate other-owner flag may reflect a previously selected app;
+            // reset it as well rather than presenting it against a different selection.
+            foreignOwnerObserved = false;
+        }
     }
 
     public static void clear() {
         startedAt = -1;
-        reports.clear();
+        capture.clear();
         foreignOwnerObserved = false;
     }
 
-    public static boolean hasReport() {
-        long now = SystemClock.elapsedRealtime();
+    private static boolean hasReportAt(long now) {
         if (startedAt >= 0 && now - startedAt > RETAIN_MS) clear();
         return startedAt >= 0;
     }
 
-    static boolean recording() {
-        return hasReport() && SystemClock.elapsedRealtime() - startedAt <= CAPTURE_MS;
+    public static boolean hasReport() {
+        return hasReportAt(SystemClock.elapsedRealtime());
     }
 
-    static void beginScan() {
+    static boolean recording() {
+        long now = SystemClock.elapsedRealtime();
+        return hasReportAt(now) && now - startedAt <= CAPTURE_MS;
+    }
+
+    static void beginScan(Context context) {
+        if (!hasReport()) return;
+        selectionChanged(MediaHistoryStore.selected(context));
         if (!recording()) return;
-        for (Observation observation : reports.values()) observation.present = false;
+        for (Observation observation : capture.reports.values()) observation.present = false;
     }
 
     private static Observation observation(String pkg) {
         if (!recording()) return null;
-        Observation observation = reports.get(pkg);
+        Observation observation = capture.reports.get(pkg);
         if (observation != null) {
             observation.seen = true;
             observation.seenAt = SystemClock.elapsedRealtime();
@@ -120,7 +176,7 @@ public final class MediaDiagnostics {
     }
 
     static void foreignOwner() {
-        if (recording()) foreignOwnerObserved = true;
+        if (recording() && !capture.reports.isEmpty()) foreignOwnerObserved = true;
     }
 
     private static String yesNo(Context context, boolean value) {
@@ -134,17 +190,30 @@ public final class MediaDiagnostics {
 
     public static String report(Context context, boolean access, boolean connected) {
         if (!hasReport()) return "";
+        // Also reconcile here: never render an observation after its app is excluded.
+        Set<String> selected = MediaHistoryStore.selected(context);
+        selectionChanged(selected);
+        if (!hasReport()) return "";
         long now = SystemClock.elapsedRealtime();
         StringBuilder text = new StringBuilder(context.getString(recording()
                 ? R.string.di_diag_recording : R.string.di_diag_finished));
         text.append('\n').append(context.getString(R.string.di_diag_access, yesNo(context, access),
                 yesNo(context, connected)));
-        text.append('\n').append(context.getString(R.string.di_diag_foreign, yesNo(context, foreignOwnerObserved)));
-        Set<String> selected = MediaHistoryStore.selected(context);
-        for (Map.Entry<String, Observation> entry : reports.entrySet()) {
+        text.append('\n').append(context.getString(R.string.di_diag_foreign,
+                capture.selectionChangedAfterCapture ? context.getString(R.string.di_diag_not_rechecked)
+                        : yesNo(context, foreignOwnerObserved)));
+        if (capture.selectionChangedDuringCapture)
+            text.append('\n').append(context.getString(R.string.di_diag_selection_during));
+        if (capture.selectionChangedAfterCapture)
+            text.append('\n').append(context.getString(R.string.di_diag_selection_after));
+        if (capture.reports.isEmpty())
+            text.append("\n\n").append(context.getString(R.string.di_diag_no_apps_report));
+        for (Map.Entry<String, Observation> entry : capture.reports.entrySet()) {
             if (!selected.contains(entry.getKey())) continue;
             Observation r = entry.getValue();
             text.append("\n\n").append(MediaHistoryStore.appLabel(context, entry.getKey()));
+            if (r.selectedDuringCapture)
+                text.append('\n').append(context.getString(R.string.di_diag_app_added));
             text.append('\n').append(context.getString(R.string.di_diag_source, yesNo(context, r.seen),
                     yesNo(context, r.present), yesNo(context, r.sameOpened)));
             text.append('\n').append(context.getString(R.string.di_diag_tokens,

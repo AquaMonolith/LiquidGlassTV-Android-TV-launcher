@@ -401,7 +401,7 @@ public class MediaIslandListener extends NotificationListenerService {
         }
         appContext = app;
         if (!hasNotificationAccess(app)) {
-            MediaDiagnostics.beginScan();
+            MediaDiagnostics.beginScan(app);
             clearObservers();
             clearPublished();
             activeController = null;
@@ -774,7 +774,7 @@ public class MediaIslandListener extends NotificationListenerService {
     private static void updateFromControllers(Context app, List<MediaController> controllers) {
         appContext = app;
         selectedMoving = false;
-        MediaDiagnostics.beginScan();
+        MediaDiagnostics.beginScan(app);
         if (!hasNotificationAccess(app)) {
             clearObservers(); clearPublished(); activeController = null; emit(history(app, false)); return;
         }

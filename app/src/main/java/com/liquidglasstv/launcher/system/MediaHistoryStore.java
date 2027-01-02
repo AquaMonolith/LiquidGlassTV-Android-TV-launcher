@@ -68,6 +68,7 @@ public final class MediaHistoryStore {
         OpenedApp opened = openedRaw(context, System.currentTimeMillis());
         if (opened == null || !apps.contains(opened.packageName)) edit.remove(OPENED);
         edit.apply();
+        MediaDiagnostics.selectionChanged(apps);
     }
 
     public static void clear(Context context) {

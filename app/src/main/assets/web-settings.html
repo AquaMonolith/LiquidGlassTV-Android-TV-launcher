@@ -360,7 +360,7 @@ const A=en?{
  prepareDisable:'Prepare Disable',prepareRestore:'Prepare Restore',download:'Save package-state copy to phone',apply:'File saved · request change',
  copy:'Download the state copy first. It includes the exact firmware and original package state. No app data or OS image. The built-in restore requires a working launcher and ADB; external authorized ADB may be needed if the launcher is unavailable.',
  confirm:'Confirm the exact operation on your TV. No action will run before that confirmation.',
- states:{preparing_key:'Preparing temporary authorization key',idle:'Not connected',confirm_tv:'Confirm on the TV',working:'Working · if prompted, approve the Android ADB key',connected:'ADB authorized on this TV',prepared:'State copy prepared; no package change yet',disabled:'Disabled state verified',restored:'Original state verified',cancelled:'Cancelled',disconnected:'Disconnected · turn debugging off',error:'Not verified. ADB disconnected. The durable journal is retained; check state before retrying.'},
+ states:{preparing_key:'Preparing temporary authorization key',idle:'Not connected',confirm_tv:'Confirm on the TV',working:'Working · if prompted, approve the Android ADB key',connected:'ADB authorized on this TV',prepared:'State copy prepared; no package change yet',disabled:'Disabled state verified',restored:'Original state verified',cancelled:'Cancelled',disconnecting:'Disconnect requested · waiting for verification',operation_pending:'Another package change is still being verified',disabled_disconnected:'Disabled state verified · disconnected',restored_disconnected:'Original state verified · disconnected',disconnected:'Disconnected · turn debugging off',error:'Not verified. ADB disconnected. The durable journal is retained; check state before retrying.'},
  error:'ADB request unavailable. No success is claimed.',journal:'Saved recovery journal on TV'
 }:{
  title:'ADB',refresh:'Обновить статус ADB',info:'Справка ADB',loading:'Проверка совместимости…',readOnly:'Только просмотр',experimental:'Эксперимент',unavailable:'Сопряжение пока недоступно',profileUnavailable:'ADB для этого устройства недоступен',modern:'Защищённое беспроводное сопряжение Android 11+ ещё не поддерживается в этой версии. Состояние приложений показано только для сведения; изменения через ADB недоступны.',shortSafety:'Только доверенная сеть. Подтвердите на ТВ; после работы выключите отладку.',connect:'Подключить ADB',disconnect:'Отключить ADB',
@@ -370,7 +370,7 @@ const A=en?{
  prepareDisable:'Подготовить отключение',prepareRestore:'Подготовить восстановление',download:'Скачать копию состояния на телефон',apply:'Файл сохранён · запросить изменение',
  copy:'Сначала сохраните файл с точной прошивкой и исходным состоянием пакета. В нём нет данных приложений или образа Android. Для восстановления в интерфейсе нужны работающий лаунчер и ADB; если лаунчер недоступен, может понадобиться внешний авторизованный ADB.',
  confirm:'Подтвердите конкретное действие на телевизоре. Без подтверждения оно не выполняется.',
- states:{preparing_key:'Подготовка временного ключа',idle:'Не подключено',confirm_tv:'Подтвердите на ТВ',working:'Выполняется · при запросе Android разрешите ключ ADB',connected:'ADB авторизован на этом ТВ',prepared:'Копия подготовлена, пакет не изменён',disabled:'Отключение проверено',restored:'Исходное состояние проверено',cancelled:'Отменено',disconnected:'Отключено · выключите отладку',error:'Результат не подтверждён. ADB отключён. Журнал сохранён, проверьте состояние перед повтором.'},
+ states:{preparing_key:'Подготовка временного ключа',idle:'Не подключено',confirm_tv:'Подтвердите на ТВ',working:'Выполняется · при запросе Android разрешите ключ ADB',connected:'ADB авторизован на этом ТВ',prepared:'Копия подготовлена, пакет не изменён',disabled:'Отключение проверено',restored:'Исходное состояние проверено',cancelled:'Отменено',disconnecting:'Отключение после проверки результата',operation_pending:'Ещё проверяется другая операция с пакетом',disabled_disconnected:'Отключение пакета проверено · ADB отключён',restored_disconnected:'Исходное состояние проверено · ADB отключён',disconnected:'Отключено · выключите отладку',error:'Результат не подтверждён. ADB отключён. Журнал сохранён, проверьте состояние перед повтором.'},
  error:'Запрос ADB недоступен. Успешное изменение не подтверждено.',journal:'Журнал восстановления сохранён на ТВ'
 };
 let adbData=null,adbPolling=null,adbBusy=false,adbLoading=false,adbDownloaded='';
@@ -400,8 +400,8 @@ function renderAdb(data){
  if(supported)info.append(el('p','',A.note));
  for(const item of data.packages||[])info.append(el('p','',item.label+' · '+item.package));
  const rows=$('adbRows');rows.replaceChildren();
- if(data.connected||data.busy)rows.append(adbButton(A.disconnect,()=>adbRequest('disconnect')));
- else if(supported)rows.append(el('p','adb-copy-note',A.shortSafety),adbButton(A.connect,()=>adbRequest('connect')));
+ if((data.connected||data.busy)&&data.status!=='disconnecting'&&data.status!=='operation_pending')rows.append(adbButton(A.disconnect,()=>adbRequest('disconnect')));
+ else if(supported&&!data.busy&&!data.connected)rows.append(el('p','adb-copy-note',A.shortSafety),adbButton(A.connect,()=>adbRequest('connect')));
  for(const item of data.packages||[]){
   const row=el('div','adb-package'),line=el('div','adb-package-line');
   line.append(el('strong','',item.label),el('small','',item.enabled?O.enabled:O.disabled));row.append(line);
@@ -435,6 +435,8 @@ async function loadAdb(){
 async function adbRequest(action,pkg){
  if(!active||adbBusy||adbLoading||!adbData)return;
  if(action!=='disconnect'&&!adbSupported(adbData))return;
+ if(adbData.status==='disconnecting'||adbData.status==='operation_pending')return;
+ if(adbData.busy&&action!=='disconnect')return;
  if(!['connect','disconnect','prepare_disable','prepare_restore','disable','restore'].includes(action))return;
  if(['disable','restore'].includes(action)&&(adbDownloaded!==adbData.nonce||
     adbData.prepared?.action!==action||adbData.prepared?.package!==pkg))return;

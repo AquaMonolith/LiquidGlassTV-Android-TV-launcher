@@ -5397,7 +5397,8 @@ public class MainActivity extends Activity {
         panelLp.topMargin = panelTop;
         panelLp.setMarginEnd(dpToPx(16));
         host.addView(view, panelLp);
-        hubReveal = new ControlCenterReveal(host, view, shortcut);
+        final ControlCenterReveal reveal = new ControlCenterReveal(host, view, shortcut);
+        hubReveal = reveal;
         android.view.Window w = dialog.getWindow();
         if (w != null) {
             // Keep each mosaic tile frosted and leave the rest of the TV completely transparent.
@@ -5423,7 +5424,16 @@ public class MainActivity extends Activity {
                 new int[]{R.id.ccLauncher, R.id.ccWifi, R.id.ccBluetooth, R.id.ccSound, R.id.ccSleep},
                 new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay},
                 () -> {
-                    if (hubDialog == dialog && hubReveal != null) hubReveal.open();
+                    if (hubDialog == dialog && hubReveal == reveal) reveal.open();
+                },
+                () -> {
+                    // A detached pending popup cannot be revealed. Dismiss its own dialog
+                    // after detach dispatch; never close a newer popup that has replaced it.
+                    handler.post(() -> {
+                        if (hubDialog == dialog && hubReveal == reveal && dialog.isShowing()) {
+                            dialog.dismiss();
+                        }
+                    });
                 });
         dialog.show();
         if (dialog.getWindow() != null) dialog.getWindow().setLayout(visibleWidth, visibleHeight);

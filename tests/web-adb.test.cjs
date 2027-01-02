@@ -76,3 +76,17 @@ test('supported legacy profile retains explicit connect and short warning',async
  assert.match(textTree(s.rows()),/Подтвердите на ТВ/);assert.match(textTree(s.nodes.get('adbInfoBody')),/разрешите временный ключ/);
  await s.ctx.testAPI.adbRequest('connect');assert.deepEqual(s.posts,[{action:'connect',confirm:true,nonce:'n'}]);
 });
+
+test('disconnecting and prior-session operation stay busy with no action buttons',async()=>{
+ for(const [language,status,expected] of [
+  ['ru-RU','disconnecting','Отключение после проверки результата'],
+  ['en-US','disconnecting','Disconnect requested · waiting for verification'],
+  ['ru-RU','operation_pending','Ещё проверяется другая операция с пакетом'],
+  ['en-US','operation_pending','Another package change is still being verified']]){
+  const s=setup({sdk:28,model:'MIBOX3',firmware:'PI.3934',supported:true,connected:status==='disconnecting',busy:true,status,nonce:'n',packages:[pkg]},language);
+  await s.ctx.testAPI.loadAdb();assert.equal(s.nodes.get('adbStatus').textContent,expected);
+  assert.equal(s.rows().buttons().length,0);
+  await s.ctx.testAPI.adbRequest('disconnect');await s.ctx.testAPI.adbRequest('connect');await s.ctx.testAPI.adbRequest('prepare_disable',pkg.package);
+  assert.equal(s.posts.length,0);
+ }
+});

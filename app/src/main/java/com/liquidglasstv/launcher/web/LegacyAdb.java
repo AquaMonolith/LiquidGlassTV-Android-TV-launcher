@@ -124,13 +124,17 @@ final class LegacyAdb implements Closeable {
                 data.write(p.data);send(OKAY,id,remote,new byte[0]);
             } else if(p.command==CLSE) {
                 send(CLSE,id,remote,new byte[0]);
-                String s=new String(data.toByteArray(),StandardCharsets.UTF_8).trim();
-                String marker="\nLGT_EXIT:0";
-                if(!s.endsWith(marker))throw new IOException("ADB command failed");
-                return s.substring(0,s.length()-marker.length()).trim();
+                return shellOutput(data.toByteArray());
             } else throw new IOException("Unexpected ADB packet");
         }
         throw new IOException("Incomplete ADB stream");
+    }
+    /** Validate the exact final line before trimming the stdout; legacy PTYs may emit CRLF. */
+    static String shellOutput(byte[] output)throws IOException {
+        String s=new String(output,StandardCharsets.UTF_8);
+        String marker=s.endsWith("\nLGT_EXIT:0\r\n")?"\nLGT_EXIT:0\r\n":"\nLGT_EXIT:0\n";
+        if(!s.endsWith(marker))throw new IOException("ADB command failed");
+        return s.substring(0,s.length()-marker.length()).trim();
     }
     private static byte[] bytes(String s){return s.getBytes(StandardCharsets.UTF_8);}
     private static int checksum(byte[] data){int sum=0;for(byte b:data)sum+=b&255;return sum;}
