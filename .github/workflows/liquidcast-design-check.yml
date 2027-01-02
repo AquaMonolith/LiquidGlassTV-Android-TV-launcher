@@ -1,0 +1,94 @@
+name: LiquidCast TV and mobile design check
+on:
+  push:
+    branches: [prototype/liquidcast-glass-design]
+permissions:
+  contents: read
+jobs:
+  design:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Validate mobile layout on a fixture HTTPS origin
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/design-python"
+          source "$RUNNER_TEMP/design-python/bin/activate"
+          pip install --quiet 'cryptography==44.0.3' 'playwright==1.51.0'
+          playwright install chromium --with-deps
+          mkdir -p experiments/liquidcast-phone/build
+          python3 experiments/liquidcast-phone/test/browser_design.py
+      - name: Compile preview and test-only instrumentation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('app/build.gradle');s=p.read_text();old="versionName '0.14.1'"
+          assert s.count(old)==1
+          p.write_text(s.replace(old,old+"\n        testInstrumentationRunner 'com.liquidglasstv.launcher.test.PhoneDesignSmoke'"))
+          PY
+          mkdir -p app/src/androidTest/java/com/liquidglasstv/launcher/test
+          cp experiments/liquidcast-phone/test/PhoneDesignSmoke.java app/src/androidTest/java/com/liquidglasstv/launcher/test/
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PliquidCastPreview=true --no-daemon
+      - name: Start official Android TV API34 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE='system-images;android-34;android-tv;x86'
+          sdkmanager --install emulator "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/phone-tv"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD="$ANDROID_AVD_HOME/phone-tv.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then DEVICE_ARGS=(--device tv_1080p); fi
+          printf 'no\n' | avdmanager create avd --force --name phone-tv --path "$AVD" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/phone-tv.ini"; then printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD" > "$ANDROID_AVD_HOME/phone-tv.ini"; fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone-tv -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 300 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+          adb shell pm list features | grep 'android.software.leanback'
+          adb shell wm dismiss-keyguard || true
+      - name: D-pad TV entry, Help, real QR start/stop and redacted screenshots
+        run: |
+          set -euo pipefail
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          timeout 160 adb shell am instrument -w -r com.liquidglasstv.launcher.test/com.liquidglasstv.launcher.test.PhoneDesignSmoke | tee "$RUNNER_TEMP/design-smoke.txt"
+          grep -F 'PHONE_DESIGN_PASS checks=5' "$RUNNER_TEMP/design-smoke.txt"
+          grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/design-smoke.txt"
+          for name in phone-design-idle.png phone-design-pair-redacted.png; do
+            adb exec-out run-as com.liquidglasstv.launcher cat "cache/$name" > "experiments/liquidcast-phone/build/$name"
+            file "experiments/liquidcast-phone/build/$name" | grep 'PNG image data'
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liquidcast-design-redacted
+          path: experiments/liquidcast-phone/build/phone-design-*.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop disposable emulator
+        if: always()
+        run: |
+          timeout 10 adb shell am force-stop com.liquidglasstv.launcher || true
+          timeout 10 adb emu kill || true
