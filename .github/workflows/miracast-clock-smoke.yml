@@ -37,7 +37,7 @@ jobs:
           fi
           ffmpeg -version | head -n 1
           bash test.sh
-          curl -fsSL --retry 2 -o "$RUNNER_TEMP/r8.jar" https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.3.37/r8-8.3.37.jar
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/r8.jar" https://storage.googleapis.com/r8-releases/raw/8.3.37/r8.jar
           echo "900dfbc649519969fc5a4c7520d6b7355338e565fa1249874e0190b8d61b1199  $RUNNER_TEMP/r8.jar" | sha256sum -c -
           ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0" D8_JAR="$RUNNER_TEMP/r8.jar" ./build.sh
       - name: Start a disposable Android TV 14 emulator

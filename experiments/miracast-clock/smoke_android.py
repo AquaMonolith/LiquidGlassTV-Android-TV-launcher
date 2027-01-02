@@ -31,7 +31,7 @@ def nodes_for(report, text, timeout=25):
         try:
             tree = hierarchy(report)
             for node in tree.iter("node"):
-                if text in node.get("text", ""):
+                if text.casefold() in node.get("text", "").casefold():
                     return node
         except (subprocess.SubprocessError, ET.ParseError):
             pass
