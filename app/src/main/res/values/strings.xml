@@ -303,7 +303,7 @@
     <string name="lgt_104" formatted="false">Интервал слайдшоу</string>
     <string name="lgt_105" formatted="false">Приложение</string>
     <string name="lgt_106" formatted="false">Версия</string>
-    <string name="lgt_107" formatted="false">Название приёмника</string>
+    <string name="lgt_107" formatted="false">Название внешнего приёмника</string>
     <string name="lgt_108" formatted="false">Оценить проект</string>
     <string name="lgt_109" formatted="false">QR-код GitHub</string>
     <string name="lgt_110" formatted="false">Разрешения приложения</string>
@@ -455,8 +455,8 @@
     <string name="cc_updates_sub">Проверить версию</string>
     <string name="cc_system">Настройки ТВ</string>
     <string name="cc_system_sub">Система Android</string>
-    <string name="cc_airplay">AirPlay / Miracast</string>
-    <string name="cc_airplay_sub">Трансляция экрана</string>
+    <string name="cc_airplay">LiquidCast</string>
+    <string name="cc_airplay_sub">Фото и видео с телефона</string>
     <string name="cc_ready">Готов</string>
     <string name="inputs_open_error">Не удалось открыть входы ТВ</string>
     <string name="di_permission_title">Dynamic Island</string>

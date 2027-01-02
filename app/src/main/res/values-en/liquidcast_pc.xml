@@ -1,0 +1,15 @@
+<resources>
+    <string name="liquidcast_pc_title">LiquidCast · PC receiver</string>
+    <string name="liquidcast_pc_intro">Local JPEG, PNG and MP4 test. Not AirPlay or screen mirroring. Use only a trusted home network.</string>
+    <string name="liquidcast_pc_start">Start receiving</string>
+    <string name="liquidcast_pc_stop">Stop</string>
+    <string name="liquidcast_pc_preparing">Preparing a one-time connection…</string>
+    <string name="liquidcast_pc_waiting">Waiting 120 seconds · one file only. Scan QR using a compatible LiquidCast PC client. Do not share QR with others.</string>
+    <string name="liquidcast_pc_stopped">Receiver stopped.</string>
+    <string name="liquidcast_pc_error">Local test unavailable. Check Wi-Fi or Ethernet without a VPN.</string>
+    <string name="liquidcast_pc_receive_failed">Transfer did not complete. Start a new test.</string>
+    <string name="liquidcast_pc_bad_media">The TV does not support this media format.</string>
+    <string name="liquidcast_pc_video">Video received.</string>
+    <string name="liquidcast_pc_image">Image received.</string>
+    <string name="liquidcast_pc_complete">Playback completed.</string>
+</resources>

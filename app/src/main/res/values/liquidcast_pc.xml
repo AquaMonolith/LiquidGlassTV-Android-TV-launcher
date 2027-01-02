@@ -1,0 +1,15 @@
+<resources>
+    <string name="liquidcast_pc_title">LiquidCast · Приём с ПК</string>
+    <string name="liquidcast_pc_intro">Локальный тест JPEG, PNG и MP4. Не AirPlay и не повтор экрана. Используйте только доверенную домашнюю сеть.</string>
+    <string name="liquidcast_pc_start">Начать приём</string>
+    <string name="liquidcast_pc_stop">Остановить</string>
+    <string name="liquidcast_pc_preparing">Подготовка одноразового подключения…</string>
+    <string name="liquidcast_pc_waiting">Ожидание 120 секунд · только один файл. Сканируйте QR совместимым ПК-клиентом LiquidCast. Не отправляйте QR другим людям.</string>
+    <string name="liquidcast_pc_stopped">Приём остановлен.</string>
+    <string name="liquidcast_pc_error">Локальный тест недоступен. Проверьте подключение к Wi-Fi или Ethernet без VPN.</string>
+    <string name="liquidcast_pc_receive_failed">Передача не завершена. Начните новый тест.</string>
+    <string name="liquidcast_pc_bad_media">Формат файла не поддерживается телевизором.</string>
+    <string name="liquidcast_pc_video">Получено видео.</string>
+    <string name="liquidcast_pc_image">Получено изображение.</string>
+    <string name="liquidcast_pc_complete">Воспроизведение завершено.</string>
+</resources>
