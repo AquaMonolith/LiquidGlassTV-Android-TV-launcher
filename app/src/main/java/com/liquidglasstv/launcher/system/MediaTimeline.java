@@ -67,6 +67,28 @@ public final class MediaTimeline {
         return recentExactItem(movingAt, now, movingId, titleId, movingQueueId, titleQueueId);
     }
 
+    enum TerminalTitleDecision { ACCEPT, NO_RECENT_OPENING, MISSING_IDENTITY, CONFLICTING_IDENTITY }
+
+    /**
+     * NONE/null no longer proves playback. A real title received from the same
+     * session observer can still be last-media evidence, but only if a fresh
+     * explicitly opened, selected moving item has an exact, uncontradicted ID.
+     * All such accepted samples have no timeline or transport controls.
+     */
+    static TerminalTitleDecision terminalTitleDecision(boolean selected, boolean realTitle,
+            long movingOpenedAt, long currentOpenedAt, long movingAt, long now,
+            String movingId, String titleId, long movingQueueId, long titleQueueId) {
+        if (!selected || !realTitle || movingOpenedAt <= 0 || currentOpenedAt != movingOpenedAt
+                || movingAt < 0 || now < movingAt || now - movingAt > LATE_TITLE_WINDOW_MS)
+            return TerminalTitleDecision.NO_RECENT_OPENING;
+        boolean haveIds = movingId != null && !movingId.isEmpty() && titleId != null && !titleId.isEmpty();
+        boolean haveQueue = movingQueueId != -1L && titleQueueId != -1L;
+        if ((haveIds && !movingId.equals(titleId)) || (haveQueue && movingQueueId != titleQueueId))
+            return TerminalTitleDecision.CONFLICTING_IDENTITY;
+        return sameExactItem(movingId, titleId, movingQueueId, titleQueueId)
+                ? TerminalTitleDecision.ACCEPT : TerminalTitleDecision.MISSING_IDENTITY;
+    }
+
     static boolean recentExactItem(long movingAt, long now, String movingId, String titleId,
                                    long movingQueueId, long titleQueueId) {
         return movingAt >= 0 && now >= movingAt && now - movingAt <= LATE_TITLE_WINDOW_MS

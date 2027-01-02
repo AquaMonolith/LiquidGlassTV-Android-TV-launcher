@@ -1,0 +1,2 @@
+# Preserve the upstream legal notice byte-for-byte, including its original trailing space.
+app/src/main/assets/licenses/Outfit-OFL.txt -whitespace

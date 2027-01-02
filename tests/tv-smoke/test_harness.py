@@ -3,7 +3,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, has_live_listener, parse_focus_evidence, cli_hierarchy, parse_probe_hierarchy, fixture_session_state
+from smoke import EnvironmentError, assert_rendered_pixels, focus_evidence, has_live_listener, parse_focus_evidence, cli_hierarchy, parse_probe_hierarchy, fixture_session_state, screen_region, byte_difference
 
 
 class HarnessTest(unittest.TestCase):
@@ -91,6 +91,14 @@ class HarnessTest(unittest.TestCase):
         assert_rendered_pixels(header + bytes([0, 0, 8, 0]))
         with self.assertRaisesRegex(EnvironmentError, "Truncated"):
             assert_rendered_pixels(header + bytes([0, 0, 8]))
+
+
+    def test_scroll_region_diff_excludes_other_screen_pixels(self):
+        header = struct.pack("<III", 3, 2, 1)
+        a = header + bytes([10, 20, 30, 255] * 6)
+        b = header + bytes([99, 20, 30, 255] + [10, 20, 30, 255] * 5)
+        self.assertEqual(byte_difference(screen_region(a, [1, 0, 3, 2]), screen_region(b, [1, 0, 3, 2])), 0)
+        self.assertGreater(byte_difference(screen_region(a, [0, 0, 1, 2]), screen_region(b, [0, 0, 1, 2])), 0)
 
 
 if __name__ == "__main__":

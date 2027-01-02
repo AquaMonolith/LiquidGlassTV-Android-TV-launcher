@@ -21,7 +21,7 @@
     <string name="di_media_playing">Playing</string>
     <string name="di_media_paused">Paused</string>
     <string name="di_diag_title">Dynamic Island diagnostics</string>
-    <string name="di_diag_intro">Collects a report for selected apps only for 3 minutes. Apps selected during collection are included from that point; deselection erases the app’s diagnostic observations. Movie or track titles, artwork and messages are not recorded or transmitted. Start collection, open the player, play something, return Home and reopen this report. It stays in memory for up to 10 minutes.</string>
+    <string name="di_diag_intro">Collects a report for selected apps only for 3 minutes. Apps selected during collection are included from that point; deselection erases the app’s diagnostic observations. Movie or track titles, artwork and messages are not recorded or transmitted. Start collection, open the player, play something, return Home and reopen this report. It stays in memory for up to 10 minutes. You can also request and save the report as a TXT file in the Dynamic Island diagnostics section of phone settings after QR pairing. The report is never sent automatically.</string>
     <string name="di_diag_start">Start collection</string>
     <string name="di_diag_restart">Start again</string>
     <string name="di_diag_clear">Clear</string>
@@ -47,4 +47,6 @@
     <string name="di_diag_selection_after">Selection changed after collection. Newly selected apps were not collected; deselected app observations were erased. Start again for the current selection.</string>
     <string name="di_diag_no_apps_report">No selected apps remain in this report.</string>
     <string name="di_diag_app_added">Selected after collection began.</string>
+    <string name="di_diag_item_evidence">Evidence: media ID: %1$s · Active queue ID: %2$s · Exact queue item title: %3$s · No state: %4$s · NONE: %5$s</string>
+    <string name="di_diag_terminal_title">Late title without playback: accepted: %1$s · No recent opening/playback: %2$s · No matching ID: %3$s · Conflicting IDs: %4$s</string>
 </resources>

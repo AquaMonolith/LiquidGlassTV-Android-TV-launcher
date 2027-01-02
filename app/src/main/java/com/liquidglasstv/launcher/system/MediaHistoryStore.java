@@ -69,6 +69,7 @@ public final class MediaHistoryStore {
         if (opened == null || !apps.contains(opened.packageName)) edit.remove(OPENED);
         edit.apply();
         MediaDiagnostics.selectionChanged(apps);
+        if (!enabled) MediaIslandListener.historyDeselected(pkg);
     }
 
     public static void clear(Context context) {
@@ -156,7 +157,8 @@ public final class MediaHistoryStore {
     }
 
     public static void save(Context context, String pkg, String title, String artist, String id,
-                            long position, long duration, long now, Bitmap artwork, boolean refreshArt) {
+                            long position, long duration, long now, Bitmap artwork, boolean refreshArt,
+                            boolean terminalTitleOnly) {
         String cleanTitle = bounded(title), cleanId = bounded(id);
         if (!selected(context).contains(pkg)
                 || !MediaTimeline.meaningfulTitle(cleanTitle, pkg, appLabel(context, pkg))) return;
@@ -164,17 +166,19 @@ public final class MediaHistoryStore {
             Record old = readRaw(context, now);
             boolean same = old != null && old.packageName.equals(pkg) && old.title.equals(cleanTitle)
                     && old.mediaId.equals(cleanId);
-            String storedArt = same ? old.artwork : "";
+            boolean keepPrevious = same && !terminalTitleOnly;
+            String storedArt = keepPrevious ? old.artwork : "";
             // Progress-only callbacks do not repeatedly encode the same cover.
-            if (artwork != null && (refreshArt || storedArt.isEmpty())) {
+            if (!terminalTitleOnly && artwork != null && (refreshArt || storedArt.isEmpty())) {
                 String encoded = encodeArtwork(artwork);
                 if (!encoded.isEmpty()) storedArt = encoded;
             }
             JSONObject json = new JSONObject().put("package", pkg).put("title", cleanTitle)
                     .put("artist", bounded(artist)).put("id", cleanId)
-                    .put("position", MediaTimeline.reportedOrKnown(position, same ? old.position : -1, same))
-                    .put("duration", MediaTimeline.reportedOrKnown(duration > 0 ? duration : -1,
-                            same ? old.duration : -1, same)).put("seen", now);
+                    .put("position", terminalTitleOnly ? -1
+                            : MediaTimeline.reportedOrKnown(position, keepPrevious ? old.position : -1, keepPrevious))
+                    .put("duration", terminalTitleOnly ? -1 : MediaTimeline.reportedOrKnown(duration > 0 ? duration : -1,
+                            keepPrevious ? old.duration : -1, keepPrevious)).put("seen", now);
             if (!storedArt.isEmpty()) json.put("artwork", storedArt);
             prefs(context).edit().putString(LAST, json.toString()).apply();
         } catch (Exception ignored) {}

@@ -24,6 +24,8 @@ public final class MediaDiagnostics {
         boolean present, seen, activeSource, notificationSource, mediaKeySource, sameOpened;
         boolean displayPresent, displayMeaningful, displayGeneric, titlePresent, titleMeaningful, titleGeneric, meaningfulTitle;
         boolean callbackSeen, historySaved, positivePosition, zeroPosition, unknownPosition, durationPresent;
+        boolean nullPlayback, nonePlayback, mediaIdPresent, queueIdPresent, exactQueueTitle;
+        boolean terminalAccepted, terminalNoFreshOpening, terminalMissingIdentity, terminalConflict;
         int state = -1;
         long actions, seenAt = -1;
 
@@ -35,6 +37,22 @@ public final class MediaDiagnostics {
             positivePosition |= position > 0;
             zeroPosition |= position == 0;
             unknownPosition |= position < 0;
+        }
+
+        void noteEvidence(boolean nullPlayback, boolean nonePlayback, boolean mediaIdPresent,
+                          boolean queueIdPresent, boolean exactQueueTitle) {
+            this.nullPlayback |= nullPlayback;
+            this.nonePlayback |= nonePlayback;
+            this.mediaIdPresent |= mediaIdPresent;
+            this.queueIdPresent |= queueIdPresent;
+            this.exactQueueTitle |= exactQueueTitle;
+        }
+
+        void noteTerminal(MediaTimeline.TerminalTitleDecision decision) {
+            terminalAccepted |= decision == MediaTimeline.TerminalTitleDecision.ACCEPT;
+            terminalNoFreshOpening |= decision == MediaTimeline.TerminalTitleDecision.NO_RECENT_OPENING;
+            terminalMissingIdentity |= decision == MediaTimeline.TerminalTitleDecision.MISSING_IDENTITY;
+            terminalConflict |= decision == MediaTimeline.TerminalTitleDecision.CONFLICTING_IDENTITY;
         }
 
         void noteTitleKeys(boolean displayPresent, boolean displayMeaningful,
@@ -162,6 +180,17 @@ public final class MediaDiagnostics {
                 titleMeaningful, meaningful, durationPresent);
     }
 
+    static void evidence(String pkg, boolean nullPlayback, boolean nonePlayback, boolean mediaIdPresent,
+                         boolean queueIdPresent, boolean exactQueueTitle) {
+        Observation record = observation(pkg);
+        if (record != null) record.noteEvidence(nullPlayback, nonePlayback, mediaIdPresent, queueIdPresent, exactQueueTitle);
+    }
+
+    static void terminalTitle(String pkg, MediaTimeline.TerminalTitleDecision decision) {
+        Observation record = observation(pkg);
+        if (record != null) record.noteTerminal(decision);
+    }
+
     static void callback(String pkg, PlaybackState playback) {
         Observation record = observation(pkg);
         if (record != null) {
@@ -223,6 +252,12 @@ public final class MediaDiagnostics {
                     keyStatus(context, r.displayPresent, r.displayMeaningful, r.displayGeneric),
                     keyStatus(context, r.titlePresent, r.titleMeaningful, r.titleGeneric),
                     yesNo(context, r.meaningfulTitle)));
+            text.append('\n').append(context.getString(R.string.di_diag_item_evidence,
+                    yesNo(context, r.mediaIdPresent), yesNo(context, r.queueIdPresent),
+                    yesNo(context, r.exactQueueTitle), yesNo(context, r.nullPlayback), yesNo(context, r.nonePlayback)));
+            text.append('\n').append(context.getString(R.string.di_diag_terminal_title,
+                    yesNo(context, r.terminalAccepted), yesNo(context, r.terminalNoFreshOpening),
+                    yesNo(context, r.terminalMissingIdentity), yesNo(context, r.terminalConflict)));
             text.append('\n').append(context.getString(R.string.di_diag_playback, r.state,
                     "0x" + Long.toHexString(r.actions), yesNo(context, r.positivePosition),
                     yesNo(context, r.zeroPosition), yesNo(context, r.unknownPosition),

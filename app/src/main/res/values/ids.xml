@@ -2,4 +2,5 @@
 <resources>
     <item name="dynamicIsland" type="id" />
     <item name="dockLabel" type="id" />
+    <item name="licenseNoticeScroll" type="id" />
 </resources>

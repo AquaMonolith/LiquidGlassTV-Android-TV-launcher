@@ -341,6 +341,60 @@ def check_preview(default_home):
     print("PASS: real settings navigation, transient preview, Back/OK and focus restoration", flush=True)
 
 
+def screen_region(raw, bounds):
+    # Actual screenshot evidence within the dialog scroll viewport, ignoring
+    # system/Home background and any button outside the viewport.
+    assert_rendered_pixels(raw)
+    width, height, fmt = struct.unpack_from("<III", raw)
+    channels = {1: 4, 2: 4, 3: 4, 4: 2}[fmt]
+    left, top, right, bottom = bounds
+    assert 0 <= left < right <= width and 0 <= top < bottom <= height, "Invalid license viewport"
+    pixels = memoryview(raw)[-(width * height * channels):]
+    return b"".join(pixels[(y * width + left) * channels:(y * width + right) * channels]
+                    for y in range(top, bottom))
+
+
+def byte_difference(a, b):
+    assert len(a) == len(b) and a, "Incompatible screenshot crops"
+    return sum(x != y for x, y in zip(a, b)) / len(a)
+
+
+def check_license_notices(default_home):
+    open_settings()
+    # Initial focus is the selected section in the wide TV layout.
+    seek_focus("About", count=12)
+    key(22)
+    seek_focus("Licenses", count=8)
+    key(23)
+    def license_focused(root):
+        return has_id(root, "licenseNoticeScroll") and "licenseNoticeScroll" in focus_label(root)
+    shown = wait_for(lambda x: license_focused(x) and "The Outfit Project Authors" in all_text(x),
+                     "Licenses dialog did not show actual local Outfit notice and focus scroll view")
+    bounds = view_bounds(shown, "licenseNoticeScroll")
+    assert bounds is not None
+    before = screen_region(adb("exec-out", "screencap"), bounds)
+    key(20)
+    wait_for(license_focused, "D-pad Down left the license scroll viewport")
+    after = screen_region(adb("exec-out", "screencap"), bounds)
+    changed = byte_difference(before, after)
+    assert changed > .005, f"D-pad Down did not visibly scroll the license viewport ({changed:.4f})"
+    key(19)
+    wait_for(license_focused, "D-pad Up left the license scroll viewport")
+    restored = screen_region(adb("exec-out", "screencap"), bounds)
+    difference = byte_difference(before, restored)
+    assert difference < changed * .65, f"D-pad Up did not return toward initial scroll ({difference:.4f} vs {changed:.4f})"
+    key(4)
+    wait_for(lambda x: not has_id(x, "licenseNoticeScroll") and "Licenses" in focus_label(x),
+             "Back from licenses did not restore the exact About row")
+    if default_home:
+        key(3)
+        wait_for(home_visible, "Home did not close About after license dialog")
+    else:
+        key(4); key(4)
+        wait_for(home_visible, "Back did not close About after license dialog")
+    print(f"PASS: About Licenses real D-pad scroll Down/Up ({changed:.3f}/{difference:.3f}), Back restored row focus", flush=True)
+
+
 def check_panel(default_home, fixture_installed):
     open_panel()
     if fixture_installed:
@@ -618,7 +672,12 @@ def check_delayed_title_history():
     adb("shell", "am", "force-stop", FIXTURE)
     for mode, expected in (("zero", "Smoke Late Zero"), ("unknown", "Smoke Late Unknown"),
                            ("brief", "Smoke Brief Paused"), ("conflict", "Smoke Brief Paused"),
-                           ("display", "Smoke Real Title"), ("generic", "Smoke Real Title")):
+                           ("display", "Smoke Real Title"), ("generic", "Smoke Real Title"),
+                           ("none", "Smoke Terminal NONE"), ("null", "Smoke Terminal Null"),
+                           ("none-detached", "Smoke Terminal Detached"),
+                           ("none-conflict", "Smoke Terminal Detached"),
+                           ("none-missing", "Smoke Terminal Detached"),
+                           ("terminal-only", "Smoke Terminal Detached")):
         shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity", "--es", "late_mode", mode)
         wait_input_focus(FIXTURE)
         if mode == "brief":
@@ -627,6 +686,10 @@ def check_delayed_title_history():
             # Framework's summary favors DISPLAY_TITLE; launcher must distinguish the
             # real TITLE in display mode and never save the app-label-only generic mode.
             wait_fixture_state(2, "TV smoke player")
+        elif mode.startswith("none") or mode == "null":
+            wait_fixture_state(3, "TV smoke player")
+        elif mode == "terminal-only":
+            wait_fixture_state(0, "Smoke Unobserved Terminal")
         key(3, FIXTURE)
         wait_input_focus()
         # The service emits real delayed metadata and releases the session itself.
@@ -647,8 +710,11 @@ def check_delayed_title_history():
         saved = json.loads(read_pref("shared_prefs/local_media_history_v1.xml", "last") or "{}")
         assert saved.get("package") == FIXTURE and saved.get("title") == expected and saved.get("position") == -1, \
             "Late title was not saved as genuine title-only history"
+        if mode.startswith("none") or mode in ("null", "terminal-only"):
+            assert saved.get("duration") == -1 and not saved.get("artwork"), \
+                "An idle terminal title must not borrow a timeline or artwork"
         adb("shell", "am", "force-stop", FIXTURE)
-    print("PASS: delayed and briefly visible paused real titles, generic display fallback, conflicting/app-only items rejected", flush=True)
+    print("PASS: delayed/brief paused titles and terminal NONE/null title-only, detached callback, conflicting/missing IDs and new-token reuse rejected", flush=True)
 
 
 CATALOG_FIXTURE = "com.liquidglasstv.catalogfixture"
@@ -731,6 +797,7 @@ def main():
     wait_for(lambda x: has_id(x, "clock") and has_id(x, "settingsButton"), "Launcher home did not load")
     check_panel(default_home, bool(args.fixture_apk))
     check_preview(default_home)
+    check_license_notices(default_home)
     check_update()
     if args.catalog_fixture_apk and args.catalog_update_apk and args.fixture_apk and default_home:
         check_catalog_refresh(args.catalog_fixture_apk, args.catalog_update_apk)

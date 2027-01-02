@@ -21,9 +21,9 @@ import com.liquidglasstv.launcher.ui.AnimPolicy;
  * the greenery; only tiny moulded sockets emerge. Reflections follow needle
  * luminance and alpha, never a large colored disk over empty wallpaper.
  */
-abstract class FestiveDecorView extends View {
+abstract class FestiveDecorView extends View implements FestiveLayerState.Layer {
     private static final int SPRITE_W = 64, SPRITE_H = 112;
-    private static final int REFLECTION_PX = 28;
+    private static final int REFLECTION_PX = FestiveReflectionRaster.SIZE;
     private static final int ORNAMENT_TILE = 128;
     // Anchors on the photographed branches, balanced but deliberately not symmetrical.
     // x, cap y, height relative to tree image, atlas column.
@@ -53,7 +53,7 @@ abstract class FestiveDecorView extends View {
     private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF imageRect = new RectF(), lampRect = new RectF();
     private final Rect source = new Rect();
-    private final float[] xs, ys, sizes, phases;
+    private final float[] xs, ys, sizes, phases, brightness;
     private final RectF[] reflectionRects;
     private final Bitmap[] reflections;
     private static Bitmap atlas, ornaments, gifts, tinsel;
@@ -76,6 +76,7 @@ abstract class FestiveDecorView extends View {
         glows = sharedGlows(tree);
         xs = new float[lamps.length]; ys = new float[lamps.length];
         sizes = new float[lamps.length]; phases = new float[lamps.length];
+        brightness = new float[lamps.length];
         reflectionRects = new RectF[lamps.length]; reflections = new Bitmap[lamps.length];
         for (int i = 0; i < lamps.length; i++) {
             reflectionRects[i] = new RectF();
@@ -190,8 +191,11 @@ abstract class FestiveDecorView extends View {
         }
     };
 
-    public final void start() { requested = true; begin(); }
-    public final void stop() { requested = false; halt(); }
+    @Override public final void setLayerVisible(boolean visible) {
+        setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+    @Override public final void start() { requested = true; begin(); }
+    @Override public final void stop() { requested = false; halt(); }
     private void begin() {
         if (tick == null || running || !requested || !isAttachedToWindow()
                 || !isShown() || getWindowVisibility() != VISIBLE) return;
@@ -226,6 +230,9 @@ abstract class FestiveDecorView extends View {
         }
         // Per-lamp local reflection textures are tiny (28x28), baked on size change only.
         // No bitmap, shader, path, color-filter or layout allocation during animation.
+        FestiveReflectionRaster raster = new FestiveReflectionRaster();
+        FestiveReflectionRaster.RowReader read = (row, left, top, width) ->
+                foliage.getPixels(row, 0, width, left, top, width, 1);
         for (int i = 0; i < lamps.length; i++) {
             FestiveLayoutData.Lamp lamp = lamps[i];
             float size = imageRect.height() * (tree ? GarlandGeometry.TREE_LED_HEIGHT
@@ -239,34 +246,12 @@ abstract class FestiveDecorView extends View {
             float radius = size * (tree ? GarlandGeometry.TREE_REFLECTION_RADIUS : GarlandGeometry.REFLECTION_RADIUS);
             RectF rect = reflectionRects[i];
             rect.set(cx - radius, cy - radius, cx + radius, cy + radius);
-            reflections[i] = makeReflection(rect, GarlandGeometry.color(lamp.color));
+            int[] mask = raster.render(rect.left, rect.top, rect.right, rect.bottom,
+                    imageRect.left, imageRect.top, imageRect.right, imageRect.bottom,
+                    foliage.getWidth(), foliage.getHeight(), GarlandGeometry.color(lamp.color), tree, read);
+            reflections[i] = Bitmap.createBitmap(mask, REFLECTION_PX, REFLECTION_PX, Bitmap.Config.ARGB_8888);
         }
         invalidate();
-    }
-
-    private Bitmap makeReflection(RectF rect, int tint) {
-        int[] pixels = new int[REFLECTION_PX * REFLECTION_PX];
-        for (int y = 0; y < REFLECTION_PX; y++) {
-            for (int x = 0; x < REFLECTION_PX; x++) {
-                float u = (x + .5f) / REFLECTION_PX, v = (y + .5f) / REFLECTION_PX;
-                float px = rect.left + rect.width() * u, py = rect.top + rect.height() * v;
-                if (!imageRect.contains(px, py)) continue;
-                float dx = u * 2f - 1f, dy = v * 2f - 1f;
-                float r2 = dx*dx + dy*dy;
-                if (r2 >= 1f) continue;
-                int ix = Math.min(foliage.getWidth()-1, Math.max(0,
-                        (int) ((px - imageRect.left) / imageRect.width() * foliage.getWidth())));
-                int iy = Math.min(foliage.getHeight()-1, Math.max(0,
-                        (int) ((py - imageRect.top) / imageRect.height() * foliage.getHeight())));
-                int needle = foliage.getPixel(ix, iy);
-                int alpha = needle >>> 24;
-                float luminance = (((needle >> 16) & 255) * .22f
-                        + ((needle >> 8) & 255) * .62f + (needle & 255) * .16f) / 255f;
-                int a = GarlandGeometry.reflectionOpacity(alpha, luminance, r2, tree);
-                pixels[y*REFLECTION_PX+x] = (a << 24) | (tint & 0xFFFFFF);
-            }
-        }
-        return Bitmap.createBitmap(pixels, REFLECTION_PX, REFLECTION_PX, Bitmap.Config.ARGB_8888);
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -282,9 +267,11 @@ abstract class FestiveDecorView extends View {
         Bitmap sprites = sharedAtlas(getContext());
         if (sprites == null) return;
         for (int i = 0; i < lamps.length; i++) {
+            // The reflection and bulb/bloom use the same phase at the same instant.
+            // Reuse the intensity rather than repeating the cosine for each draw pass.
+            brightness[i] = GarlandGeometry.intensity(seconds, phases[i], tree);
             if (reflections[i] == null) continue;
-            float brightness = GarlandGeometry.intensity(seconds, phases[i], tree);
-            imagePaint.setAlpha(Math.round((tree ? 255f : 230f) * brightness));
+            imagePaint.setAlpha(Math.round((tree ? 255f : 230f) * brightness[i]));
             canvas.drawBitmap(reflections[i], null, reflectionRects[i], imagePaint);
         }
         for (int i = 0; i < lamps.length; i++) {
@@ -292,11 +279,11 @@ abstract class FestiveDecorView extends View {
             float h = sizes[i], w = h * SPRITE_W / SPRITE_H;
             float x = xs[i], y = ys[i];
             if (h <= 0f) continue;
-            float brightness = GarlandGeometry.intensity(seconds, phases[i], tree);
+            float intensity = brightness[i];
             float cx = reflectionRects[i].centerX(), cy = reflectionRects[i].centerY();
             float radius = h * (tree ? GarlandGeometry.TREE_BLOOM_RADIUS : GarlandGeometry.BLOOM_RADIUS);
             bloomRect.set(cx - radius, cy - radius, cx + radius, cy + radius);
-            imagePaint.setAlpha(Math.round((tree ? 255f : 230f) * brightness));
+            imagePaint.setAlpha(Math.round((tree ? 255f : 230f) * intensity));
             canvas.drawBitmap(glows[led.color], null, bloomRect, imagePaint);
             int save = canvas.save();
             canvas.rotate(led.angle, x, y);
@@ -306,7 +293,7 @@ abstract class FestiveDecorView extends View {
             imagePaint.setAlpha(255);
             canvas.drawBitmap(sprites, source, lampRect, imagePaint);
             source.set(left, SPRITE_H, left + SPRITE_W, SPRITE_H * 2);
-            imagePaint.setAlpha(Math.round(255f * brightness));
+            imagePaint.setAlpha(Math.round(255f * intensity));
             canvas.drawBitmap(sprites, source, lampRect, imagePaint);
             canvas.restoreToCount(save);
         }

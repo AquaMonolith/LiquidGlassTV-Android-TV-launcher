@@ -99,4 +99,31 @@ public class MediaDiagnosticsTest {
         capture.clear();
         assertTrue(capture.reports.isEmpty());
     }
+
+    @Test public void diagnosticEvidenceAggregatesFlagsWithoutKeepingIdentifiersOrTitles() {
+        MediaDiagnostics.Observation observation = new MediaDiagnostics.Observation();
+        observation.noteEvidence(true, false, true, false, false);
+        observation.noteEvidence(false, true, false, true, true);
+        assertTrue(observation.nullPlayback);
+        assertTrue(observation.nonePlayback);
+        assertTrue(observation.mediaIdPresent);
+        assertTrue(observation.queueIdPresent);
+        assertTrue(observation.exactQueueTitle);
+        observation.noteTerminal(MediaTimeline.TerminalTitleDecision.MISSING_IDENTITY);
+        observation.noteTerminal(MediaTimeline.TerminalTitleDecision.CONFLICTING_IDENTITY);
+        observation.noteTerminal(MediaTimeline.TerminalTitleDecision.NO_RECENT_OPENING);
+        observation.noteTerminal(MediaTimeline.TerminalTitleDecision.ACCEPT);
+        assertTrue(observation.terminalMissingIdentity);
+        assertTrue(observation.terminalConflict);
+        assertTrue(observation.terminalNoFreshOpening);
+        assertTrue(observation.terminalAccepted);
+        MediaDiagnostics.Capture capture = new MediaDiagnostics.Capture();
+        capture.start(apps("app"));
+        capture.reports.put("app", observation);
+        capture.reconcile(Collections.emptySet(), true);
+        capture.reconcile(apps("app"), true);
+        assertFalse(capture.reports.get("app").terminalAccepted);
+        assertFalse(capture.reports.get("app").mediaIdPresent);
+    }
+
 }
