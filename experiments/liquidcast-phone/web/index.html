@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>LiquidGlassTV · Local Cast</title><link rel="stylesheet" href="/cast-test/style.css"><script type="module" src="/cast-test/phone.mjs"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>LiquidGlassTV · Local Cast</title><link rel="stylesheet" href="/cast-test-v2/style.css"><script type="module" src="/cast-test-v2/phone.mjs"></script></head>
 <body><main>
 <header><p class="eyebrow">LIQUIDGLASSTV</p><h1>На большой экран</h1><p>Local Cast · тестовая передача одного файла</p></header>
 <section class="card"><p id="status" role="status" aria-live="polite">Проверка QR…</p>
-<label for="media">Выберите фото или видео</label><input type="file" id="media" accept="image/jpeg,image/png,video/mp4" disabled>
-<p class="small">JPEG/PNG до 4 МиБ · MP4 до 8 МиБ. HEIC и MOV пока не поддерживаются.</p>
+<label for="media">Выберите фото или видео</label><input type="file" id="media" accept="image/jpeg,image/png,image/heic,image/heif,video/mp4,video/quicktime,.jpg,.jpeg,.png,.heic,.heif,.mp4,.mov" disabled>
+<p class="small">JPEG/PNG/HEIC/HEIF до 4 МиБ · MP4/MOV до 8 МиБ. Воспроизведение зависит от декодера телевизора.</p>
 <button type="button" id="prepare" disabled>Зашифровать файл</button>
 <form id="handoff" method="post" enctype="application/x-www-form-urlencoded" autocomplete="off">
 <input name="s" type="hidden"><input name="n" type="hidden"><input name="c" type="hidden">

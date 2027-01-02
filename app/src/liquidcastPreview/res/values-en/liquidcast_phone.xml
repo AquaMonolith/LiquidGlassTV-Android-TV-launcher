@@ -1,6 +1,8 @@
 <resources>
     <string name="liquidcast_phone_title">LiquidCast · Phone receiver</string>
-    <string name="liquidcast_phone_intro">One JPEG/PNG up to 4 MiB or MP4 up to 8 MiB. Home network only; not screen mirroring or AirPlay.</string>
+    <string name="liquidcast_phone_intro">One JPEG/PNG/HEIC/HEIF up to 4 MiB or MP4/MOV up to 8 MiB. Requires a compatible decoder. Home network only; not screen mirroring or AirPlay.</string>
     <string name="liquidcast_phone_start">Start QR test</string>
     <string name="liquidcast_phone_waiting">120 seconds · one file. Scan QR only with your phone. The HTTPS page must already be deployed.</string>
+    <string name="liquidcast_phone_heif_unsupported">The TV decoder does not support this HEIC/HEIF.</string>
+    <string name="liquidcast_phone_mov_unsupported">The TV decoder does not support this MOV.</string>
 </resources>

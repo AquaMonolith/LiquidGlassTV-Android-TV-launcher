@@ -12,7 +12,7 @@ function privateHost(h) {
 function parse(fragment) {
   const q=new URLSearchParams(fragment);
   const keys=['v','h','p','s','k'];
-  if([...q].length!==keys.length||keys.some(k=>q.getAll(k).length!==1)||q.get('v')!=='1')throw new Error('invalid QR');
+  if([...q].length!==keys.length||keys.some(k=>q.getAll(k).length!==1)||q.get('v')!=='2')throw new Error('invalid QR');
   const host=q.get('h'),port=q.get('p');
   if(!privateHost(host)||!/^[1-9][0-9]{3,4}$/.test(port)||Number(port)<1024||Number(port)>65535)throw new Error('invalid TV');
   return {authority:host+':'+port,sid:unhex(q.get('s'),16),key:unhex(q.get('k'),32)};
@@ -23,13 +23,48 @@ function b64url(bytes) {
   for(let p=0;p<bytes.length;p+=chunk)result+=btoa(String.fromCharCode(...bytes.subarray(p,p+chunk)));
   return result.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+// Use byte-derived type, not MIME or filename; iOS Photos/Safari can report empty or generic MIME.
 function fileKind(bytes) {
   if(bytes.length<12)return 0;
   if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 1;
   if([137,80,78,71,13,10,26,10].every((x,i)=>bytes[i]===x))return 2;
-  if(bytes[4]===102&&bytes[5]===116&&bytes[6]===121&&bytes[7]===112&&new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(0)>=8)return 3;
-  return 0;
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const u32=i=>view.getUint32(i), four=i=>String.fromCharCode(...bytes.subarray(i,i+4));
+  const mp4Brand=x=>x==='isom'||/^iso[2-9]$/.test(x)||['mp41','mp42','avc1','M4V ','M4VH','M4VP'].includes(x);
+  const heifBrand=x=>['heic','heix','mif1','heim','heis'].includes(x);
+  const unsupported=x=>['avif','avis','hevc','hevx','msf1','hevm','hevs'].includes(x);
+  let p=0, boxes=0, ftyp=false,moov=false,mdat=false,meta=false,kind=0;
+  while(p<bytes.length){
+    if(++boxes>256||bytes.length-p<8)return 0;
+    let size=u32(p),type=four(p+4),header=8;
+    if(size===1){
+      if(bytes.length-p<16||u32(p+8)!==0)return 0;
+      size=u32(p+12);header=16;
+    }else if(size===0)size=bytes.length-p;
+    if(size<header||size>bytes.length-p)return 0;
+    const payload=p+header,next=p+size;
+    if(type==='ftyp'){
+      if(ftyp||next-payload<8||(next-payload-8)%4!==0||(next-payload-8)/4>64)return 0;
+      let quicktime=false,heif=false,mp4=false,badImage=false;
+      const major=four(payload);
+      for(let q=payload;q<next;q+=4){
+        if(q===payload+4)continue;const brand=four(q);
+        quicktime||=brand==='qt  ';heif||=heifBrand(brand);mp4||=mp4Brand(brand);badImage||=unsupported(brand);
+      }
+      if(badImage||quicktime&&heif||heif&&mp4||quicktime&&major!=='qt  ')return 0;
+      kind=quicktime?5:heif?4:mp4?3:0;
+      if(!kind)return 0;
+      ftyp=true;
+    }else if(type==='moov'){if(moov||next-payload<8)return 0;moov=true;}
+    else if(type==='mdat'){if(next<=payload)return 0;mdat=true;}
+    else if(type==='meta'){if(meta||next-payload<12)return 0;meta=true;}
+    else if(!ftyp&&!['free','skip','wide'].includes(type))return 0;
+    p=next;
+  }
+  if(!ftyp)return 0;
+  return kind===4?(meta&&!moov&&mdat?4:0):(moov&&mdat?kind:0);
 }
+function isVideo(kind){return kind===3||kind===5;}
 function destroySession() {
   if(session)session.key.fill(0);session=null;prepared=false;submitting=false;
   media.value='';media.disabled=true;prepare.disabled=true;send.disabled=true;
@@ -63,7 +98,7 @@ prepare.addEventListener('click',async()=>{
     if(file.size<12||file.size>MAX_VIDEO)throw new Error('size');
     bytes=new Uint8Array(await file.arrayBuffer());
     const kind=fileKind(bytes);
-    if(!kind||bytes.length>(kind===3?MAX_VIDEO:MAX_IMAGE))throw new Error('format');
+    if(!kind||bytes.length>(isVideo(kind)?MAX_VIDEO:MAX_IMAGE))throw new Error('format');
     clear=new Uint8Array(bytes.length+1);clear[0]=kind;clear.set(bytes,1);bytes.fill(0);bytes=null;
     const material=await crypto.subtle.importKey('raw',current.key,'HKDF',false,['deriveKey']);
     const key=await crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:current.sid,info:encode.encode('LGT-BROWSER-CAST-v1')},material,{name:'AES-GCM',length:256},false,['encrypt']);

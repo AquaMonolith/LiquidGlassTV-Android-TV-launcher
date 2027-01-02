@@ -19,7 +19,7 @@ final class PhoneCastProtocol implements Closeable {
     static final int MAX_IMAGE = 4 * 1024 * 1024;
     static final int MAX_VIDEO = 8 * 1024 * 1024;
     static final int MAX_BODY = ((MAX_VIDEO + 1 + 16 + 2) / 3) * 4 + 128;
-    static final String WEB = "https://studio-preview-production-67765e7d.up.railway.app/cast-test";
+    static final String WEB = "https://studio-preview-production-67765e7d.up.railway.app/cast-test-v2";
     static final byte[] INFO = "LGT-BROWSER-CAST-v1".getBytes(StandardCharsets.US_ASCII);
     static final byte[] OK = ("<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Local Cast</title><h1>Проверьте телевизор</h1><p>Только экран ТВ подтверждает получение.</p></html>").getBytes(StandardCharsets.UTF_8);
     static final byte[] FAIL = "Проверьте телевизор. Передача не подтверждена.".getBytes(StandardCharsets.UTF_8);
@@ -166,10 +166,10 @@ final class PhoneCastProtocol implements Closeable {
                             body=body(c,in,len,bodyEnd);clear=authenticate(body);
                             Arrays.fill(body,(byte)0);body=null;
                             int kind=clear[0]&255, size=clear.length-1;
-                            if(kind<1||kind>3||size<12||size>(kind==3?MAX_VIDEO:MAX_IMAGE)||
-                                    !CastProtocol.matches(kind,Arrays.copyOfRange(clear,1,13)))throw new IOException("Media format");
+                            if(kind<PhoneMediaKind.JPEG||kind>PhoneMediaKind.MOV||size<12||size>(PhoneMediaKind.video(kind)?MAX_VIDEO:MAX_IMAGE)||
+                                    PhoneMediaKind.detect(clear,1,size)!=kind)throw new IOException("Media format");
                             if(closed)throw new IOException("Cancelled");
-                            file=File.createTempFile("lgt-receive-",kind==1?".jpg":kind==2?".png":".mp4",dir);
+                            file=File.createTempFile("lgt-receive-",PhoneMediaKind.extension(kind),dir);
                             try(OutputStream out=new BufferedOutputStream(new FileOutputStream(file))){out.write(clear,1,size);}
                             if(closed)throw new IOException("Cancelled");
                         }catch(IOException|GeneralSecurityException|IllegalArgumentException e){

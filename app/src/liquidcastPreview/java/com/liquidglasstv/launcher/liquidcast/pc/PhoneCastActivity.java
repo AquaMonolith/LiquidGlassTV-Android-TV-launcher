@@ -81,7 +81,7 @@ public final class PhoneCastActivity extends Activity {
                     public void failed(String reason){runOnUiThread(()->{if(id==generation)stop(R.string.liquidcast_pc_receive_failed);});}
                 });
                 final PhoneCastProtocol ready=protocol;
-                final Bitmap bm=qr(PhoneCastProtocol.WEB+"#v=1&h="+address.getHostAddress()+"&p="+ready.port()+"&s="+hex(sid)+"&k="+hex(secret));
+                final Bitmap bm=qr(PhoneCastProtocol.WEB+"#v=2&h="+address.getHostAddress()+"&p="+ready.port()+"&s="+hex(sid)+"&k="+hex(secret));
                 Arrays.fill(secret,(byte)0);Arrays.fill(sid,(byte)0);
                 runOnUiThread(()->{
                     if(id!=generation||isFinishing()){ready.close();return;}
@@ -100,12 +100,25 @@ public final class PhoneCastActivity extends Activity {
     private void show(File f,int kind) {
         if(isFinishing()){f.delete();return;}
         image.setImageDrawable(null);media=f;
-        if(kind==CastProtocol.MP4){
+        if(PhoneMediaKind.video(kind)){
             video.setVisibility(View.VISIBLE);image.setVisibility(View.GONE);
-            video.setOnErrorListener((mp,w,e)->{stop(R.string.liquidcast_pc_bad_media);return true;});
+            video.setOnErrorListener((mp,w,e)->{stop(kind==PhoneMediaKind.MOV?R.string.liquidcast_phone_mov_unsupported:R.string.liquidcast_pc_bad_media);return true;});
             video.setOnCompletionListener(mp->stop(R.string.liquidcast_pc_complete));
             video.setVideoPath(f.getAbsolutePath());video.start();status.setText(R.string.liquidcast_pc_video);
             final int id=generation;new Handler(Looper.getMainLooper()).postDelayed(()->{if(id==generation)stop(R.string.liquidcast_pc_complete);},120000);return;
+        }
+        if(kind==PhoneMediaKind.HEIF){
+            if(Build.VERSION.SDK_INT<28){stop(R.string.liquidcast_phone_heif_unsupported);return;}
+            try{
+                Bitmap b=ImageDecoder.decodeBitmap(ImageDecoder.createSource(f),(decoder,info,source)->{
+                    int w=info.getSize().getWidth(),h=info.getSize().getHeight();
+                    if(w<=0||h<=0||w>12000||h>12000||(long)w*h>60000000L)throw new IllegalArgumentException("Image dimensions");
+                    int sample=1;while((long)Math.ceil((double)w/sample)*Math.ceil((double)h/sample)>4000000)sample*=2;
+                    decoder.setTargetSampleSize(sample);decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                });
+                image.setImageBitmap(b);status.setText(R.string.liquidcast_pc_image);
+            }catch(IOException|RuntimeException e){stop(R.string.liquidcast_phone_heif_unsupported);}
+            return;
         }
         BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);
         if(o.outWidth<=0||o.outHeight<=0||o.outWidth>12000||o.outHeight>12000){stop(R.string.liquidcast_pc_bad_media);return;}

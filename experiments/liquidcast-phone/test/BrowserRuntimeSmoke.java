@@ -70,8 +70,9 @@ public final class BrowserRuntimeSmoke extends Instrumentation {
         public void close(){try{server.close();}catch(IOException ignored){}try{if(peer!=null)peer.close();}catch(IOException ignored){}try{if(target!=null)target.close();}catch(IOException ignored){}}
     }
     private Relay announce(int round)throws Exception{
-        String raw=qr();Uri u=Uri.parse(raw);check("https".equals(u.getScheme())&&"localhost".equals(u.getHost())&&u.getPort()==18443,"fixture sender origin");
+        String raw=qr();Uri u=Uri.parse(raw);check("https".equals(u.getScheme())&&"localhost".equals(u.getHost())&&u.getPort()==18443&&"/cast-test-v2".equals(u.getPath()),"fixture sender origin");
         Uri q=Uri.parse("https://x/?"+u.getEncodedFragment());
+        check("2".equals(q.getQueryParameter("v")),"QR capability version");
         String host=q.getQueryParameter("h");int port=Integer.parseInt(q.getQueryParameter("p"));
         byte[] address=InetAddress.getByName(host).getAddress();int a=address[0]&255,b=address[1]&255;
         check(address.length==4&&(a==10||a==192&&b==168||a==172&&b>=16&&b<=31),"RFC1918 endpoint");
@@ -111,9 +112,23 @@ public final class BrowserRuntimeSmoke extends Instrumentation {
                 exact("fixture.mp4");report("browser MP4 exact bytes, Android MediaPlayer rendered and position advanced");
             }
             cleanup();report("Stop removes private video and file");
+            stage="HEIC";
+            try(Relay relay=announce(3)){
+                waitFor(()->ui(()->(status.getText().toString().equals("Image received.")||status.getText().toString().equals("Получено изображение."))&&image.getDrawable() instanceof BitmapDrawable),100000,"HEIC decode");
+                exact("fixture.heic");runOnMainSync(()->{Bitmap b=((BitmapDrawable)image.getDrawable()).getBitmap();check(b.getWidth()==320&&b.getHeight()==180,"HEIC dimensions");int px=b.getPixel(100,80);check(Math.abs(Color.red(px)-104)<20&&Math.abs(Color.green(px)-160)<20&&Math.abs(Color.blue(px)-215)<20,"HEIC pixel");});
+                report("browser HEIC exact bytes, Android ImageDecoder dimensions/pixel");
+            }
+            cleanup();report("Stop removes private HEIC and image");
+            stage="MOV";rendered.set(false);
+            runOnMainSync(()->video.setOnInfoListener((mp,w,e)->{if(w==MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START)rendered.set(true);return false;}));
+            try(Relay relay=announce(4)){
+                waitFor(()->rendered.get()&&ui(()->video.getVisibility()==View.VISIBLE&&video.isPlaying()&&video.getCurrentPosition()>200),100000,"MOV render/time");
+                exact("fixture.mov");report("browser QuickTime MOV exact bytes, Android MediaPlayer rendered and position advanced");
+            }
+            cleanup();report("Stop removes private MOV and file");
             stage="exit";runOnMainSync(()->activity.finish());waitFor(this::empty,8000,"exit cleanup");report("exit retains no private media");
             result.putString("stream","PHONE_BROWSER_ANDROID_PASS checks="+checks+"\n");finish(Activity.RESULT_OK,result);
         }catch(Throwable e){result.putString("stream","PHONE_BROWSER_ANDROID_FAIL stage="+stage+" type="+e.getClass().getSimpleName()+"\n");finish(Activity.RESULT_CANCELED,result);}
-        finally{if(cache!=null)for(int i=1;i<=2;i++){new File(cache,"phone-ci-"+i).delete();new File(cache,"phone-ci-"+i+".tmp").delete();}}
+        finally{if(cache!=null)for(int i=1;i<=4;i++){new File(cache,"phone-ci-"+i).delete();new File(cache,"phone-ci-"+i+".tmp").delete();}}
     }
 }

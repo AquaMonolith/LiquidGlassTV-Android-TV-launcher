@@ -23,7 +23,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args):pass
     def do_GET(self):
         self.server.seen.append((self.command,self.path,self.headers.get('Referer')))
-        file={'/cast-test':'index.html','/cast-test/style.css':'style.css','/cast-test/phone.mjs':'phone.mjs'}.get(self.path)
+        file={'/cast-test-v2':'index.html','/cast-test-v2/style.css':'style.css','/cast-test-v2/phone.mjs':'phone.mjs'}.get(self.path)
         if not file:self.send_error(404);return
         data=(ROOT/'web'/file).read_bytes()
         typ={'html':'text/html','css':'text/css','mjs':'text/javascript'}[file.rsplit('.',1)[1]]
@@ -55,9 +55,9 @@ def run():
         try:
             with sync_playwright() as p:
                 b=p.chromium.launch(headless=True,args=['--no-sandbox','--ignore-certificate-errors-spki-list='+pin])
-                for i,name in enumerate(['fixture.png','fixture.mp4'],1):
+                for i,name in enumerate(['fixture.png','fixture.mp4','fixture.heic','fixture.mov'],1):
                     qr,relay=ready(i);url=urllib.parse.urlsplit(qr)
-                    assert url.scheme=='https' and url.netloc=='localhost:18443' and url.path=='/cast-test'
+                    assert url.scheme=='https' and url.netloc=='localhost:18443' and url.path=='/cast-test-v2'
                     fields=dict(urllib.parse.parse_qsl(url.fragment));host=fields['h'];port=int(fields['p'])
                     import ipaddress
                     assert ipaddress.ip_address(host) in ipaddress.ip_network('10.0.0.0/8') or ipaddress.ip_address(host) in ipaddress.ip_network('192.168.0.0/16') or ipaddress.ip_address(host) in ipaddress.ip_network('172.16.0.0/12')
@@ -69,8 +69,12 @@ def run():
                     posts=[];page.on('request',lambda req:posts.append((req.method,req.url,req.post_data)) if req.method=='POST' else None)
                     try:
                         page.goto(qr);page.wait_for_function("!document.querySelector('#media').disabled")
-                        assert page.url=='https://localhost:18443/cast-test'
-                        page.locator('#media').set_input_files(str(ROOT/'build'/name))
+                        assert page.url=='https://localhost:18443/cast-test-v2'
+                        if name=='fixture.heic': # iOS picker may report generic/empty MIME, detect actual bytes.
+                            page.locator('#media').set_input_files({'name':'test.HEIF','mimeType':'','buffer':(ROOT/'build'/name).read_bytes()})
+                        elif name=='fixture.mov':
+                            page.locator('#media').set_input_files({'name':'test.MOV','mimeType':'application/octet-stream','buffer':(ROOT/'build'/name).read_bytes()})
+                        else:page.locator('#media').set_input_files(str(ROOT/'build'/name))
                         page.locator('#prepare').click();page.wait_for_function("!document.querySelector('#send').disabled")
                         assert not posts
                         page.locator('#send').click()

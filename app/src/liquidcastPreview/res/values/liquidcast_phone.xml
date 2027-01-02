@@ -1,6 +1,8 @@
 <resources>
     <string name="liquidcast_phone_title">LiquidCast · Приём с телефона</string>
-    <string name="liquidcast_phone_intro">Одно фото JPEG/PNG до 4 МиБ или MP4 до 8 МиБ. Домашняя сеть; не повтор экрана и не AirPlay.</string>
+    <string name="liquidcast_phone_intro">Одно фото JPEG/PNG/HEIC/HEIF до 4 МиБ или MP4/MOV до 8 МиБ. Нужен совместимый декодер. Домашняя сеть; не повтор экрана и не AirPlay.</string>
     <string name="liquidcast_phone_start">Начать QR-тест</string>
     <string name="liquidcast_phone_waiting">120 секунд · один файл. Отсканируйте QR только своим телефоном. HTTPS-страница должна быть предварительно развёрнута.</string>
+    <string name="liquidcast_phone_heif_unsupported">Этот HEIC/HEIF не поддерживается декодером телевизора.</string>
+    <string name="liquidcast_phone_mov_unsupported">Этот MOV не поддерживается декодером телевизора.</string>
 </resources>
