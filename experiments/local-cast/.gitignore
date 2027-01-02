@@ -1,0 +1,4 @@
+/build/
+/*.apk
+/*.apk.idsig
+__pycache__/

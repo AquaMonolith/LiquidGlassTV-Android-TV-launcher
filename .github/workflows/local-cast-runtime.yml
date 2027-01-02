@@ -1,0 +1,98 @@
+name: Local Cast Android runtime experiment
+
+on:
+  push:
+    branches: [prototype/local-cast-runtime]
+    paths:
+      - '.github/workflows/local-cast-runtime.yml'
+      - 'experiments/local-cast/**'
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Build only the isolated receiver and instrumentation fixture
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'platforms;android-34' 'build-tools;34.0.0'
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          export R8_JAR="$RUNNER_TEMP/local-cast-r8.jar"
+          export ZXING_JAR="$RUNNER_TEMP/local-cast-zxing.jar"
+          curl --fail --location --retry 2 --max-time 120 -o "$R8_JAR" https://storage.googleapis.com/r8-releases/raw/8.3.37/r8.jar
+          curl --fail --location --retry 2 --max-time 90 -o "$ZXING_JAR" https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar
+          echo "900dfbc649519969fc5a4c7520d6b7355338e565fa1249874e0190b8d61b1199  $R8_JAR" | sha256sum -c -
+          echo "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  $ZXING_JAR" | sha256sum -c -
+          python3 -m venv "$RUNNER_TEMP/local-cast-python"
+          source "$RUNNER_TEMP/local-cast-python/bin/activate"
+          python3 -m pip install --quiet 'Pillow==11.3.0'
+          command -v ffmpeg
+          cd experiments/local-cast
+          bash build.sh
+          bash test/runtime/build.sh
+          # No production signing keys; no artifact upload.
+      - name: Start one disposable official Android TV API 34 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE='system-images;android-34;android-tv;x86'
+          sdkmanager --install emulator "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/local-cast-tv"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_DIR="$ANDROID_AVD_HOME/local-cast-tv.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then
+            DEVICE_ARGS=(--device tv_1080p)
+          fi
+          printf 'no\n' | avdmanager create avd --force --name local-cast-tv --path "$AVD_DIR" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD_DIR/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/local-cast-tv.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/local-cast-tv.ini"
+          fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd local-cast-tv -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/local-cast-emulator.log" 2>&1 &
+          timeout 240 adb -s "$SERIAL" wait-for-device
+          timeout 300 bash -c 'until [[ $(timeout 10 adb -s "$SERIAL" shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          test "$(adb -s "$SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          test "$(adb -s "$SERIAL" shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+          adb -s "$SERIAL" shell pm list features | grep -F 'android.software.leanback'
+          adb -s "$SERIAL" shell wm dismiss-keyguard || true
+          sleep 15
+      - name: Exercise actual receiver UI, Android crypto and rendering
+        run: |
+          set -euo pipefail
+          cd experiments/local-cast
+          test "$(adb -s "$SERIAL" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          adb -s "$SERIAL" install LGT-Local-Cast-0.2-dev.apk
+          adb -s "$SERIAL" install build/runtime/runtime-test.apk
+          timeout 160 adb -s "$SERIAL" shell am instrument -w -r com.liquidglasstv.localcast.runtime/.RuntimeSmoke | tee "$RUNNER_TEMP/local-cast-runtime.txt"
+          grep -F 'LGT_RUNTIME_PASS checks=7' "$RUNNER_TEMP/local-cast-runtime.txt"
+          grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/local-cast-runtime.txt"
+      - name: Stop disposable emulator (no APK artifacts)
+        if: always()
+        run: |
+          timeout 10 adb -s "$SERIAL" emu kill || true

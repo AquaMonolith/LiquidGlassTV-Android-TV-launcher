@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>LiquidGlassTV · Local Cast</title><link rel="stylesheet" href="/cast-test/style.css"><script type="module" src="/cast-test/phone.mjs"></script></head>
+<body><main>
+<header><p class="eyebrow">LIQUIDGLASSTV</p><h1>На большой экран</h1><p>Local Cast · тестовая передача одного файла</p></header>
+<section class="card"><p id="status" role="status" aria-live="polite">Проверка QR…</p>
+<label for="media">Выберите фото или видео</label><input type="file" id="media" accept="image/jpeg,image/png,video/mp4" disabled>
+<p class="small">JPEG/PNG до 4 МиБ · MP4 до 8 МиБ. HEIC и MOV пока не поддерживаются.</p>
+<button type="button" id="prepare" disabled>Зашифровать файл</button>
+<form id="handoff" method="post" enctype="application/x-www-form-urlencoded" autocomplete="off">
+<input name="s" type="hidden"><input name="n" type="hidden"><input name="c" type="hidden">
+<button type="submit" id="send" disabled>Отправить на ТВ</button></form>
+</section>
+<p class="small">Содержимое зашифровывается на телефоне. Сайт не получает фото или видео. Подтверждение результата только на экране ТВ. Используйте домашнюю Wi-Fi сеть. Это не AirPlay и не повтор экрана.</p>
+<noscript>Для шифрования требуется JavaScript.</noscript>
+</main></body>
+</html>
