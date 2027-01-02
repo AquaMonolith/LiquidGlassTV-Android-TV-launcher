@@ -51,9 +51,13 @@ public final class OfflineMiracastDiagnostic {
             if(active.closed)Toast.makeText(activity,R.string.cast_diag_releasing,Toast.LENGTH_SHORT).show();
             return;
         }
-        OfflineMiracastDiagnostic next=new OfflineMiracastDiagnostic(activity);
-        active=next;
-        try{next.show();}catch(RuntimeException unavailable){next.close();Toast.makeText(activity,R.string.cast_diag_unavailable,Toast.LENGTH_SHORT).show();}
+        OfflineMiracastDiagnostic next=null;
+        try{
+            next=new OfflineMiracastDiagnostic(activity);active=next;next.show();
+        }catch(RuntimeException unavailable){
+            if(next!=null)next.close();
+            if(!activity.isFinishing()&&!activity.isDestroyed())Toast.makeText(activity,R.string.cast_diag_unavailable,Toast.LENGTH_SHORT).show();
+        }
     }
     private OfflineMiracastDiagnostic(Activity activity) {
         this.activity=activity;
@@ -103,9 +107,12 @@ public final class OfflineMiracastDiagnostic {
     private void close(){
         if(closed)return;
         closed=true;cancel();
-        if(registered){registered=false;activity.getApplication().unregisterActivityLifecycleCallbacks(lifecycle);}
-        if(dialog.isShowing())dialog.dismiss();
-        if(session==null&&active==this)active=null;
+        try{
+            if(registered){registered=false;activity.getApplication().unregisterActivityLifecycleCallbacks(lifecycle);}
+        }catch(RuntimeException unavailable){/* Activity teardown */}finally{
+            try{if(dialog.isShowing())dialog.dismiss();}catch(RuntimeException unavailable){/* stale window during Activity teardown */}
+            if(session==null&&active==this)active=null;
+        }
     }
     private void update(Session current,int message){
         main.post(()->{if(!closed&&session==current&&current.running)status.setText(message);});
