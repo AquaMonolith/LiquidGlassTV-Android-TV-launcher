@@ -45,8 +45,10 @@ jobs:
           echo "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  $ZXING_JAR" | sha256sum -c -
           python3 -m venv "$RUNNER_TEMP/local-cast-python"
           source "$RUNNER_TEMP/local-cast-python/bin/activate"
-          python3 -m pip install --quiet 'Pillow==11.3.0'
-          command -v ffmpeg
+          python3 -m pip install --quiet 'Pillow==11.3.0' 'imageio-ffmpeg==0.6.0'
+          export FFMPEG_BIN="$(python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+          test -x "$FFMPEG_BIN"
+          "$FFMPEG_BIN" -version | sed -n '1p'
           cd experiments/local-cast
           bash build.sh
           bash test/runtime/build.sh

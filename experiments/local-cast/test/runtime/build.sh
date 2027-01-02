@@ -13,7 +13,7 @@ from PIL import Image,ImageDraw
 im=Image.new('RGB',(320,180),(20,30,50));d=ImageDraw.Draw(im);d.rectangle((25,30,295,150),fill=(104,160,215))
 im.save('build/runtime/assets/fixture.png');im.save('build/runtime/assets/fixture.jpg', quality=95, subsampling=0)
 PY
-ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=royalblue:s=320x180:r=25 -t 8 -c:v libx264 -pix_fmt yuv420p -movflags +faststart build/runtime/assets/fixture.mp4
+"${FFMPEG_BIN:-ffmpeg}" -hide_banner -loglevel error -y -f lavfi -i color=c=royalblue:s=320x180:r=25 -t 8 -c:v libx264 -pix_fmt yuv420p -movflags +faststart build/runtime/assets/fixture.mp4
 java -m jdk.compiler/com.sun.tools.javac.Main -source 8 -target 8 -bootclasspath "$A:$B/core-lambda-stubs.jar" -cp "$Z" -d build/runtime/classes $(find test/runtime/src -name '*.java')
 java -cp "$R" com.android.tools.r8.D8 --min-api 26 --lib "$A" --output build/runtime/dex $(find build/runtime/classes -name '*.class') "$Z"
 "$B/aapt2" link -o build/runtime/base.apk --manifest test/runtime/AndroidManifest.xml -I "$A" -A build/runtime/assets
