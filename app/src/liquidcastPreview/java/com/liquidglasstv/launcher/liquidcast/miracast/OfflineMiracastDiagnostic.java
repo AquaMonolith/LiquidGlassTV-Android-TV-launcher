@@ -143,6 +143,7 @@ public final class OfflineMiracastDiagnostic {
                 if(!running||!target.isValid())throw new IOException("Test cancelled");
                 if(!AacPlayer.supported())throw new IOException("AAC-LC / stereo PCM unsupported");
                 audio=new AacPlayer(activity,clock,()->update(this,R.string.cast_diag_audio),()->running=false);
+                audio.prepare();
                 WfdDemux demux=new WfdDemux(decoder,audio);
                 try(InputStream in=activity.getResources().openRawResource(R.raw.liquidcast_wfd_selftest)){
                     byte[] packet=new byte[188*7];
@@ -154,19 +155,20 @@ public final class OfflineMiracastDiagnostic {
                         if(count%188!=0)throw new IOException("Invalid offline MPEG-TS");
                         long due=start+sent*8/1000;
                         while(running&&target.isValid()&&SystemClock.elapsedRealtime()<due){
-                            decoder.pump();audio.pump();
+                            audio.pump();decoder.pump();audio.pump();
                             Thread.sleep(Math.max(1,Math.min(10,due-SystemClock.elapsedRealtime()+1)));
                         }
                         if(!running||!target.isValid())break;
-                        demux.feed(packet,0,count);sent+=count;decoder.pump();audio.pump();
+                        demux.feed(packet,0,count);sent+=count;audio.pump();decoder.pump();audio.pump();
                     }
                 }
                 if(running&&target.isValid()){
-                    demux.flush();
+                    demux.flush();audio.finishInput();
                     for(int i=0;i<165&&running&&target.isValid();i++){
-                        decoder.pump();audio.pump();Thread.sleep(10);
+                        audio.pump();decoder.pump();audio.pump();Thread.sleep(10);
                     }
                 }
+                if(running&&target.isValid())android.util.Log.i("LiquidCastAudio",audio.evidence()+" videoRendered="+decoder.rendered+" videoInvalid="+decoder.invalidTargets);
                 result=running&&target.isValid()
                         ?activity.getString(R.string.cast_diag_result,decoder.rendered,audio.pcmFramesQueued,audio.droppedTotal(),decoder.dropped,audio.codecStarts,decoder.codecStarts)
                         :activity.getString(R.string.cast_diag_stopped);

@@ -60,13 +60,14 @@ public final class WfdTimingTest{
         byte[] payload=new byte[480*4];for(int i=0;i<payload.length;i++)payload[i]=(byte)i;
         ByteArrayOutputStream seen=new ByteArrayOutputStream();
         PcmPlayoutQueue.Sink sink=(bytes,off,len)->{int n=Math.min(40,len);seen.write(bytes,off,n);return n;};
-        yes(q.offer(payload,100*MS),"initial offer");
+        yes(q.offer(payload,200*MS),"initial offer");
         q.pump(10*MS,sink);equal(seen.size(),0,"future data retained");
-        q.pump(70*MS,sink);equal(seen.size(),40,"partial write retained");
+        q.pump(90*MS,sink);equal(seen.size(),40,"partial write retained");
         // Each short write is retained at the exact remaining offset.
         for(int i=0;i<60&&q.pendingBytes()>0;i++)q.pump(90*MS,sink);
         yes(Arrays.equals(seen.toByteArray(),payload),"byte exact partial write without duplicate/flush");
         equal(q.writtenFrames,480,"PCM sample accounting");
+        equal(q.firstWrittenTargetNs,200*MS,"sink anchor is first accepted frame, not pump time");
         equal(q.pendingBytes(),0,"drained queue");
         yes(q.offer(new byte[4],100*MS),"late frame offered");
         q.pump(251*MS,(b,o,n)->{throw new AssertionError("late PCM output");});
@@ -82,9 +83,9 @@ public final class WfdTimingTest{
         yes(!q.offer(new byte[4],500*MS),"reject chunk overflow");
         q.clear();
         yes(q.offer(new byte[480*4],500*MS),"due pacing");
-        q.pump(460*MS,(b,o,n)->{equal(n,4,"output no more than currently due");return n;});
+        q.pump(380*MS,(b,o,n)->{equal(n,4,"output no more than currently due");return n;});
         equal(q.pendingBytes(),1916,"future samples not written early");
-        q.clear();
+        q.clear();equal(q.firstWrittenTargetNs,PlayoutClock.INVALID,"new sink session has no old anchor");
         yes(!q.offer(new byte[4],PlayoutClock.INVALID),"invalid target rejected");
     }
     static void compressedQueue(){

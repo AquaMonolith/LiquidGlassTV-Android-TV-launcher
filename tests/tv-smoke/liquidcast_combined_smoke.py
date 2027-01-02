@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Actual disposable Android TV D-pad for both separately validated developer adapters."""
 import argparse
+import re
 from pathlib import Path
 import liquidcast_smoke as base
 import smoke as ui
@@ -67,7 +68,22 @@ def main():
     ui.key(19);ui.wait_for(lambda x:"Open PC test" in ui.focus_label(x),"Up from Close did not reach PC test")
     ui.key(19);ui.wait_for(lambda x:"Run offline video/audio test" in ui.focus_label(x),"Up from PC test did not reach decoder test")
     (report/"liquidcast-offline-focus.png").write_bytes(ui.adb("exec-out","screencap","-p"))
-    base.offline_diagnostic(report)
+    ui.adb('logcat','-c') # disposable emulator, synthetic fixture only
+    try:
+        base.offline_diagnostic(report)
+    finally:
+        audio_log=ui.adb('logcat','-d','-s','LiquidCastAudio:I','*:S').decode(errors='replace')
+        print(audio_log,flush=True)
+    samples=re.findall(r'decoded=\d+ written=.*?videoInvalid=\d+', audio_log)
+    assert samples, 'No synthetic playback-head and drop evidence'
+    v={k:int(n) for k,n in re.findall(r'(\w+)=(-?\d+)',samples[0])}
+    # Stricter than the original 96k submitted-frame gate. A clean stream needs
+    # the entire decoded fixture, no loss, actual playback-head progress, and EOS.
+    assert v['decoded']==145408 and v['written']==v['decoded'],v
+    assert v['played']>=v['written']-1024 and v['dropped']==0 and v['underrunsDuringWrites']==0,v
+    assert v['encodedPending']==v['pendingBytes']==0 and v['eos']==1 and v['starts']==1,v
+    assert 0<=v['startErrorMs']<=80,v
+    print('PASS: all AAC fixture samples written; playback head, no underrun/drop, EOS',flush=True)
     ui.key(4);ui.wait_for(ui.home_visible,"Back from combined center did not return home")
     print("PASS: combined native-unverified statuses, both actions reachable; WFD offline playback/cleanup",flush=True)
 
