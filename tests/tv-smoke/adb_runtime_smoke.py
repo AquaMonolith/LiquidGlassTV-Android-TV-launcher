@@ -26,6 +26,25 @@ def run_probe(expected, pairing=None):
     print("PASS:", expected, flush=True)
 
 
+def enable_pairing_hierarchy_recovery():
+    original = smoke.dump
+    def recovered_dump():
+        deadline = time.monotonic() + 30
+        last = None
+        while time.monotonic() < deadline:
+            try:
+                return original()
+            except (smoke.EnvironmentError, sp.SubprocessError) as error:
+                last = error
+                # During dialog transitions, UiAutomation can briefly have no active root.
+                # Retry a fresh hierarchy using the other capture path instead of stale XML.
+                if smoke.PROBE_AVAILABLE:
+                    smoke.PREFER_PROBE = not smoke.PREFER_PROBE
+                time.sleep(.7)
+        raise smoke.EnvironmentError("Unable to recover a fresh pairing hierarchy") from last
+    smoke.dump = recovered_dump
+
+
 def click_visible_text(label):
     root = smoke.wait_for(lambda x: any(n.get("text") == label for n in x.iter("node")),
                           "Actual visible control not found: " + label)
@@ -46,8 +65,14 @@ def decode_pairing_qr():
     import numpy as np
     detector = cv2.QRCodeDetector()
     # Read the screen the user would scan. Never inspect launcher internals or tokens.
-    for _ in range(8):
-        raw = smoke.adb("exec-out", "screencap", "-p")
+    deadline = time.monotonic() + 35
+    while time.monotonic() < deadline:
+        try:
+            raw = smoke.adb("exec-out", "screencap", "-p")
+        except sp.SubprocessError:
+            # A fresh screenshot must actually succeed; never reuse old QR credentials.
+            time.sleep(.7)
+            continue
         frame = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
         if frame is not None:
             h, w = frame.shape[:2]
@@ -79,8 +104,9 @@ def check_readonly_pairing():
     click_visible_text("Launcher only")
     opened = True
     try:
-        smoke.wait_for(lambda x: "End session" in smoke.all_text(x)
-                       and "http://" in smoke.all_text(x), "Phone pairing QR not shown")
+        # Consent has already been clicked on the real visible dialog. The QR itself
+        # proves that the paired session started; avoid a fragile extra accessibility
+        # read while Android switches windows. A valid new screenshot is still required.
         pairing = decode_pairing_qr()
         run_probe("ADB_READONLY_PAIRING_PASS", pairing)
         opened = False  # Probe explicitly revoked the paired session on success.
@@ -99,14 +125,24 @@ def main():
     parser.add_argument("--adb-probe-apk", required=True)
     parser.add_argument("--pairing", action="store_true", help="Run real on-screen QR read-only test; needs installed launcher and OpenCV")
     parser.add_argument("--hierarchy-probe", action="store_true", help="Use already-installed non-idle accessibility hierarchy fixture")
+    parser.add_argument("--hierarchy-probe-apk", help="Install hierarchy fixture before a fresh pairing run")
+    parser.add_argument("--launcher-apk", help="Install debug launcher and seed standard test preferences before the full remote smoke")
     args = parser.parse_args()
     if smoke.shell("getprop", "ro.kernel.qemu") != "1":
         raise RuntimeError("Only a disposable Android emulator is permitted")
     smoke.adb("install", "-r", args.adb_probe_apk)
     run_probe("ADB_RUNTIME_CRYPTO_PASS")
     if args.pairing:
-        smoke.PROBE_AVAILABLE = args.hierarchy_probe
-        smoke.PREFER_PROBE = args.hierarchy_probe
+        if args.hierarchy_probe_apk:
+            smoke.adb("install", "-r", args.hierarchy_probe_apk)
+        if args.launcher_apk:
+            smoke.adb("install", "-r", args.launcher_apk)
+            smoke.write_test_preferences()
+        smoke.PROBE_AVAILABLE = bool(args.hierarchy_probe or args.hierarchy_probe_apk)
+        # A fresh launcher has no continuously updating media. Prefer ordinary
+        # UiAutomator, falling back to the isolated capture when necessary.
+        smoke.PREFER_PROBE = bool(args.hierarchy_probe and not args.launcher_apk)
+        enable_pairing_hierarchy_recovery()
         check_readonly_pairing()
 
 

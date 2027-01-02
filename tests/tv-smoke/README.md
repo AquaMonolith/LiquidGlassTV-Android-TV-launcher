@@ -98,3 +98,13 @@ python3 tests/tv-smoke/adb_runtime_smoke.py --adb-probe-apk "$RUNNER_TEMP/adb-pr
 ```
 
 The pairing probe sends only negative mutation requests to an unsupported emulator. It does not enable debugging or connect to a real ADB daemon. The real authorized legacy connection on the exact Xiaomi profile still requires physical-device validation.
+
+For CI, prefer the real QR test on a fresh emulator before the long playback/navigation smoke, rather than after hundreds of UI snapshots. Pass the debug launcher and hierarchy fixture APK; the subsequent regular smoke can reinstall/reset its own standard preferences.
+
+```sh
+python3 tests/tv-smoke/adb_runtime_smoke.py --adb-probe-apk "$RUNNER_TEMP/adb-probe/fixture.apk" --pairing \
+  --launcher-apk app/build/outputs/apk/debug/app-debug.apk \
+  --hierarchy-probe-apk "$RUNNER_TEMP/probe/fixture.apk"
+```
+
+Actual consent still comes from the visible TV UI. After clicking Launcher only, the test decodes fresh screenshots directly instead of requiring a transient accessibility root; endpoint checks remain unchanged. No QR token is read from private app state.
