@@ -9,6 +9,8 @@ import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 
@@ -57,13 +59,16 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
     private final RectF[] reflectionRects;
     private final Bitmap[] reflections;
     private static Bitmap atlas, ornaments, gifts, tinsel;
+    private static FestiveFrameClock sharedClock;
+
+    private final FestiveFrameClock clock;
+    private final Bitmap ledSprites, ornamentSprites, giftSprites, tinselSprite;
     private static final Bitmap[] topGlows = new Bitmap[GarlandGeometry.COLOR_COUNT];
     private static final Bitmap[] treeGlows = new Bitmap[GarlandGeometry.COLOR_COUNT];
     private final Bitmap[] glows;
     private final RectF bloomRect = new RectF(), ornamentRect = new RectF();
     private boolean running, requested;
-    private long epoch;
-    private float seconds;
+    private final FestiveFrameClock.Phase phase = new FestiveFrameClock.Phase();
 
     FestiveDecorView(Context context, int foliageResource, FestiveLayoutData.Lamp[] lamps,
                      boolean tree) {
@@ -71,9 +76,12 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
         this.lamps = lamps;
         this.tree = tree;
         foliage = decode(context, foliageResource);
-        sharedAtlas(context);
-        if (tree) { sharedOrnaments(context); sharedGifts(context); sharedTinsel(); }
+        ledSprites = sharedAtlas(context);
+        ornamentSprites = tree ? sharedOrnaments(context) : null;
+        giftSprites = tree ? sharedGifts(context) : null;
+        tinselSprite = tree ? sharedTinsel() : null;
         glows = sharedGlows(tree);
+        clock = sharedClock(context);
         xs = new float[lamps.length]; ys = new float[lamps.length];
         sizes = new float[lamps.length]; phases = new float[lamps.length];
         brightness = new float[lamps.length];
@@ -116,7 +124,7 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
     }
 
     private void drawGifts(Canvas canvas) {
-        Bitmap boxes = sharedGifts(getContext());
+        Bitmap boxes = giftSprites;
         if (boxes == null) return;
         float width = imageRect.width() * .94f;
         float height = width * boxes.getHeight() / boxes.getWidth();
@@ -155,7 +163,7 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
     }
 
     private void drawTreeOrnaments(Canvas canvas) {
-        Bitmap sprites = sharedOrnaments(getContext());
+        Bitmap sprites = ornamentSprites;
         if (sprites == null) return;
         float h = imageRect.height(), w = imageRect.width();
         for (float[] ornament : BAUBLES) {
@@ -172,23 +180,40 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
         float tipX = imageRect.left + w * .493f;
         drawOrnament(canvas, sprites, 0, tipX, starTop, starSize, 255);
         drawOrnament(canvas, sprites, 1, tipX, starTop, starSize,
-                Math.round(255f * GarlandGeometry.starIntensity(seconds)));
+                Math.round(255f * GarlandGeometry.starIntensity(phase.seconds())));
         imagePaint.setAlpha(255);
     }
 
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
-            if (!requested || !running || !isShown() || getWindowVisibility() != VISIBLE) {
-                halt();
-                return;
-            }
-            long delay = AnimPolicy.ambientLoopDelay(getContext(),
-                    DeviceProfile.get(getContext()).tier() == DeviceProfile.Tier.LOW ? 88L : 55L);
-            if (delay == Long.MAX_VALUE) { halt(); return; }
-            seconds = (SystemClock.uptimeMillis() - epoch) * .001f;
-            invalidate();
-            postDelayed(this, Math.max(50L, delay));
+    private static FestiveFrameClock sharedClock(Context context) {
+        // Views are created on the main thread. Capture only the application;
+        // removing the last active view cancels the pending dispatch.
+        if (sharedClock == null) {
+            Context app = context.getApplicationContext();
+            Handler handler = new Handler(Looper.getMainLooper());
+            sharedClock = new FestiveFrameClock(new FestiveFrameClock.Dispatch() {
+                @Override public void post(Runnable callback, long delayMillis) {
+                    handler.postDelayed(callback, delayMillis);
+                }
+                @Override public void cancel(Runnable callback) {
+                    handler.removeCallbacks(callback);
+                }
+            }, SystemClock::uptimeMillis, () -> AnimPolicy.ambientLoopDelay(app,
+                    DeviceProfile.get(app).tier() == DeviceProfile.Tier.LOW ? 88L : 55L));
         }
+        return sharedClock;
+    }
+
+    private final FestiveFrameClock.Listener frame = new FestiveFrameClock.Listener() {
+        @Override public boolean frame(long now) {
+            if (!requested || !running || !isShown() || getWindowVisibility() != VISIBLE) {
+                running = false;
+                return false;
+            }
+            phase.advance(now);
+            invalidate();
+            return true;
+        }
+        @Override public void animationDisabled() { running = false; }
     };
 
     @Override public final void setLayerVisible(boolean visible) {
@@ -197,16 +222,16 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
     @Override public final void start() { requested = true; begin(); }
     @Override public final void stop() { requested = false; halt(); }
     private void begin() {
-        if (tick == null || running || !requested || !isAttachedToWindow()
+        if (clock == null || frame == null || running || !requested || !isAttachedToWindow()
                 || !isShown() || getWindowVisibility() != VISIBLE) return;
         if (!AnimPolicy.ambientEnabled(getContext())) { invalidate(); return; }
         running = true;
-        epoch = SystemClock.uptimeMillis() - (long) (seconds * 1000f);
-        post(tick);
+        phase.resume(SystemClock.uptimeMillis());
+        clock.start(frame);
     }
     private void halt() {
         running = false;
-        if (tick != null) removeCallbacks(tick);
+        if (clock != null && frame != null) clock.stop(frame);
     }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); begin(); }
     @Override protected void onDetachedFromWindow() { halt(); super.onDetachedFromWindow(); }
@@ -261,15 +286,15 @@ abstract class FestiveDecorView extends View implements FestiveLayerState.Layer 
         canvas.drawBitmap(foliage, null, imageRect, imagePaint);
         if (tree) {
             // The foil stays behind balls and LEDs. No per-frame path or bitmap allocation.
-            canvas.drawBitmap(tinsel, null, imageRect, imagePaint);
+            canvas.drawBitmap(tinselSprite, null, imageRect, imagePaint);
             drawTreeOrnaments(canvas);
         }
-        Bitmap sprites = sharedAtlas(getContext());
+        Bitmap sprites = ledSprites;
         if (sprites == null) return;
         for (int i = 0; i < lamps.length; i++) {
             // The reflection and bulb/bloom use the same phase at the same instant.
             // Reuse the intensity rather than repeating the cosine for each draw pass.
-            brightness[i] = GarlandGeometry.intensity(seconds, phases[i], tree);
+            brightness[i] = GarlandGeometry.intensity(phase.seconds(), phases[i], tree);
             if (reflections[i] == null) continue;
             imagePaint.setAlpha(Math.round((tree ? 255f : 230f) * brightness[i]));
             canvas.drawBitmap(reflections[i], null, reflectionRects[i], imagePaint);
