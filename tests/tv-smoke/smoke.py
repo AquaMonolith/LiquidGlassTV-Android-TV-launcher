@@ -420,7 +420,17 @@ def check_listener_status_in_settings(use_home=True):
         key(20)
     else:
         raise EnvironmentError("Could not reach Dynamic Island permission row")
-    key(3 if use_home else 4)
+    if use_home:
+        key(3)
+    else:
+        key(4)
+        # On API28 Back from the right content intentionally returns to the
+        # left settings section. Close only after that exact intermediate UI.
+        intermediate = dump()
+        if not home_visible(intermediate):
+            assert "Launcher settings" in all_text(intermediate) and "Home screen" in focus_label(intermediate), \
+                "Back did not restore settings section focus"
+            key(4)
     wait_for(home_visible, "Home or Back did not leave permission status settings")
 
 
