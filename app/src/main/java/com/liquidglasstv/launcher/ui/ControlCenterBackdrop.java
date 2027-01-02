@@ -30,6 +30,9 @@ import java.util.List;
  */
 public final class ControlCenterBackdrop implements View.OnAttachStateChangeListener {
     private static final int MAX_ERRORS = 3;
+    // Never hold the reveal longer just to get a texture on a slow device.
+    private static final long FIRST_FRAME_TIMEOUT_MS = 180L;
+    private static final long FIRST_FRAME_RETRY_MS = 32L;
     private final Window sourceWindow;
     private final View home;
     private final View popup;
@@ -40,33 +43,44 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
     private final int[] homeScreenPosition = new int[2];
     private final int[] homeWindowPosition = new int[2];
     private final Runnable refresh = this::capture;
+    private final Runnable deadline = this::stopRefresh;
+    private final ControlCenterFirstFrame firstFrame = new ControlCenterFirstFrame();
+    private Runnable onReady;
     private Bitmap capture;
     private Bitmap frame;
     private int[] pixels;
     private int[] scratch;
     private int sourceWidth;
     private int sourceHeight;
+    private boolean stopped;
     private boolean closed;
     private int errors;
 
-    private ControlCenterBackdrop(Window sourceWindow, View home, View popup) {
+    private ControlCenterBackdrop(Window sourceWindow, View home, View popup, Runnable onReady) {
         this.sourceWindow = sourceWindow;
         this.home = home;
         this.popup = popup;
+        this.onReady = onReady;
         boolean low = DeviceProfile.get(home.getContext()).tier() == DeviceProfile.Tier.LOW;
         sampleEdge = low ? 192 : 256;
         intervalMs = low ? 1400 : 800;
     }
 
     public static void attach(Window sourceWindow, View home, View popup,
-                              int[] roundedTileIds, int[] circleTileIds) {
-        if (sourceWindow == null || home == null || popup == null) return;
-        ControlCenterBackdrop backdrop = new ControlCenterBackdrop(sourceWindow, home, popup);
+                              int[] roundedTileIds, int[] circleTileIds, Runnable onReady) {
+        if (sourceWindow == null || home == null || popup == null) {
+            onReady.run();
+            return;
+        }
+        ControlCenterBackdrop backdrop = new ControlCenterBackdrop(sourceWindow, home, popup, onReady);
         for (int id : roundedTileIds) backdrop.install(popup.findViewById(id), false);
         for (int id : circleTileIds) backdrop.install(popup.findViewById(id), true);
-        if (backdrop.tiles.isEmpty()) return;
+        if (backdrop.tiles.isEmpty()) {
+            onReady.run();
+            return;
+        }
         popup.addOnAttachStateChangeListener(backdrop);
-        if (popup.isAttachedToWindow()) backdrop.handler.post(backdrop.refresh);
+        if (popup.isAttachedToWindow()) backdrop.start();
     }
 
     private void install(View tile, boolean circle) {
@@ -86,19 +100,29 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
     }
 
     private boolean visible() {
-        return !closed && popup.isAttachedToWindow() && popup.isShown()
+        return !closed && !stopped && popup.isAttachedToWindow() && popup.isShown()
                 && popup.getWindowVisibility() == View.VISIBLE
                 && home.isShown() && home.getWindowVisibility() == View.VISIBLE;
     }
 
+    private void start() {
+        handler.postDelayed(deadline, FIRST_FRAME_TIMEOUT_MS);
+        next(0);
+    }
+
+    private long retryDelay() {
+        return firstFrame.pending() ? FIRST_FRAME_RETRY_MS : intervalMs;
+    }
+
     private void capture() {
+        if (closed || stopped) return;
         if (!visible()) {
-            if (!closed && popup.isAttachedToWindow()) next(intervalMs);
+            if (popup.isAttachedToWindow()) next(retryDelay());
             return;
         }
         int width = home.getWidth(), height = home.getHeight();
         if (width <= 0 || height <= 0) {
-            next(intervalMs);
+            next(retryDelay());
             return;
         }
         float scale = Math.min(1f, sampleEdge / (float) Math.max(width, height));
@@ -107,12 +131,11 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
         if (capture == null || capture.getWidth() != sw || capture.getHeight() != sh) {
             try {
                 capture = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
-                frame = null;
                 pixels = new int[sw * sh];
                 scratch = new int[sw * sh];
             } catch (RuntimeException | OutOfMemoryError unavailable) {
                 // Older/vendor-specific devices can retain the original translucent tint.
-                stop();
+                stopRefresh();
                 return;
             }
         }
@@ -129,13 +152,13 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
     }
 
     private void complete(int result, Bitmap target, int width, int height) {
-        if (closed) return;
+        if (closed || stopped || !firstFrame.acceptsSample()) return;
         if (result != PixelCopy.SUCCESS) {
             failed();
             return;
         }
         if (!visible()) {
-            next(intervalMs);
+            next(retryDelay());
             return;
         }
         errors = 0;
@@ -151,26 +174,53 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
             home.getLocationOnScreen(homeScreenPosition);
             for (TileBackdrop tile : tiles) tile.invalidateSelf();
         } catch (RuntimeException | OutOfMemoryError unavailable) {
-            stop();
+            stopRefresh();
             return;
         }
+        if (firstFrame.useFrosted()) reveal();
         next(intervalMs);
     }
 
     private void failed() {
-        if (++errors >= MAX_ERRORS) stop();
-        else next(intervalMs);
+        if (++errors >= MAX_ERRORS) stopRefresh();
+        else next(retryDelay());
     }
 
     private void next(long delay) {
-        if (closed) return;
+        if (closed || stopped) return;
         handler.removeCallbacks(refresh);
         handler.postDelayed(refresh, delay);
     }
 
-    private void stop() {
-        closed = true;
+    private void reveal() {
+        handler.removeCallbacks(deadline);
+        Runnable ready = onReady;
+        onReady = null;
+        if (ready != null && !closed) ready.run();
+    }
+
+    // Once a panel is visible, retain its chosen look. A late initial PixelCopy
+    // must not replace the tint, and refresh failures must not remove existing glass.
+    private void stopRefresh() {
+        if (closed || stopped) return;
+        stopped = true;
         handler.removeCallbacks(refresh);
+        handler.removeCallbacks(deadline);
+        capture = null;
+        pixels = scratch = null;
+        if (firstFrame.useTint()) {
+            frame = null;
+            reveal();
+        }
+    }
+
+    private void close() {
+        if (closed) return;
+        closed = true;
+        firstFrame.close();
+        onReady = null;
+        handler.removeCallbacks(refresh);
+        handler.removeCallbacks(deadline);
         capture = null;
         frame = null;
         pixels = scratch = null;
@@ -178,13 +228,12 @@ public final class ControlCenterBackdrop implements View.OnAttachStateChangeList
             tile.shaderBitmap = null;
             tile.shader = null;
             tile.paint.setShader(null);
-            tile.invalidateSelf();
         }
         popup.removeOnAttachStateChangeListener(this);
     }
 
-    @Override public void onViewAttachedToWindow(View v) { next(0); }
-    @Override public void onViewDetachedFromWindow(View v) { stop(); }
+    @Override public void onViewAttachedToWindow(View v) { start(); }
+    @Override public void onViewDetachedFromWindow(View v) { close(); }
 
     private final class TileBackdrop extends Drawable {
         private final View tile;
