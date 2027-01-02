@@ -1,0 +1,84 @@
+name: Experimental Miracast offline receiver smoke
+
+on:
+  push:
+    branches: [prototype/miracast-clock]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  receiver-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Host protocol and clock tests; isolated debug APK
+        working-directory: experiments/miracast-clock
+        run: |
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          python3 -m pip install --quiet pillow
+          command -v ffmpeg
+          bash test.sh
+          curl -fsSL --retry 2 -o "$RUNNER_TEMP/r8.jar" https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.3.37/r8-8.3.37.jar
+          echo "900dfbc649519969fc5a4c7520d6b7355338e565fa1249874e0190b8d61b1199  $RUNNER_TEMP/r8.jar" | sha256sum -c -
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar" BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0" D8_JAR="$RUNNER_TEMP/r8.jar" ./build.sh
+      - name: Start a disposable Android TV 14 emulator
+        run: |
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE="system-images;android-34;android-tv;x86"
+          sdkmanager --install "emulator" "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-tv-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_DIR="$ANDROID_AVD_HOME/lgt-receiver.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep -q '"tv_1080p"'; then DEVICE_ARGS=(--device tv_1080p); fi
+          printf 'no\n' | avdmanager create avd --force --name lgt-receiver --path "$AVD_DIR" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD_DIR/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/lgt-receiver.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/lgt-receiver.ini"
+          fi
+          adb kill-server || true
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd lgt-receiver -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb -s emulator-5554 wait-for-device
+          timeout 240 bash -c 'until [[ $(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb -s emulator-5554 shell wm dismiss-keyguard || true
+          adb -s emulator-5554 shell wm size
+          adb -s emulator-5554 shell wm density
+      - name: Explicit TV UI offline video and audio test
+        working-directory: experiments/miracast-clock
+        run: python3 smoke_android.py --apk build/liquidglasstv-receiver-debug.apk --report "$RUNNER_TEMP/receiver-report"
+      - name: Collect emulator evidence
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/receiver-report"
+          tail -n 100 "$RUNNER_TEMP/emulator.log" || true
+          timeout 20 adb -s emulator-5554 logcat -d > "$RUNNER_TEMP/receiver-report/logcat.txt" || true
+          timeout 20 adb -s emulator-5554 exec-out screencap -p > "$RUNNER_TEMP/receiver-report/final.png" || true
+          timeout 10 adb -s emulator-5554 emu kill || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experimental-offline-receiver-api34
+          path: |
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/receiver-report/
+          retention-days: 7
