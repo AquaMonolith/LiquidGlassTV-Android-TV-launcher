@@ -52,6 +52,25 @@ is deliberately a test-only name; no launcher metadata/history is injected.
 No signed OTA is installed and no actual TV, firmware or Kinopoisk behavior is
 verified by this test. Use independent physical-device verification before release.
 
+## Android TV 9 media-only smoke (explicit Activity return)
+
+The API 28 official TV image may keep the stock launcher as its default HOME.
+The media-only route below does **not** assign or press system HOME. It
+explicitly resumes the launcher Activity, grants notification access on the
+fresh disposable emulator, and tests the real listener binding, selected
+MediaSession metadata, remote controls, title-only history and notification
+token discovery. The isolated ADB crypto test remains a separate prerequisite.
+
+```sh
+python3 tests/tv-smoke/smoke.py --explicit-media-resume \
+  --launcher-apk app/build/outputs/apk/debug/app-debug.apk \
+  --fixture-apk "$RUNNER_TEMP/fixture/fixture.apk" \
+  --probe-apk "$RUNNER_TEMP/probe/fixture.apk"
+```
+
+A pass proves the media workflow with explicit Activity return on API 28,
+not native HOME behavior or physical Xiaomi compatibility.
+
 ## Signed OTA smoke (manual, isolated CI)
 
 Use a fresh official API 30 Android TV emulator. Build the candidate source with

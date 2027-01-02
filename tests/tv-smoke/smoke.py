@@ -403,7 +403,7 @@ def require_fixture_selection(stage):
     print("Verified exact fixture history opt-in:", stage, flush=True)
 
 
-def check_listener_status_in_settings():
+def check_listener_status_in_settings(use_home=True):
     # A live framework binding alone does not establish that the launcher
     # itself recognizes the grant through NotificationManager.
     open_settings()
@@ -420,8 +420,8 @@ def check_listener_status_in_settings():
         key(20)
     else:
         raise EnvironmentError("Could not reach Dynamic Island permission row")
-    key(3)
-    wait_for(home_visible, "Home did not leave permission status settings")
+    key(3 if use_home else 4)
+    wait_for(home_visible, "Home or Back did not leave permission status settings")
 
 
 def view_bounds(root, suffix):
@@ -452,7 +452,18 @@ def save_media_screenshot(name):
         (Path(os.environ["RUNNER_TEMP"]) / name).write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def check_app_only_island():
+def return_from_fixture(use_home=True):
+    if use_home:
+        key(3, FIXTURE)
+    else:
+        # API28 stock resolver cannot be assumed to honor the launcher as
+        # HOME. Never label an explicit Activity resume as a Home press.
+        wait_input_focus(FIXTURE)
+        shell("am", "start", "-W", "-n", PKG + "/.MainActivity")
+        wait_input_focus()
+
+
+def check_app_only_island(use_home=True):
     # Before granting notification access, intentionally launch the opted-in
     # player from the real dock. With no authorized media metadata, only the
     # fact of opening the app may be shown.
@@ -461,7 +472,7 @@ def check_app_only_island():
     seek_focus("Open TV smoke player", code=22, count=12)
     key(23)
     wait_input_focus(FIXTURE)
-    key(3, FIXTURE)
+    return_from_fixture(use_home)
     wait_for(lambda x: "Recently opened" in all_text(x) and "TV smoke player" in all_text(x),
              "Selected app opening was not shown without media access")
     seek_focus("settingsButton", code=19, count=8)
@@ -473,7 +484,7 @@ def check_app_only_island():
     save_media_screenshot("tv-island-app-only.png")
     key(23)
     wait_input_focus(FIXTURE)
-    key(3, FIXTURE)
+    return_from_fixture(use_home)
     wait_input_focus()
     adb("shell", "am", "force-stop", FIXTURE)
     print("PASS: recently opened whole card, no media inferred, OK returns to app", flush=True)
@@ -508,11 +519,11 @@ def wait_fixture_state(state, title, active=True):
     raise AssertionError("Fixture real MediaSession did not reach expected playback state/title")
 
 
-def check_media():
+def check_media(use_home=True):
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to grant a listener on a physical device")
     require_fixture_selection("before notification grant")
-    check_app_only_island()
+    check_app_only_island(use_home)
     try_command("cmd", "notification", "allow_listener", LISTENER)
     # API 34 can bind the granted listener immediately while the deprecated
     # Settings.Secure string remains stale. Require a live framework binding.
@@ -525,7 +536,7 @@ def check_media():
     else:
         raise EnvironmentError("Notification listener did not establish a live system binding")
     require_fixture_selection("after notification grant")
-    check_listener_status_in_settings()
+    check_listener_status_in_settings(use_home)
     shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity")
     wait_input_focus(FIXTURE)
     check_rendered()
@@ -538,12 +549,12 @@ def check_media():
     else:
         raise EnvironmentError("Fixture foreground service did not publish a real MediaSession")
     # Require the selected-app opt-in still present before the actual playback test.
-    require_fixture_selection("before Home")
-    key(3, FIXTURE)
+    require_fixture_selection("before " + ("Home" if use_home else "explicit Activity return"))
+    return_from_fixture(use_home)
     wait_input_focus()
-    print("Fixture session after Home:", shell("dumpsys", "media_session"), flush=True)
+    print("Fixture session after " + ("Home" if use_home else "explicit Activity return") + ":", shell("dumpsys", "media_session"), flush=True)
     wait_for(lambda x: TITLE in all_text(x) and has_desc(x, "Pause"),
-             "Actual media data/controls did not appear after Home")
+             "Actual media data/controls did not appear after return to launcher")
     wait_fixture_state(3, TITLE)
     # Verify a real title, duration, all three reported transport actions,
     # full-capsule focus and no separate open-arrow button.
@@ -609,11 +620,11 @@ def check_media():
     print("PASS: whole island, real timeline and skip/play callbacks, Back/Up/Right routes, history OK opens app", flush=True)
 
 
-def check_delayed_title_history():
+def check_delayed_title_history(use_home=True):
     # Normal test ended after actually opening this opted-in package from its
     # history tile. Now exercise two short real sessions that provide the title
     # only after PAUSED (no positive resume point), plus a mismatching item.
-    key(3, FIXTURE)
+    return_from_fixture(use_home)
     wait_input_focus()
     adb("shell", "am", "force-stop", FIXTURE)
     for mode, expected in (("zero", "Smoke Late Zero"), ("unknown", "Smoke Late Unknown"),
@@ -641,7 +652,7 @@ def check_delayed_title_history():
             wait_fixture_state(3, "TV smoke player")
         elif mode == "terminal-only":
             wait_fixture_state(0, "Smoke Unobserved Terminal")
-        key(3, FIXTURE)
+        return_from_fixture(use_home)
         wait_input_focus()
         # The service emits real delayed metadata and releases the session itself.
         time.sleep(3)
@@ -673,12 +684,12 @@ def check_delayed_title_history():
     print("PASS: delayed/brief paused titles, current sparse PAUSED, terminal NONE/null title-only, detached callback, conflicting/missing IDs and new-token reuse rejected", flush=True)
 
 
-def check_notification_token_discovery():
+def check_notification_token_discovery(use_home=True):
     # A real selected-media token only advertised by a notification, not active
     # in MediaSessionManager. The same token later publishes real video metadata.
     shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity", "--es", "late_mode", "notification-only")
     wait_input_focus(FIXTURE)
-    key(3, FIXTURE)
+    return_from_fixture(use_home)
     wait_input_focus()
     wait_fixture_state(3, "Smoke Notification Video", active=False)
     media = wait_for(lambda x: "Smoke Notification Video" in all_text(x) and has_desc(x, "Pause")
@@ -751,10 +762,15 @@ def main():
     parser.add_argument("--probe-apk", help="Isolated non-idle hierarchy instrumentation APK")
     parser.add_argument("--catalog-fixture-apk", help="Disposable launchable app, not installed before catalog test")
     parser.add_argument("--catalog-update-apk", help="Same fixture package upgraded with a different label")
+    parser.add_argument("--explicit-media-resume", action="store_true",
+                        help="Media-only Android 9 runtime smoke, explicit Activity return; no HOME claim")
     args = parser.parse_args()
     if shell("getprop", "ro.kernel.qemu") != "1":
         raise EnvironmentError("Refusing to alter a physical device: test requires a disposable emulator")
-    print("Android SDK:", shell("getprop", "ro.build.version.sdk"), flush=True)
+    api = shell("getprop", "ro.build.version.sdk")
+    print("Android SDK:", api, flush=True)
+    if args.explicit_media_resume and (api != "28" or not args.fixture_apk or not args.probe_apk):
+        raise EnvironmentError("Explicit media resume requires disposable Android 9, media fixture and hierarchy probe")
     adb("install", "-r", args.launcher_apk)
     if args.fixture_apk:
         adb("install", "-r", args.fixture_apk)
@@ -762,6 +778,17 @@ def main():
         adb("install", "-r", args.probe_apk)
         PROBE_AVAILABLE = True
     write_test_preferences()
+    if args.explicit_media_resume:
+        print("Android 9: explicit Activity return; system HOME NOT TESTED", flush=True)
+        shell("am", "start", "-W", "-n", PKG + "/.MainActivity")
+        wait_input_focus()
+        check_rendered()
+        wait_for(lambda x: has_id(x, "clock") and has_id(x, "settingsButton"), "Launcher home did not load")
+        check_media(False)
+        check_delayed_title_history(False)
+        check_notification_token_discovery(False)
+        print("PASS: Android 9 real media listener, metadata, controls and history with explicit Activity return; no system HOME claim", flush=True)
+        return
     default_home = choose_home()
     if not default_home:
         print("NOT TESTED: default HOME; running basic panel, Back and preview only", flush=True)
