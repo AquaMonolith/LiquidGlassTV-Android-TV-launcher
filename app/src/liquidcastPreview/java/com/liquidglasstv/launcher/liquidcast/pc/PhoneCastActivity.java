@@ -104,7 +104,8 @@ public final class PhoneCastActivity extends Activity {
             video.setVisibility(View.VISIBLE);image.setVisibility(View.GONE);
             video.setOnErrorListener((mp,w,e)->{stop(kind==PhoneMediaKind.MOV?R.string.liquidcast_phone_mov_unsupported:R.string.liquidcast_pc_bad_media);return true;});
             video.setOnCompletionListener(mp->stop(R.string.liquidcast_pc_complete));
-            video.setVideoPath(f.getAbsolutePath());video.start();status.setText(R.string.liquidcast_pc_video);
+            try{video.setVideoPath(f.getAbsolutePath());video.start();status.setText(R.string.liquidcast_pc_video);}
+            catch(RuntimeException e){stop(kind==PhoneMediaKind.MOV?R.string.liquidcast_phone_mov_unsupported:R.string.liquidcast_pc_bad_media);return;}
             final int id=generation;new Handler(Looper.getMainLooper()).postDelayed(()->{if(id==generation)stop(R.string.liquidcast_pc_complete);},120000);return;
         }
         if(kind==PhoneMediaKind.HEIF){
@@ -117,16 +118,18 @@ public final class PhoneCastActivity extends Activity {
                     decoder.setTargetSampleSize(sample);decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                 });
                 image.setImageBitmap(b);status.setText(R.string.liquidcast_pc_image);
-            }catch(IOException|RuntimeException e){stop(R.string.liquidcast_phone_heif_unsupported);}
+            }catch(IOException|RuntimeException|OutOfMemoryError e){stop(R.string.liquidcast_phone_heif_unsupported);}
             return;
         }
-        BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);
-        if(o.outWidth<=0||o.outHeight<=0||o.outWidth>12000||o.outHeight>12000){stop(R.string.liquidcast_pc_bad_media);return;}
-        o.inJustDecodeBounds=false;o.inSampleSize=1;
-        while((long)Math.ceil((double)o.outWidth/o.inSampleSize)*Math.ceil((double)o.outHeight/o.inSampleSize)>4000000)o.inSampleSize*=2;
-        Bitmap b=BitmapFactory.decodeFile(f.getPath(),o);
-        if(b==null){stop(R.string.liquidcast_pc_bad_media);return;}
-        image.setImageBitmap(b);status.setText(R.string.liquidcast_pc_image);
+        try {
+            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getPath(),o);
+            if(o.outWidth<=0||o.outHeight<=0||o.outWidth>12000||o.outHeight>12000||(long)o.outWidth*o.outHeight>60000000L){stop(R.string.liquidcast_pc_bad_media);return;}
+            o.inJustDecodeBounds=false;o.inSampleSize=1;
+            while((long)Math.ceil((double)o.outWidth/o.inSampleSize)*Math.ceil((double)o.outHeight/o.inSampleSize)>4000000)o.inSampleSize*=2;
+            Bitmap b=BitmapFactory.decodeFile(f.getPath(),o);
+            if(b==null){stop(R.string.liquidcast_pc_bad_media);return;}
+            image.setImageBitmap(b);status.setText(R.string.liquidcast_pc_image);
+        }catch(RuntimeException|OutOfMemoryError e){stop(R.string.liquidcast_pc_bad_media);}
     }
     private void stop(int text) {
         generation++;
