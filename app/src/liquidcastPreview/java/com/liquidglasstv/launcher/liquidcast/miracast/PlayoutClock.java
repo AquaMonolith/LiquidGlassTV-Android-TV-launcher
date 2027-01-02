@@ -12,14 +12,14 @@ final class PlayoutClock {
     private long firstPtsUs,observedNs,firstNs;
 
     PlayoutClock(boolean audioExpected){this.audioExpected=audioExpected;}
-    void observe(long ptsUs,long nowNs){
+    synchronized void observe(long ptsUs,long nowNs){
         if(!observed&&ptsUs>=0){firstPtsUs=ptsUs;observedNs=nowNs;observed=true;}
     }
-    void decoderReady(boolean audio,long nowNs){
+    synchronized void decoderReady(boolean audio,long nowNs){
         if(audio)audioReady=true;else videoReady=true;
         started(nowNs);
     }
-    boolean started(long nowNs){
+    synchronized boolean started(long nowNs){
         if(!armed&&observed&&((videoReady&&(!audioExpected||audioReady))||nowNs-observedNs>=STARTUP_LIMIT_NS)){
             // Wait only once for the selected codecs, but never shift the clock
             // by more than one second even if codec initialization takes longer.
@@ -34,13 +34,13 @@ final class PlayoutClock {
             -Math.floorMod(firstPtsUs,PERIOD_US)-Math.floorMod(elapsedUs,PERIOD_US)+PERIOD_US/2,PERIOD_US)-PERIOD_US/2;
         return LEAD_NS+residual*1000;
     }
-    boolean canSubmit(long ptsUs,long nowNs){
+    synchronized boolean canSubmit(long ptsUs,long nowNs){
         // Before startup, feed codecs in their own bounded buffers to initialize.
         // Afterwards retain future compressed inputs, instead of decoding them
         // far ahead and then dropping a valid future decoded frame.
         return ptsUs>=0&&(!started(nowNs)||delta(ptsUs,nowNs)<=INPUT_LEAD_NS);
     }
-    long target(long ptsUs,long nowNs){
+    synchronized long target(long ptsUs,long nowNs){
         if(!started(nowNs)||ptsUs<0)return INVALID;
         long deltaNs=delta(ptsUs,nowNs);
         if(deltaNs>EARLY_LIMIT_NS||deltaNs< -LATE_LIMIT_NS)return INVALID;

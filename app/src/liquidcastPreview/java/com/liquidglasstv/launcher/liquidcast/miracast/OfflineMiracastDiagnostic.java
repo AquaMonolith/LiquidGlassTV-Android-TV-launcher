@@ -128,55 +128,126 @@ public final class OfflineMiracastDiagnostic {
         });
     }
 
-    /** Same original fixture and scheduling loop as the tested 0.4.2 standalone entry;
-     * worker owns the native codecs and performs cleanup even after dismiss, Home or focus loss. */
+    /** Demux, video codec and audio codec are independent bounded workers.
+     * The shared PTS clock remains anchored in source order. No codec calls hold a mailbox lock. */
     private final class Session {
-        volatile boolean running=true;
+        volatile boolean running=true, shutdown, inputEnded;
+        volatile Exception failure;
         final Surface target;
         final Thread worker=new Thread(this::run,"lgt-liquidcast-offline");
-        Session(Surface target){this.target=target;}
-        void run(){
-            PlayoutClock clock=new PlayoutClock(true);
-            VideoDecoder decoder=new VideoDecoder(target,clock,()->update(this,R.string.cast_diag_video));
-            AacPlayer audio=null;String result;
+        final java.util.concurrent.CountDownLatch audioReady=new java.util.concurrent.CountDownLatch(1);
+        final DecoderMailbox videoInput=new DecoderMailbox(2*WfdDemux.MAX_PES,48);
+        final DecoderMailbox audioInput=new DecoderMailbox(2*WfdDemux.MAX_AUDIO_PES,64);
+        final PlayoutClock clock=new PlayoutClock(true);
+        final VideoDecoder decoder;
+        AacPlayer audio;
+        String audioEvidence;
+        final Thread videoWorker=new Thread(this::videoLoop,"lgt-liquidcast-video");
+        final Thread audioWorker=new Thread(this::audioLoop,"lgt-liquidcast-audio");
+        Session(Surface target){
+            this.target=target;
+            decoder=new VideoDecoder(target,clock,()->update(this,R.string.cast_diag_video));
+        }
+        boolean active(){return running&&!shutdown&&target.isValid();}
+        void failed(Exception e){if(failure==null)failure=e;running=false;}
+        void audioLoop(){
             try{
-                if(!running||!target.isValid())throw new IOException("Test cancelled");
-                if(!AacPlayer.supported())throw new IOException("AAC-LC / stereo PCM unsupported");
+                try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);}
+                catch(RuntimeException ignored){/* normal priority remains usable */}
+                if(!active())return;
                 audio=new AacPlayer(activity,clock,()->update(this,R.string.cast_diag_audio),()->running=false);
                 audio.prepare();
-                WfdDemux demux=new WfdDemux(decoder,audio);
+                audioReady.countDown();
+                boolean ended=false;
+                while(active()){
+                    for(int i=0;i<4;i++){
+                        DecoderMailbox.Unit unit=audioInput.poll();
+                        if(unit==null)break;
+                        if(unit.bytes==null)audio.gap();else audio.accessUnit(unit.bytes,unit.pts);
+                    }
+                    if(inputEnded&&!ended&&audioInput.empty()){audio.finishInput();ended=true;}
+                    audio.pump();
+                    Thread.sleep(4);
+                }
+            }catch(Exception e){failed(e);}
+            finally{
+                audioReady.countDown();
+                if(audio!=null){audioEvidence=audio.evidence();audio.close();}
+            }
+        }
+        void videoLoop(){
+            try{
+                while(active()){
+                    for(int i=0;i<2;i++){
+                        DecoderMailbox.Unit unit=videoInput.poll();
+                        if(unit==null)break;
+                        if(unit.bytes==null)decoder.gap();else decoder.accessUnit(unit.bytes,unit.pts);
+                    }
+                    decoder.pump();
+                    Thread.sleep(4);
+                }
+            }catch(Exception e){failed(e);}
+            finally{decoder.close();}
+        }
+        void run(){
+            String result;
+            boolean finished=false;
+            try{
+                if(!active())throw new IOException("Test cancelled");
+                if(!AacPlayer.supported())throw new IOException("AAC-LC / stereo PCM unsupported");
+                audioWorker.start();
+                if(!audioReady.await(3,java.util.concurrent.TimeUnit.SECONDS)||!active()||audio==null)
+                    throw new IOException("PCM preparation did not complete");
+                videoWorker.start();
+                WfdDemux demux=new WfdDemux(new WfdDemux.Video(){
+                    public void accessUnit(byte[] data,long pts){
+                        clock.observe(pts,System.nanoTime());videoInput.offer(data,pts);
+                    }
+                    public void gap(){videoInput.offer(null,0);}
+                },new WfdDemux.Audio(){
+                    public void accessUnit(byte[] data,long pts){
+                        clock.observe(pts,System.nanoTime());audioInput.offer(data,pts);
+                    }
+                    public void gap(){audioInput.offer(null,0);}
+                });
                 try(InputStream in=activity.getResources().openRawResource(R.raw.liquidcast_wfd_selftest)){
                     byte[] packet=new byte[188*7];
                     long start=SystemClock.elapsedRealtime(),sent=0;
-                    while(running&&target.isValid()){
+                    while(active()){
                         int count=0,n;
                         while(count<packet.length&&(n=in.read(packet,count,packet.length-count))>0)count+=n;
                         if(count==0)break;
                         if(count%188!=0)throw new IOException("Invalid offline MPEG-TS");
                         long due=start+sent*8/1000;
-                        while(running&&target.isValid()&&SystemClock.elapsedRealtime()<due){
-                            audio.pump();decoder.pump();audio.pump();
-                            Thread.sleep(Math.max(1,Math.min(10,due-SystemClock.elapsedRealtime()+1)));
-                        }
-                        if(!running||!target.isValid())break;
-                        demux.feed(packet,0,count);sent+=count;audio.pump();decoder.pump();audio.pump();
+                        while(active()&&SystemClock.elapsedRealtime()<due)
+                            Thread.sleep(Math.max(1,Math.min(5,due-SystemClock.elapsedRealtime()+1)));
+                        if(!active())break;
+                        demux.feed(packet,0,count);sent+=count;
                     }
                 }
-                if(running&&target.isValid()){
-                    demux.flush();audio.finishInput();
-                    for(int i=0;i<165&&running&&target.isValid();i++){
-                        audio.pump();decoder.pump();audio.pump();Thread.sleep(10);
-                    }
+                if(active()){
+                    demux.flush();inputEnded=true;
+                    // Existing bounded tail drain, now independent of video/PCM blocking calls.
+                    for(int i=0;i<165&&active();i++)Thread.sleep(10);
+                    finished=active();
                 }
-                if(running&&target.isValid())android.util.Log.i("LiquidCastAudio",audio.evidence()+" videoRendered="+decoder.rendered+" videoInvalid="+decoder.invalidTargets);
-                result=running&&target.isValid()
-                        ?activity.getString(R.string.cast_diag_result,decoder.rendered,audio.pcmFramesQueued,audio.droppedTotal(),decoder.dropped,audio.codecStarts,decoder.codecStarts)
-                        :activity.getString(R.string.cast_diag_stopped);
-            }catch(Exception failure){
-                result=running?activity.getString(R.string.cast_diag_error,failure.getMessage()==null?"codec":failure.getMessage()):activity.getString(R.string.cast_diag_stopped);
+            }catch(Exception e){
+                if(running)failed(e);
             }finally{
-                decoder.close();if(audio!=null)audio.close();
+                shutdown=true;
+                // Keep the session guard until both native pipelines have actually released.
+                // Never release a codec from a competing thread.
+                try{audioWorker.join();videoWorker.join();}
+                catch(InterruptedException interrupted){Thread.currentThread().interrupt();failed(interrupted);}
+                videoInput.clear();audioInput.clear();
             }
+            if(failure!=null)result=activity.getString(R.string.cast_diag_error,
+                    failure.getMessage()==null?"codec":failure.getMessage());
+            else if(finished&&running&&target.isValid()&&audio!=null){
+                android.util.Log.i("LiquidCastAudio",audioEvidence+" videoRendered="+decoder.rendered+" videoInvalid="+decoder.invalidTargets);
+                result=activity.getString(R.string.cast_diag_result,decoder.rendered,audio.pcmFramesQueued,
+                        audio.droppedTotal(),decoder.dropped,audio.codecStarts,decoder.codecStarts);
+            }else result=activity.getString(R.string.cast_diag_stopped);
             finish(this,result);
         }
     }

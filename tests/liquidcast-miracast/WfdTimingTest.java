@@ -113,6 +113,16 @@ public final class WfdTimingTest{
         equal(q.clear(),1,"loss/stop clears queued compressed input");
         yes(!q.offer(new byte[13],600),"oversize access unit rejected");
     }
+    static void mailbox(){
+        DecoderMailbox m=new DecoderMailbox(4,2);
+        byte[] data={1,2,3,4};m.offer(data,123);
+        m.offer(null,0);
+        boolean overflow=false;try{m.offer(new byte[]{5},456);}catch(IllegalStateException expected){overflow=true;}
+        yes(overflow,"mailbox bound rejects instead of silent packet loss");
+        DecoderMailbox.Unit first=m.poll();yes(first.bytes==data,"mailbox exact ownership");equal(first.pts,123,"mailbox preserves timestamps");
+        yes(m.poll().bytes==null,"gap follows preceding data");yes(m.empty(),"mailbox drained");
+        m.offer(data,999);m.clear();yes(m.empty(),"cancelling discards mailbox");
+    }
     static void fixture(byte[] ts)throws Exception{
         PlayoutClock c=new PlayoutClock(false);c.decoderReady(false,0);long[] now={0};int[] counts=new int[4];
         long[] firstVideo={-1},firstAudio={-1};
@@ -192,7 +202,7 @@ public final class WfdTimingTest{
         equal(videoIn.pendingUnits()+audioIn.pendingUnits()+q.pendingBytes(),0,"startup simulation drains all queues");
     }
     public static void main(String[] args)throws Exception{
-        clock();startup();queue();compressedQueue();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
+        clock();startup();queue();compressedQueue();mailbox();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
         System.out.println("PASS clock/PCM timing checks="+checks);
     }
 }
