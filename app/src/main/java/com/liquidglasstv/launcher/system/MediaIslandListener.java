@@ -80,6 +80,31 @@ public class MediaIslandListener extends NotificationListenerService {
         if (appContext != null && hasNotificationAccess(appContext)) refreshNow(appContext);
     };
     private MediaSessionManager.OnActiveSessionsChangedListener sessionsListener;
+    private MediaKeyDiscovery mediaKeyDiscovery;
+    private final MediaDiscoveryRefresh discoveryRefresh = new MediaDiscoveryRefresh(
+            new MediaDiscoveryRefresh.Scheduler() {
+                @Override public void schedule(Runnable callback) { MAIN.postDelayed(callback, 80L); }
+                @Override public void cancel(Runnable callback) { MAIN.removeCallbacks(callback); }
+            }, () -> {
+                if (serviceConnected && connectedService == this && hasNotificationAccess(this)) refreshNow(this);
+            });
+
+    /** Keep the API 33 listener type behind its own class on older televisions. */
+    @android.annotation.TargetApi(33)
+    private final class MediaKeyDiscovery implements MediaSessionManager.OnMediaKeyEventSessionChangedListener {
+        private final MediaSessionManager manager;
+        MediaKeyDiscovery(MediaSessionManager manager) {
+            this.manager = manager;
+        }
+        void start() { manager.addOnMediaKeyEventSessionChangedListener(getMainExecutor(), this); }
+        void stop() { manager.removeOnMediaKeyEventSessionChangedListener(this); }
+        @Override public void onMediaKeyEventSessionChanged(String pkg, MediaSession.Token token) {
+            if (connectedService != MediaIslandListener.this || mediaKeyDiscovery != this
+                    || !serviceConnected || !hasNotificationAccess(MediaIslandListener.this)) return;
+            // Re-query the current target rather than treating an already stale event token as live.
+            discoveryRefresh.mediaKeyChanged(!MediaHistoryStore.selected(MediaIslandListener.this).isEmpty());
+        }
+    }
     private static final class Observer {
         final MediaController controller;
         final MediaController.Callback callback;
@@ -200,7 +225,13 @@ public class MediaIslandListener extends NotificationListenerService {
                                 sample.mediaId, titlelessMovingQueueId, queueId))
                             || (lastObserved != null && MediaTimeline.sameExactItem(lastObserved.mediaId,
                                 sample.mediaId, -1, -1))))) return;
-                boolean terminalIdentityAllowed = sample.playing || allowPausedTitle(sample, queueId);
+                boolean terminalIdentityAllowed = sample.playing
+                        || allowPausedTitle(sample, queueId, sameOpenedApp, !missing && positionVerified && !fromCallback);
+                // If a sparse title arrives by callback, wait for the immediately following
+                // discovery query to establish that this PAUSED session is still present.
+                if (!terminalIdentityAllowed && hasTitlelessEvidence()
+                        && !MediaTimeline.conflictingItem(titlelessMovingId, sample.mediaId,
+                                titlelessMovingQueueId, queueId) && sample.position <= 0) return;
                 boolean visiblePausedTitle = MediaTimeline.canRememberVisiblePausedTitle(true, true,
                         sample.playbackState, sameOpenedApp, !missing && positionVerified)
                         && terminalIdentityAllowed;
@@ -230,12 +261,20 @@ public class MediaIslandListener extends NotificationListenerService {
                 clearTitlelessMoving();
         }
 
-        boolean allowPausedTitle(State sample, long queueId) {
+        boolean allowPausedTitle(State sample, long queueId, boolean sameOpenedApp, boolean currentQuery) {
             if (rejectedTerminalTransition) return false;
             if (hasTitlelessEvidence() && !MediaTimeline.sameExactItem(titlelessMovingId,
                     sample.mediaId, titlelessMovingQueueId, queueId)) {
-                rejectedTerminalTransition = true;
-                return false;
+                // A missing ID is not proof of conflict. Still require exact item evidence for
+                // detached, stopped, NONE/null sessions. A current PAUSED title can stand alone.
+                if (MediaTimeline.conflictingItem(titlelessMovingId, sample.mediaId,
+                        titlelessMovingQueueId, queueId)) {
+                    rejectedTerminalTransition = true;
+                    return false;
+                }
+                return MediaTimeline.currentSparsePausedTitle(true, !sample.title.isEmpty(),
+                        sample.playbackState, sameOpenedApp, currentQuery && !missing,
+                        titlelessMovingId, sample.mediaId, titlelessMovingQueueId, queueId, sample.position);
             }
             return true;
         }
@@ -456,30 +495,45 @@ public class MediaIslandListener extends NotificationListenerService {
         serviceConnected = true;
         connectedService = this;
         publishedSelection = Collections.emptySet();
+        discoveryRefresh.cancel();
+        removeSessionsListener();
+        removeMediaKeyListener();
+        MediaSessionManager manager = getSystemService(MediaSessionManager.class);
+        if (manager != null) {
+            try {
+                sessionsListener = controllers -> {
+                    if (connectedService == this && serviceConnected)
+                        updateFromControllers(getApplicationContext(), controllers);
+                };
+                manager.addOnActiveSessionsChangedListener(sessionsListener,
+                        new ComponentName(this, MediaIslandListener.class), MAIN);
+            } catch (RuntimeException ignored) {}
+            if (Build.VERSION.SDK_INT >= 33) {
+                try {
+                    mediaKeyDiscovery = new MediaKeyDiscovery(manager);
+                    mediaKeyDiscovery.start();
+                } catch (RuntimeException ignored) { removeMediaKeyListener(); }
+            }
+        }
+        // Subscribe before the initial snapshot to close the registration window.
         refreshNow(this);
-        try {
-            MediaSessionManager manager = getSystemService(MediaSessionManager.class);
-            if (manager == null) return;
-            removeSessionsListener();
-            sessionsListener = controllers -> updateFromControllers(getApplicationContext(), controllers);
-            manager.addOnActiveSessionsChangedListener(sessionsListener,
-                    new ComponentName(this, MediaIslandListener.class), MAIN);
-        } catch (RuntimeException ignored) {}
     }
     @Override public void onListenerDisconnected() {
-        serviceConnected = false;
         cleanup();
         super.onListenerDisconnected();
     }
     @Override public void onDestroy() {
-        serviceConnected = false;
         cleanup();
         super.onDestroy();
     }
     private void cleanup() {
+        discoveryRefresh.cancel();
         removeSessionsListener();
+        removeMediaKeyListener();
+        if (connectedService != this) return;
+        serviceConnected = false;
         if (hasNotificationAccess(this)) persist(this, lastState, true, false);
-        if (connectedService == this) connectedService = null;
+        connectedService = null;
         clearPublished();
         clearObservers();
         activeController = null;
@@ -508,29 +562,40 @@ public class MediaIslandListener extends NotificationListenerService {
         } catch (RuntimeException ignored) {}
     }
 
-    private static boolean updatePublished(StatusBarNotification notification, Set<String> selected) {
-        if (notification == null) return false;
+    private static MediaDiscoveryRefresh.Publication updatePublished(StatusBarNotification notification, Set<String> selected) {
+        if (notification == null) return MediaDiscoveryRefresh.Publication.NONE;
         String key = notification.getKey();
         MediaSessionSources.Published previous = published.get(key);
         MediaSessionSources.Published next = MediaSessionSources.mediaToken(notification, selected);
         if (next == null || destroyedTokens.contains(next.token)) {
-            return published.remove(key) != null;
+            return published.remove(key) != null ? MediaDiscoveryRefresh.Publication.CHANGED
+                    : MediaDiscoveryRefresh.Publication.NONE;
         }
-        if (previous != null && previous.token.equals(next.token) && previous.pkg.equals(next.pkg)) return false;
-        if (published.size() >= 32 && previous == null) return false;
+        if (previous != null && previous.token.equals(next.token) && previous.pkg.equals(next.pkg))
+            return MediaDiscoveryRefresh.Publication.SAME_TOKEN;
+        if (published.size() >= 32 && previous == null) return MediaDiscoveryRefresh.Publication.NONE;
         published.put(key, next);
-        return true;
+        return MediaDiscoveryRefresh.Publication.CHANGED;
     }
 
     @Override public void onNotificationPosted(StatusBarNotification notification) {
-        if (!serviceConnected || !hasNotificationAccess(this) || notification == null) return;
+        if (!serviceConnected || connectedService != this || !hasNotificationAccess(this) || notification == null) return;
         Set<String> selected = MediaHistoryStore.selected(this);
-        if (selected.contains(notification.getPackageName()) && updatePublished(notification, selected)) refreshNow(this);
+        if (selected.contains(notification.getPackageName()))
+            discoveryRefresh.notification(updatePublished(notification, selected));
     }
 
     @Override public void onNotificationRemoved(StatusBarNotification notification) {
-        if (!serviceConnected || notification == null) return;
-        if (published.remove(notification.getKey()) != null) refreshNow(this);
+        if (!serviceConnected || connectedService != this || notification == null) return;
+        if (published.remove(notification.getKey()) != null)
+            discoveryRefresh.notification(MediaDiscoveryRefresh.Publication.CHANGED);
+    }
+
+    private void removeMediaKeyListener() {
+        if (Build.VERSION.SDK_INT >= 33 && mediaKeyDiscovery != null) {
+            try { mediaKeyDiscovery.stop(); } catch (RuntimeException ignored) {}
+        }
+        mediaKeyDiscovery = null;
     }
 
     private void removeSessionsListener() {
@@ -821,7 +886,8 @@ public class MediaIslandListener extends NotificationListenerService {
                         && state.position <= 0 ? -1
                         : (liveSample ? state.positionNow() : state.observedPosition()), state.duration,
                 liveSample ? System.currentTimeMillis() : state.seenAt, state.artwork, !sameMedia,
-                state.playbackState == PlaybackState.STATE_NONE);
+                state.playbackState == PlaybackState.STATE_NONE || MediaTimeline.unidentifiedPausedTitleOnly(
+                        state.playbackState, state.mediaId, state.position));
         lastSavedAt = now;
         if (MediaDiagnostics.recording()) {
             MediaHistoryStore.Record stored = MediaHistoryStore.read(context);
@@ -945,7 +1011,8 @@ public class MediaIslandListener extends NotificationListenerService {
                                 && old.title.equals(record.title) && old.mediaId.equals(record.mediaId);
                         boolean visiblePausedTitle = MediaTimeline.canRememberVisiblePausedTitle(true,
                                 !record.title.isEmpty(), record.playbackState, sameOpened, candidateState != null)
-                                && (observed == null || observed.allowPausedTitle(record, ps.getActiveQueueItemId()));
+                                && (observed == null || observed.allowPausedTitle(record, ps.getActiveQueueItemId(),
+                                        sameOpened, candidateState != null));
                         if (!record.title.isEmpty()
                                 && (MediaTimeline.canRemember(true, true, record.playing, sameRecorded)
                                 || MediaTimeline.canRememberResumePoint(true, true, record.playbackState,

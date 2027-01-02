@@ -479,7 +479,7 @@ def check_app_only_island():
     print("PASS: recently opened whole card, no media inferred, OK returns to app", flush=True)
 
 
-def fixture_session_state(session_dump, state, title):
+def fixture_session_state(session_dump, state, title, active=True):
     # Confirm the fixture's own actual framework session, not a title from a
     # stale accessibility tree or another player's state.
     match = re.search(r"(?m)^([ \t]*)LiquidGlassTVSmokeSession\s+" + re.escape(FIXTURE)
@@ -495,14 +495,14 @@ def fixture_session_state(session_dump, state, title):
             break
         lines.append(line)
     entry = "\n".join(lines)
-    return ("active=true" in entry and title in entry
+    return (("active=true" if active else "active=false") in entry and title in entry
             and re.search(r"\bstate=(?:[A-Z_]+\()?" + str(state) + r"(?:\)|,|\s)", entry) is not None)
 
 
-def wait_fixture_state(state, title):
+def wait_fixture_state(state, title, active=True):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        if fixture_session_state(shell("dumpsys", "media_session"), state, title):
+        if fixture_session_state(shell("dumpsys", "media_session"), state, title, active):
             return
         time.sleep(.5)
     raise AssertionError("Fixture real MediaSession did not reach expected playback state/title")
@@ -623,7 +623,9 @@ def check_delayed_title_history():
                            ("none-detached", "Smoke Terminal Detached"),
                            ("none-conflict", "Smoke Terminal Detached"),
                            ("none-missing", "Smoke Terminal Detached"),
-                           ("terminal-only", "Smoke Terminal Detached")):
+                           ("terminal-only", "Smoke Terminal Detached"),
+                           ("sparse-paused", "Smoke Sparse Paused"),
+                           ("sparse-detached", "Smoke Sparse Paused")):
         shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity", "--es", "late_mode", mode)
         wait_input_focus(FIXTURE)
         if mode == "brief":
@@ -632,7 +634,7 @@ def check_delayed_title_history():
             # Framework's summary favors DISPLAY_TITLE; launcher must distinguish the
             # real TITLE in display mode and never save the app-label-only generic mode.
             wait_fixture_state(2, "TV smoke player")
-        elif mode.startswith("none") or mode == "null":
+        elif mode.startswith("none") or mode == "null" or mode.startswith("sparse"):
             wait_fixture_state(3, "TV smoke player")
         elif mode == "terminal-only":
             wait_fixture_state(0, "Smoke Unobserved Terminal")
@@ -656,11 +658,29 @@ def check_delayed_title_history():
         saved = json.loads(read_pref("shared_prefs/local_media_history_v1.xml", "last") or "{}")
         assert saved.get("package") == FIXTURE and saved.get("title") == expected and saved.get("position") == -1, \
             "Late title was not saved as genuine title-only history"
-        if mode.startswith("none") or mode in ("null", "terminal-only"):
+        if mode.startswith("none") or mode in ("null", "terminal-only") or mode.startswith("sparse"):
             assert saved.get("duration") == -1 and not saved.get("artwork"), \
                 "An idle terminal title must not borrow a timeline or artwork"
         adb("shell", "am", "force-stop", FIXTURE)
-    print("PASS: delayed/brief paused titles and terminal NONE/null title-only, detached callback, conflicting/missing IDs and new-token reuse rejected", flush=True)
+    print("PASS: delayed/brief paused titles, current sparse PAUSED, terminal NONE/null title-only, detached callback, conflicting/missing IDs and new-token reuse rejected", flush=True)
+
+
+def check_notification_token_discovery():
+    # A real selected-media token only advertised by a notification, not active
+    # in MediaSessionManager. The same token later publishes real video metadata.
+    shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity", "--es", "late_mode", "notification-only")
+    wait_input_focus(FIXTURE)
+    key(3, FIXTURE)
+    wait_input_focus()
+    wait_fixture_state(3, "Smoke Notification Video", active=False)
+    media = wait_for(lambda x: "Smoke Notification Video" in all_text(x) and has_desc(x, "Pause")
+                     and re.search(r"\d+:\d+ / 2:00", all_text(x)),
+                     "Selected notification-token-only real video title/timeline missing")
+    assert "NOT MEDIA METADATA" not in all_text(media), "Notification text was mistaken for real media metadata"
+    adb("shell", "am", "force-stop", FIXTURE)
+    wait_for(lambda x: "Smoke Notification Video" in all_text(x) and "Last media" in all_text(x)
+             and not has_desc(x, "Pause"), "Notification-token video history was lost")
+    print("PASS: same-token MediaStyle publication exposes real video metadata from an inactive session, not notification text", flush=True)
 
 
 CATALOG_FIXTURE = "com.liquidglasstv.catalogfixture"
@@ -749,6 +769,7 @@ def main():
     if args.fixture_apk and default_home:
         check_media()
         check_delayed_title_history()
+        check_notification_token_discovery()
     elif args.fixture_apk:
         print("NOT TESTED: media return via real Home; image refused default HOME", flush=True)
     if not default_home:

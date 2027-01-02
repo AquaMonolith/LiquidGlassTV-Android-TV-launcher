@@ -78,6 +78,14 @@ public final class PlayerService extends Service {
             publishTrack();
             basePosition = 15000L;
             publishState(true);
+        } else if ("notification-only".equals(late)) {
+            // This session is *not* active in MediaSessionManager. The selected
+            // MediaStyle notification is its genuine token discovery source.
+            session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "notification-only-video")
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, "TV smoke player").build());
+            basePosition = 15000L;
+            publishState(true);
         } else if ("terminal-only".equals(late)) {
             // Different session token, even with a reused media ID, has no
             // prior moving evidence. A genuine but unobserved terminal title
@@ -105,16 +113,17 @@ public final class PlayerService extends Service {
         } else {
             // Real media identity and PLAYING state, but no title until the
             // player pauses with zero/unknown position. No launcher state injected.
-            MediaMetadata.Builder titleless = new MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "smoke-late-" + late);
-            if (late.startsWith("none") || "null".equals(late))
+            MediaMetadata.Builder titleless = new MediaMetadata.Builder();
+            if (!late.startsWith("sparse"))
+                titleless.putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "smoke-late-" + late);
+            if (late.startsWith("none") || "null".equals(late) || late.startsWith("sparse"))
                 titleless.putString(MediaMetadata.METADATA_KEY_TITLE, "TV smoke player");
             session.setMetadata(titleless.build());
             session.setPlaybackState(new PlaybackState.Builder()
                     .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN,
                             1f, SystemClock.elapsedRealtime()).build());
         }
-        session.setActive(true);
+        session.setActive(!"notification-only".equals(late));
         NotificationManager notifications = getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "Smoke media",
                 NotificationManager.IMPORTANCE_LOW));
@@ -130,7 +139,23 @@ public final class PlayerService extends Service {
         } else {
             startForeground(1, notification);
         }
-        if ("brief".equals(late) || "display".equals(late) || "generic".equals(late)
+        if ("notification-only".equals(late)) {
+            handler.postDelayed(() -> {
+                if (session == null) return;
+                session.setMetadata(new MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "notification-only-video")
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, "Smoke Notification Video")
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, 120000L).build());
+                // Same notification key and same token, intentionally unrelated text.
+                notifications.notify(1, new Notification.Builder(this, CHANNEL)
+                        .setSmallIcon(android.R.drawable.ic_media_play)
+                        .setContentTitle("NOT MEDIA METADATA")
+                        .setContentIntent(open)
+                        .setVisibility(Notification.VISIBILITY_PUBLIC)
+                        .setOngoing(true)
+                        .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken())).build());
+            }, 2000L);
+        } else if ("brief".equals(late) || "display".equals(late) || "generic".equals(late)
                 || "terminal-only".equals(late)) {
             handler.postDelayed(this::releaseLateSession, 2800L);
         } else if (late != null && (late.startsWith("none") || "null".equals(late))) {
@@ -166,16 +191,23 @@ public final class PlayerService extends Service {
                 session.setPlaybackState(new PlaybackState.Builder()
                         .setState(PlaybackState.STATE_PAUSED, "zero".equals(late) ? 0
                                 : PlaybackState.PLAYBACK_POSITION_UNKNOWN, 0f, SystemClock.elapsedRealtime()).build());
+                if ("sparse-detached".equals(late)) {
+                    session.setActive(false);
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                }
             }, 1700L);
             handler.postDelayed(() -> {
                 if (session == null) return;
                 String id = "conflict".equals(late) ? "smoke-unrelated-item" : "smoke-late-" + late;
                 String title = "zero".equals(late) ? "Smoke Late Zero"
-                        : "unknown".equals(late) ? "Smoke Late Unknown" : "Smoke Wrong Item";
-                session.setMetadata(new MediaMetadata.Builder()
-                        .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, id)
+                        : "unknown".equals(late) ? "Smoke Late Unknown"
+                        : "sparse-paused".equals(late) ? "Smoke Sparse Paused"
+                        : "sparse-detached".equals(late) ? "Smoke Unobserved Sparse" : "Smoke Wrong Item";
+                MediaMetadata.Builder metadata = new MediaMetadata.Builder()
                         .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                        .putLong(MediaMetadata.METADATA_KEY_DURATION, 120000L).build());
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, 120000L);
+                if (!late.startsWith("sparse")) metadata.putString(MediaMetadata.METADATA_KEY_MEDIA_ID, id);
+                session.setMetadata(metadata.build());
             }, 2050L);
             handler.postDelayed(this::releaseLateSession, 2550L);
         }
