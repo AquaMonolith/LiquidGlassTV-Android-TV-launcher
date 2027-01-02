@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disposable secure control probe</title>
+<h1>Secure local control probe</h1>
+<p id="status">Waiting for QR</p>
+<a id="signal" target="_blank" rel="noopener noreferrer" hidden>Send encrypted signaling answer to TV</a>
+<form id="pairing" hidden autocomplete="off">
+<label>Disposable test code <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" required></label>
+<label>Pairing port <input id="pairPort" type="number" min="1024" max="65535" required></label>
+<label>Connect port <input id="connectPort" type="number" min="1024" max="65535" required></label>
+<button>Send once through encrypted DataChannel</button>
+</form>
+<script type="module" src="/phone.mjs"></script>
+</html>

@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Disposable API34 TV emulator only. Real Android Settings UI and read-only Wi-Fi ADB probe."""
+import argparse
+import os
+import re
+import subprocess as sp
+import time
+import xml.etree.ElementTree as ET
+
+PKG = "com.liquidglasstv.experimental.wifiadbprobe"
+PROBE = PKG + "/com.liquidglasstv.experimental.AndroidRuntimeProbe"
+HIERARCHY = "/sdcard/lgtv-wifi-pair-probe.xml"
+SETTINGS = {"com.android.tv.settings", "com.google.android.tv.settings", "com.android.settings"}
+SERIAL = None
+
+
+def adb(*args, timeout=30):
+    # Never print command args or raw failures: an ephemeral pairing code can be present.
+    command = ["adb"]
+    if SERIAL:
+        command += ["-s", SERIAL]
+    try:
+        return sp.check_output(command + list(args), stderr=sp.PIPE, timeout=timeout)
+    except sp.SubprocessError:
+        raise RuntimeError("ADB test command failed") from None
+
+
+def shell(*args):
+    return adb("shell", *args).decode(errors="replace").strip()
+
+
+def select_emulator():
+    global SERIAL
+    rows = [line.split() for line in adb("devices").decode().splitlines()[1:] if line.strip()]
+    candidates = [r[0] for r in rows if len(r) >= 2 and r[1] == "device" and r[0].startswith("emulator-")]
+    selected = os.environ.get("ANDROID_SERIAL")
+    if selected:
+        if selected not in candidates:
+            raise RuntimeError("ANDROID_SERIAL must name a connected emulator")
+    elif len(candidates) == 1: selected = candidates[0]
+    else: raise RuntimeError("Select exactly one disposable emulator")
+    SERIAL = selected
+    if shell("getprop","ro.kernel.qemu")!="1" or shell("getprop","ro.hardware") not in {"ranchu","goldfish"} \
+            or shell("getprop","ro.build.version.sdk")!="34":
+        raise RuntimeError("Refusing non-disposable or non-API34 device")
+    if "android.hardware.type.television" not in shell("pm","list","features"):
+        raise RuntimeError("Official Android TV emulator required")
+
+
+def snapshot():
+    # A fresh UI hierarchy, never print its contents (contains temporary pairing code).
+    for _ in range(5):
+        try:
+            adb("shell","rm","-f",HIERARCHY)
+            reply=adb("shell","uiautomator","dump",HIERARCHY,timeout=20).decode(errors="replace")
+            if "dumped to" not in reply.lower() or "error" in reply.lower():
+                time.sleep(.5);continue
+            xml=adb("exec-out","cat",HIERARCHY)
+            root=ET.fromstring(xml)
+            if root.find("node") is not None:return root
+        except (RuntimeError,ET.ParseError):
+            time.sleep(.7)
+    raise RuntimeError("Unable to capture fresh Settings UI on emulator")
+
+
+def nodes(root):
+    return list(root.iter("node"))
+
+
+def strings(root):
+    return [n.get("text","") or n.get("content-desc","") for n in nodes(root)]
+
+
+def in_settings(root):
+    return any(n.get("package") in SETTINGS for n in nodes(root))
+
+
+def wait_for(predicate, message, timeout=30):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        root=snapshot()
+        if predicate(root):return root
+        time.sleep(.5)
+    raise RuntimeError(message)
+
+
+def tap(root,label,allowed=SETTINGS):
+    for n in nodes(root):
+        if (n.get("text","") or n.get("content-desc",""))!=label or n.get("package") not in allowed:
+            continue
+        coords=[int(x) for x in re.findall(r"\d+",n.get("bounds",""))]
+        if len(coords)==4 and coords[0]<coords[2] and coords[1]<coords[3]:
+            shell("input","tap",str((coords[0]+coords[2])//2),str((coords[1]+coords[3])//2))
+            return
+    raise RuntimeError("Expected visible Settings control absent")
+
+
+def find_and_open(labels,limit=45):
+    # Bounded physical D-pad scrolling; never enter a different control.
+    for _ in range(limit):
+        root=snapshot()
+        if not in_settings(root):raise RuntimeError("Settings is not active")
+        for label in labels:
+            if label in strings(root):
+                tap(root,label);return
+        shell("input","keyevent","KEYCODE_DPAD_DOWN")
+        time.sleep(.25)
+    raise RuntimeError("Required Wireless debugging control not reachable on this image")
+
+
+def enabled(root):
+    return any("Pair device with pairing code"==x for x in strings(root))
+
+
+def extract_port(root):
+    values=set()
+    for x in strings(root):
+        for m in re.finditer(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}:(\d{4,5})(?!\d)",x):
+            p=int(m.group(1))
+            if 1024<=p<=65535 and p!=5555:values.add(p)
+    if len(values)!=1:raise RuntimeError("No unambiguous system-displayed Wi-Fi port")
+    return values.pop()
+
+
+def extract_pair(root):
+    code_nodes=[n.get("text","") for n in nodes(root)
+                if n.get("resource-id","").endswith("/pairing_code") and re.fullmatch(r"\d{6}",n.get("text",""))]
+    if not code_nodes:
+        code_nodes=[x for x in strings(root) if re.fullmatch(r"\d{6}",x)]
+    if not in_settings(root) or len(set(code_nodes))!=1:
+        raise RuntimeError("No unambiguous code on actual Settings pairing screen")
+    return code_nodes[0],extract_port(root)
+
+
+def run_probe(mode=None, pair=None):
+    cmd=["am","instrument","-w","-r"]
+    if mode=="system":
+        code,pair_port,connect_port=pair
+        cmd+=["-e","mode","system","-e","code",code,"-e","pair_port",str(pair_port),"-e","connect_port",str(connect_port)]
+    cmd+=[PROBE]
+    output=adb("shell",*cmd,timeout=180).decode(errors="replace")
+    marker="ADB_WIFI_SYSTEM_READONLY_PASS" if mode=="system" else "ADB_WIFI_ANDROID_TLS_MOCK_PASS"
+    if marker not in output or not re.search(r"(?m)^INSTRUMENTATION_CODE: -1\s*$",output):
+        # Error category only, no raw command or Android Settings log/SDP.
+        error=re.search(r"(?m)^INSTRUMENTATION_RESULT: error=([A-Za-z0-9_]+)",output)
+        raise RuntimeError("Runtime probe failed: "+(error.group(1) if error else "unknown fixture result"))
+    if mode=="system":
+        count=re.search(r"(?m)^INSTRUMENTATION_RESULT: package_count=(\d+)",output)
+        if count is None or int(count.group(1))<=0:raise RuntimeError("No real package inventory returned")
+        print("PASS: actual AOSP wireless pairing and verified read-only inventory; package count",int(count.group(1)))
+    else:print("PASS: Android runtime TLS/PAKE mock suite")
+
+
+def disable_wifi_debug():
+    # Prefer the visible Settings toggle. If UI is unavailable, the fallback below
+    # applies only to the same already-verified disposable qemu emulator.
+    try:
+        shell("input","keyevent","KEYCODE_BACK")
+        root=snapshot()
+        if in_settings(root) and "Wireless debugging" in strings(root):
+            for label in ["Disabled","Off"]:
+                if label in strings(root):
+                    tap(root,label);time.sleep(1);break
+    except RuntimeError:
+        pass
+    if shell("settings","get","global","adb_wifi_enabled")=="1":
+        if shell("getprop","ro.kernel.qemu")!="1":raise RuntimeError("Refusing cleanup on physical device")
+        # Cleanup only, never automatic enable. No launcher, package or role changes.
+        shell("settings","put","global","adb_wifi_enabled","0")
+    if shell("settings","get","global","adb_wifi_enabled")=="1":
+        raise RuntimeError("Failed to turn off disposable Wi-Fi debugging")
+
+
+def unlock_developer_ui_if_needed():
+    if shell("settings","get","global","development_settings_enabled")=="1":return
+    shell("am","start","-W","-a","android.settings.DEVICE_INFO_SETTINGS")
+    wait_for(in_settings,"Android About screen unavailable; cannot unlock developer options via UI")
+    labels=["Android TV OS build","Android OS build","Build number"]
+    for _ in range(35):
+        root=snapshot()
+        if not in_settings(root):raise RuntimeError("About Settings not active")
+        label=next((x for x in labels if x in strings(root)),None)
+        if label:
+            # Developer options are unlocked by repeated physical clicks on this exact row.
+            for _ in range(7):
+                tap(root,label);time.sleep(.15);root=snapshot()
+            if shell("settings","get","global","development_settings_enabled")!="1":
+                raise RuntimeError("Developer options did not unlock via Android About UI")
+            return
+        shell("input","keyevent","KEYCODE_DPAD_DOWN");time.sleep(.25)
+    raise RuntimeError("Android build number row not reachable")
+
+
+def actual():
+    if shell("settings","get","global","adb_wifi_enabled")=="1":
+        raise RuntimeError("Use a fresh emulator with wireless debugging initially off")
+    try:
+        unlock_developer_ui_if_needed()
+        shell("am","start","-W","-a","android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
+        wait_for(in_settings,"Developer options unavailable; unlock via About UI manually if needed")
+        find_and_open(["Wireless debugging","Wi-Fi debugging"])
+        root=wait_for(lambda r: in_settings(r) and any(x in strings(r) for x in ["Wireless debugging","Wi-Fi debugging"]),
+                      "Wireless debugging screen absent")
+        if not enabled(root):
+            label=next((x for x in ["Enabled","On"] if x in strings(root)),None)
+            if not label:raise RuntimeError("No explicit Wi-Fi debugging enable choice")
+            tap(root,label)
+            # If Android prompts to trust the current emulator network, click only Allow,
+            # never check an always-allow box. This script never enables USB debugging.
+            for _ in range(12):
+                root=snapshot()
+                if enabled(root):break
+                if "Allow" in strings(root) and any("wireless debugging" in x.lower() or "wi-fi debugging" in x.lower() for x in strings(root)):
+                    tap(root,"Allow",SETTINGS|{"com.android.systemui"})
+                time.sleep(.5)
+            else:raise RuntimeError("Wi-Fi debugging not enabled by real Settings")
+        connect_port=extract_port(root)
+        tap(root,"Pair device with pairing code")
+        pair=None
+        for _ in range(10):
+            root=snapshot()
+            try:pair=extract_pair(root);break
+            except RuntimeError:time.sleep(.4)
+        if pair is None:raise RuntimeError("The Android pairing-code screen did not show a usable code/port")
+        code,pair_port=pair
+        if pair_port==connect_port:raise RuntimeError("Pair and connection ports not distinct")
+        # Keep Settings visible. Instrumentation is self-targeted, no Activity launched.
+        run_probe("system",(code,pair_port,connect_port))
+        code=None;pair=None
+    finally:
+        try:disable_wifi_debug()
+        finally:adb("shell","rm","-f",HIERARCHY)
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--probe-apk",required=True)
+    parser.add_argument("--actual",action="store_true",help="Attempt real system Settings pairing on disposable emulator")
+    args=parser.parse_args()
+    select_emulator()
+    adb("install","-r",args.probe_apk)
+    run_probe()
+    if args.actual:actual()
+
+
+if __name__=="__main__":
+    try:main()
+    except RuntimeError as err:
+        # Our errors are sanitized, not raw dumps or command lines.
+        print("BLOCKED:",err)
+        raise SystemExit(2)
