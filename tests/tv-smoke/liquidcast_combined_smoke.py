@@ -2,9 +2,34 @@
 """Actual disposable Android TV D-pad for both separately validated developer adapters."""
 import argparse
 import re
+import subprocess
+import time
 from pathlib import Path
 import liquidcast_smoke as base
 import smoke as ui
+
+def stabilize_emulator_reads():
+    # am start -W timed out during preview launch before audio was opened. Launch
+    # once without waiting in ActivityManager, then retain the same input-focus,
+    # screenshot and home-visible assertions in base.start.
+    raw_shell=ui.shell
+    def shell(*args):
+        if tuple(args)==("am","start","-W","-n",ui.PKG+"/.MainActivity"):
+            return raw_shell("am","start","-n",ui.PKG+"/.MainActivity")
+        return raw_shell(*args)
+    ui.shell=shell
+    raw_adb=ui.adb
+    def adb(*args,input=None):
+        if tuple(args) not in (("shell","dumpsys","window"),("shell","dumpsys","input")):
+            return raw_adb(*args,input=input)
+        for attempt in range(5):
+            try:return raw_adb(*args,input=input)
+            except subprocess.CalledProcessError as e:
+                if attempt==4:
+                    print("Focus query failed:",e.output.decode(errors="replace") if e.output else "no output",flush=True)
+                    raise
+                time.sleep(1)
+    ui.adb=adb
 
 def center():
     root = ui.wait_for(lambda x: all(t in ui.all_text(x) for t in (
@@ -54,6 +79,7 @@ def main():
     p.add_argument("--probe-apk",required=True);p.add_argument("--report",required=True)
     a=p.parse_args(); report=Path(a.report)
     assert ui.shell("getprop","ro.kernel.qemu")=="1" and ui.shell("getprop","ro.build.version.sdk")=="34", "Requires disposable TV14"
+    stabilize_emulator_reads()
     ui.adb("install","-r",a.probe_apk);ui.PROBE_AVAILABLE=True
     base.start(a.default_apk,False);base.general()
     legacy=ui.seek_focus("Receiver name",count=12)
