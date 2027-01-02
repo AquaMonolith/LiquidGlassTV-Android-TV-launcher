@@ -1,0 +1,120 @@
+name: LiquidCast embedded PC development smoke
+on:
+  push:
+    branches: [prototype/liquidcast-pc-embedded]
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher'
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Verify variant isolation and build disposable fixtures
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/default.apk"
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest -PliquidCastPreview=true --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/preview.apk"
+          ./gradlew :app:assembleRelease -PliquidCastPreview=true --no-daemon
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/release.apk"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import sys,os,subprocess,re
+          root=Path(sys.argv[1])
+          for variant in ('default','preview','release'):
+              with ZipFile(root/(variant+'.apk')) as z:
+                  dex=b''.join(z.read(n) for n in z.namelist() if n.startswith('classes') and n.endswith('.dex'))
+                  code=b'Lcom/liquidglasstv/launcher/liquidcast/pc/PcCastActivity;' in dex
+                  qr=b'Lcom/google/zxing/qrcode/QRCodeWriter;' in dex
+                  manifest=z.read('AndroidManifest.xml')
+                  activity='PcCastActivity'.encode('utf-16le') in manifest or b'PcCastActivity' in manifest
+                  license_present='assets/licenses/ZXing-LICENSE.txt' in z.namelist()
+                  wanted=variant=='preview'
+                  assert (code,qr,activity,license_present)==(wanted,)*4,(variant,code,qr,activity,license_present)
+                  print(f'PASS {variant} APK: PC activity/QR library/manifest/license included only in preview')
+                  if wanted:
+                      aapt=Path(os.environ['ANDROID_HOME'])/'build-tools/34.0.0/aapt'
+                      xml=subprocess.check_output([str(aapt),'dump','xmltree',str(root/(variant+'.apk')),'AndroidManifest.xml'],text=True)
+                      block=next(b for b in re.split(r'(?m)^\s*E: ',xml) if 'liquidcast.pc.PcCastActivity' in b)
+                      assert re.search(r'android:exported.+?\(type 0x12\)0x0(?:\s|$)',block), 'Receiver Activity must not be exported'
+                      print('PASS embedded PC Activity is not exported')
+          PY
+          bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/probe" tests/tv-smoke/probe
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/tv-smoke -p 'test_*.py'
+          export R8_JAR="$RUNNER_TEMP/local-cast-r8.jar" ZXING_JAR="$RUNNER_TEMP/local-cast-zxing.jar"
+          curl --fail --location --retry 2 --max-time 120 -o "$R8_JAR" https://storage.googleapis.com/r8-releases/raw/8.3.37/r8.jar
+          curl --fail --location --retry 2 --max-time 90 -o "$ZXING_JAR" https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar
+          python3 -m venv "$RUNNER_TEMP/liquidcast-python"
+          source "$RUNNER_TEMP/liquidcast-python/bin/activate"
+          python3 -m pip install --quiet 'Pillow==11.3.0' 'imageio-ffmpeg==0.6.0'
+          export FFMPEG_BIN="$(python3 -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')"
+          export DEBUG_KEYSTORE="$HOME/.android/debug.keystore"
+          bash tests/tv-smoke/build-liquidcast-pc-runtime.sh "$RUNNER_TEMP/pc-runtime"
+          # Neither debug nor release APK is ever uploaded.
+      - name: Start official disposable Android TV API34 emulator
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          IMAGE='system-images;android-34;android-tv;x86'
+          sdkmanager --install emulator "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-tv-user"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVD_DIR="$ANDROID_AVD_HOME/liquidcast-pc.avd"
+          DEVICE_ARGS=()
+          if avdmanager list device | grep '"tv_1080p"' >/dev/null; then
+            DEVICE_ARGS=(--device tv_1080p)
+          fi
+          printf 'no\n' | avdmanager create avd --force --name liquidcast-pc --path "$AVD_DIR" --package "$IMAGE" "${DEVICE_ARGS[@]}"
+          test -s "$AVD_DIR/config.ini"
+          if ! test -s "$ANDROID_AVD_HOME/liquidcast-pc.ini"; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$AVD_DIR" > "$ANDROID_AVD_HOME/liquidcast-pc.ini"
+          fi
+          adb start-server
+          nohup "$ANDROID_HOME/emulator/emulator" -avd liquidcast-pc -port 5554 -accel on -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 300 bash -c 'until [[ $(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 34
+          adb shell pm list features | grep -F 'android.software.leanback'
+          adb shell wm dismiss-keyguard || true
+      - name: Verify remote entry and cancellation
+        run: |
+          set -euo pipefail
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/tv-smoke/liquidcast_pc_smoke.py --default-apk "$RUNNER_TEMP/default.apk" --preview-apk "$RUNNER_TEMP/preview.apk" --probe-apk "$RUNNER_TEMP/probe/fixture.apk"
+      - name: Verify embedded TLS, actual image/video and cleanup with no QR logs
+        run: |
+          set -euo pipefail
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          adb install "$RUNNER_TEMP/pc-runtime/fixture.apk"
+          timeout 160 adb shell am instrument -w -r com.liquidglasstv.liquidcastpcruntime/.RuntimePc | tee "$RUNNER_TEMP/pc-runtime.txt"
+          grep -F 'LGT_EMBEDDED_PC_PASS checks=8' "$RUNNER_TEMP/pc-runtime.txt"
+          grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/pc-runtime.txt"
+      - name: Stop disposable emulator; no uploaded files
+        if: always()
+        run: timeout 10 adb emu kill || true

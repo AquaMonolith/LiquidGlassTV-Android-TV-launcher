@@ -16,4 +16,8 @@
     <string name="liquidcast_failed">Приёмник недоступен. Подключение не начато.</string>
     <string name="liquidcast_miracast_diagnostic">Проверить видео и звук локально</string>
     <string name="liquidcast_miracast_diagnostic_note">Офлайн-проверка декодеров. Подключение телефона не запускается.</string>
+    <string name="liquidcast_pc_label">Передача файлов с ПК</string>
+    <string name="liquidcast_pc_development">Тест TLS доступен. Физическая сеть ещё не проверена.</string>
+    <string name="liquidcast_pc_action">Открыть тест ПК</string>
+    <string name="liquidcast_pc_unavailable">Для теста нужна локальная сеть Wi-Fi или Ethernet без VPN.</string>
 </resources>

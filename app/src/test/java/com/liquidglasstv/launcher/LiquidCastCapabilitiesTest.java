@@ -67,4 +67,17 @@ public class LiquidCastCapabilitiesTest {
         assertFalse(c.open(LiquidCastCapabilities.Mode.AIRPLAY));
         assertFalse(c.open(LiquidCastCapabilities.Mode.LOCAL_FILES));
     }
+    @Test public void pcDevelopmentAdapterDoesNotImplyNativeOrPhoneReadiness() {
+        Receiver r = new Receiver(); r.ready = true;
+        EnumMap<LiquidCastCapabilities.Mode, LiquidCastCapabilities.Receiver> adapters =
+                new EnumMap<>(LiquidCastCapabilities.Mode.class);
+        adapters.put(LiquidCastCapabilities.Mode.PC_FILES, r);
+        LiquidCastCapabilities c = new LiquidCastCapabilities(true, adapters);
+        assertEquals(LiquidCastCapabilities.Status.DEVELOPMENT_AVAILABLE, c.status(LiquidCastCapabilities.Mode.PC_FILES));
+        assertEquals(LiquidCastCapabilities.Status.NOT_INTEGRATED, c.status(LiquidCastCapabilities.Mode.LOCAL_FILES));
+        assertEquals(LiquidCastCapabilities.Status.NOT_VERIFIED, c.status(LiquidCastCapabilities.Mode.AIRPLAY));
+        assertEquals(LiquidCastCapabilities.Status.NOT_VERIFIED, c.status(LiquidCastCapabilities.Mode.MIRACAST));
+        assertTrue(c.open(LiquidCastCapabilities.Mode.PC_FILES)); assertEquals(1, r.calls);
+        r.ready=false; assertFalse(c.open(LiquidCastCapabilities.Mode.PC_FILES)); assertEquals(1, r.calls);
+    }
 }

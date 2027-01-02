@@ -5534,8 +5534,9 @@ public class MainActivity extends Activity {
 
     void showLiquidCastPreview() {
         if (!BuildConfig.LIQUID_CAST_PREVIEW || isFinishing() || isDestroyed()) return;
-        // Do not attach unverified protocol prototypes or fall back to an installed APK.
-        LiquidCastCapabilities capabilities = LiquidCastCapabilities.withoutReceivers(DeviceQuirks.hasWifiDirect(this));
+        // Only the explicitly opt-in PC developer adapter is registered; never fall back to an APK.
+        LiquidCastCapabilities capabilities = new LiquidCastCapabilities(DeviceQuirks.hasWifiDirect(this),
+                LiquidCastLocalAdapters.receivers(this));
         final AlertDialog dialog = LiquidCastCenter.create(this, launcherDialogs.builder(this), capabilities);
         lastModalDialog = dialog;
         dialog.setOnDismissListener(d -> {

@@ -41,11 +41,12 @@ final class LiquidCastCenter {
             TextView status = text(context, status(mode, state), 14f,
                     state == LiquidCastCapabilities.Status.READY ? 0xFF9EEBFF : 0xFFB3C7D9);
             card.addView(status);
-            if (state == LiquidCastCapabilities.Status.READY) {
+            if (state == LiquidCastCapabilities.Status.READY || state == LiquidCastCapabilities.Status.DEVELOPMENT_AVAILABLE) {
                 Button open = new Button(context);
-                open.setText(R.string.liquidcast_open);
+                int action = mode == LiquidCastCapabilities.Mode.PC_FILES ? R.string.liquidcast_pc_action : R.string.liquidcast_open;
+                open.setText(action);
                 open.setAllCaps(false);
-                open.setContentDescription(context.getString(title(mode)) + " · " + context.getString(R.string.liquidcast_open));
+                open.setContentDescription(context.getString(title(mode)) + " · " + context.getString(action));
                 card.addView(open);
                 open.setOnClickListener(v -> {
                     if (capabilities.open(mode)) {
@@ -78,6 +79,7 @@ final class LiquidCastCenter {
         switch (mode) {
             case AIRPLAY: return R.string.liquidcast_airplay;
             case MIRACAST: return R.string.liquidcast_miracast;
+            case PC_FILES: return R.string.liquidcast_pc_label;
             default: return R.string.liquidcast_files;
         }
     }
@@ -85,12 +87,14 @@ final class LiquidCastCenter {
     private static int status(LiquidCastCapabilities.Mode mode, LiquidCastCapabilities.Status status) {
         switch (status) {
             case READY: return R.string.liquidcast_ready;
+            case DEVELOPMENT_AVAILABLE: return R.string.liquidcast_pc_development;
             case NO_WIFI_DIRECT: return R.string.liquidcast_miracast_unavailable;
-            case NOT_INTEGRATED: return R.string.liquidcast_files_unconnected;
+            case NOT_INTEGRATED: return mode == LiquidCastCapabilities.Mode.PC_FILES ? R.string.liquidcast_pc_unavailable : R.string.liquidcast_files_unconnected;
             default:
                 switch (mode) {
                     case AIRPLAY: return R.string.liquidcast_airplay_unverified;
                     case MIRACAST: return R.string.liquidcast_miracast_unverified;
+                    case PC_FILES: return R.string.liquidcast_pc_unavailable;
                     default: return R.string.liquidcast_not_ready;
                 }
         }

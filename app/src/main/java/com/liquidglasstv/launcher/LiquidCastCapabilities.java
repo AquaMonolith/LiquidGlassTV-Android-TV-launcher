@@ -9,8 +9,8 @@ import java.util.Map;
  * No package lookup, external Intent, download, network probe or root action belongs here.
  */
 final class LiquidCastCapabilities {
-    enum Mode { AIRPLAY, MIRACAST, LOCAL_FILES }
-    enum Status { NOT_INTEGRATED, NOT_VERIFIED, NO_WIFI_DIRECT, READY }
+    enum Mode { AIRPLAY, MIRACAST, LOCAL_FILES, PC_FILES }
+    enum Status { NOT_INTEGRATED, NOT_VERIFIED, NO_WIFI_DIRECT, READY, DEVELOPMENT_AVAILABLE }
 
     interface Receiver {
         /** True only if this integrated adapter is verified and usable on this device. */
@@ -34,9 +34,10 @@ final class LiquidCastCapabilities {
     Status status(Mode mode) {
         if (mode == Mode.MIRACAST && !wifiDirect) return Status.NO_WIFI_DIRECT;
         Receiver receiver = receivers.get(mode);
-        if (receiver == null) return mode == Mode.LOCAL_FILES ? Status.NOT_INTEGRATED : Status.NOT_VERIFIED;
+        if (receiver == null) return mode == Mode.LOCAL_FILES || mode == Mode.PC_FILES ? Status.NOT_INTEGRATED : Status.NOT_VERIFIED;
         try {
-            return receiver.isReady() ? Status.READY : Status.NOT_VERIFIED;
+            if (!receiver.isReady()) return Status.NOT_VERIFIED;
+            return mode == Mode.PC_FILES ? Status.DEVELOPMENT_AVAILABLE : Status.READY;
         } catch (RuntimeException inaccessible) {
             return Status.NOT_VERIFIED;
         }
@@ -44,7 +45,8 @@ final class LiquidCastCapabilities {
 
     boolean open(Mode mode) {
         // Re-check at invocation; a once-ready adapter may now be unavailable.
-        if (status(mode) != Status.READY) return false;
+        Status current = status(mode);
+        if (current != Status.READY && current != Status.DEVELOPMENT_AVAILABLE) return false;
         try {
             return receivers.get(mode).open();
         } catch (RuntimeException unavailable) {

@@ -16,4 +16,8 @@
     <string name="liquidcast_failed">Receiver unavailable. No connection started.</string>
     <string name="liquidcast_miracast_diagnostic">Run offline video/audio test</string>
     <string name="liquidcast_miracast_diagnostic_note">Offline decoder test. No phone connection is started.</string>
+    <string name="liquidcast_pc_label">File transfer from PC</string>
+    <string name="liquidcast_pc_development">TLS test available. Physical LAN testing is still pending.</string>
+    <string name="liquidcast_pc_action">Open PC test</string>
+    <string name="liquidcast_pc_unavailable">A private Wi-Fi or Ethernet network without VPN is required for this test.</string>
 </resources>
