@@ -121,3 +121,23 @@ test('wrong certificate cannot set publication flag or digest', () => {
     assert.doesNotMatch(r.env,/PUBLISH_RELEASE/);
     assert.equal(r.digest,false);
 });
+
+test('inactive 0.14.2 publication template has two syntactically valid bash blocks', () => {
+    const template=fs.readFileSync('docs/liquidcast-0142-prerelease-workflow.yml.txt','utf8');
+    assert.match(template,/^# TEMPLATE ONLY/);
+    const lines=template.split('\n'), scripts=[];
+    for (let i=0;i<lines.length;i++) {
+        if (lines[i] !== '        run: |') continue;
+        const script=[];
+        for (i++;i<lines.length && (lines[i].startsWith('          ')||!lines[i]);i++)
+            script.push(lines[i].slice(10));
+        i--;
+        scripts.push(script.join('\n')+'\n');
+    }
+    assert.equal(scripts.length,2);
+    for(const script of scripts) {
+        const r=cp.spawnSync('bash',['-n'],{input:script,encoding:'utf8'});
+        assert.ifError(r.error);
+        assert.equal(r.status,0,r.stderr);
+    }
+});

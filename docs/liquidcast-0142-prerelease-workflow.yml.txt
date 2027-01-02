@@ -1,0 +1,177 @@
+# TEMPLATE ONLY — save as .github/workflows/liquidcast-0142-publish.yml
+# on prototype/liquidcast-0142-publish ONLY after root independently verifies
+# the exact signed APK and user authorization; replace every REVIEWED_* placeholder.
+name: Publish LiquidCast 0.14.2 diagnostic prerelease
+on:
+  push:
+    branches: [prototype/liquidcast-0142-publish]
+    paths: ['.github/workflows/liquidcast-0142-publish.yml']
+permissions:
+  contents: read
+concurrency:
+  group: liquidcast-0142-test-publish
+  cancel-in-progress: false
+env:
+  REPO: AquaMonolith/LiquidGlassTV-Android-TV-launcher
+  TAG: liquidcast-preview-0.14.2
+  CANDIDATE_BRANCH: prototype/liquidcast-0142-test
+  CANDIDATE_SHA: REVIEWED_EXACT_64_HEX_COMMIT
+  RUN_ID: 'REVIEWED_DECIMAL_RUN_ID'
+  ARTIFACT_ID: 'REVIEWED_DECIMAL_ARTIFACT_ID'
+  ARTIFACT_NAME: REVIEWED_EXACT_ARTIFACT_NAME
+  APK_NAME: REVIEWED_EXACT_SIGNED_APK_FILENAME.apk
+  APK_SHA256: REVIEWED_64_HEX_FILE_DIGEST
+  APK_SIZE: 'REVIEWED_SIZE_BYTES'
+  CERT_SHA256: REVIEWED_64_HEX_TEST_CERTIFICATE
+  VERSION_CODE: 'REVIEWED_DECIMAL_VERSION_CODE'
+  VERSION_NAME: 0.14.2-test
+  PACKAGE_NAME: com.liquidglasstv.castdiagnostic
+  STABLE_TAG: '0.14.1'
+  STABLE_TARGET: 0ee27ea1da973efb06d0d152c7129de91ebd878da1dcb497323027c3ee61602d
+  STABLE_SHA256: 89f828676c36c816dc5f2ae08d713ce13f056d4ffab80deee368698696269f13
+  STABLE_CERT: ef92e2e60bf6fb1191ee82c23789ca4e41790aa3fe059053561386f318e1db21
+
+jobs:
+  verify:
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher' && github.ref == 'refs/heads/prototype/liquidcast-0142-publish'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - run: sdkmanager --install "build-tools;34.0.0"
+      - name: Verify the independently reviewed source and exact signed artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$APK_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$CERT_SHA256" != "$STABLE_CERT"
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          [[ "$APK_SIZE" =~ ^[1-9][0-9]*$ ]]
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
+          [[ "$APK_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.apk$ ]]
+          [[ "$ARTIFACT_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+          gh api "repos/$REPO/actions/runs/$RUN_ID" |
+            jq -e --arg sha "$CANDIDATE_SHA" --arg branch "$CANDIDATE_BRANCH" '
+              .head_sha == $sha and .head_branch == $branch and .status == "completed" and .conclusion == "success" and .event == "push"'
+          gh api "repos/$REPO/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg name "$ARTIFACT_NAME" --argjson run "$RUN_ID" --arg sha "$CANDIDATE_SHA" '
+              .name == $name and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $sha'
+          gh api "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" --paginate --slurp |
+            jq -e --arg name "$ARTIFACT_NAME" --argjson id "$ARTIFACT_ID" '
+              [.[].artifacts[] | select(.name == $name)] | length == 1 and .[0].id == $id'
+          gh run download "$RUN_ID" --repo "$REPO" --name "$ARTIFACT_NAME" --dir "$RUNNER_TEMP/diagnostic"
+          APK="$RUNNER_TEMP/diagnostic/$APK_NAME"
+          test -f "$APK"
+          test ! -L "$APK"
+          test "$(stat -c '%s' "$APK")" = "$APK_SIZE"
+          test "$(sha256sum "$APK" | awk '{print $1}')" = "$APK_SHA256"
+          # The reviewed artifact's own sidecar may be hash-only or conventional sha256sum format.
+          test -f "$APK.sha256"
+          test ! -L "$APK.sha256"
+          test "$(awk 'NR==1 {print $1} END {if(NR != 1) exit 1}' "$APK.sha256")" = "$APK_SHA256"
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/signature.txt"
+          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/signature.txt")" = "$CERT_SHA256"
+          test "$(grep -c 'certificate SHA-256 digest:' "$RUNNER_TEMP/signature.txt")" = 1
+          grep -q '^Verified using v2 scheme.*: true$' "$RUNNER_TEMP/signature.txt"
+          "$BT/aapt2" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -Fq "package: name='$PACKAGE_NAME' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" "$RUNNER_TEMP/badging.txt"
+          "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+          # The offline diagnostic must not be a HOME replacement, online service or updater.
+          if grep -Eq 'android.intent.category.HOME|android.permission.INTERNET|android.permission.REQUEST_INSTALL_PACKAGES|com.liquidglasstv.updater|android.permission.QUERY_ALL_PACKAGES|android.permission.WRITE_SETTINGS|android.permission.FOREGROUND_SERVICE|android:debuggable\(.*\)=\(type 0x12\)0xffffffff' "$RUNNER_TEMP/manifest.txt"; then
+            echo "::error::Unexpected launcher, network, updater or debug capability" >&2
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/checked"
+          cp -- "$APK" "$APK.sha256" "$RUNNER_TEMP/checked/"
+          test "$(sha256sum "$RUNNER_TEMP/checked/$APK_NAME" | awk '{print $1}')" = "$APK_SHA256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-liquidcast-0142-for-publication
+          path: ${{ runner.temp }}/checked/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: verify
+    if: github.repository == 'AquaMonolith/LiquidGlassTV-Android-TV-launcher' && github.ref == 'refs/heads/prototype/liquidcast-0142-publish'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-liquidcast-0142-for-publication
+          path: ${{ runner.temp }}/checked
+      - name: Publish only the verified offline diagnostic and preserve stable channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK="$RUNNER_TEMP/checked/$APK_NAME"
+          SIDE="$APK.sha256"
+          test "$(stat -c '%s' "$APK")" = "$APK_SIZE"
+          test "$(sha256sum "$APK" | awk '{print $1}')" = "$APK_SHA256"
+          test "$(awk 'NR==1 {print $1} END {if(NR != 1) exit 1}' "$SIDE")" = "$APK_SHA256"
+          SIDE_SHA="$(sha256sum "$SIDE" | awk '{print $1}')"
+          SIDE_SIZE="$(stat -c '%s' "$SIDE")"
+          stable_check() {
+            gh api "repos/$REPO/releases/latest" |
+              jq -e --arg tag "$STABLE_TAG" --arg sha "$STABLE_TARGET" --arg digest "sha256:$STABLE_SHA256" '
+                .tag_name == $tag and .target_commitish == $sha and .draft == false and .prerelease == false and
+                any(.assets[]; .name == "LiquidGlassTV_0.14.1.apk" and .digest == $digest)'
+          }
+          not_found() {
+            local result
+            if result="$(gh api --include "$1" 2>&1)"; then
+              echo "::error::Existing ref or release; abort rather than overwrite" >&2
+              exit 1
+            fi
+            if ! grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)' <<<"$result"; then
+              echo "::error::Could not establish absence; abort" >&2
+              exit 1
+            fi
+          }
+          stable_check
+          not_found "repos/$REPO/git/ref/tags/$TAG"
+          not_found "repos/$REPO/releases/tags/$TAG"
+          # Atomically claim this nonnumeric tag; API refuses an existing ref.
+          gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$CANDIDATE_SHA" |
+            jq -e --arg sha "$CANDIDATE_SHA" '.object.type == "commit" and .object.sha == $sha'
+          cat > "$RUNNER_TEMP/notes.txt" <<'NOTES'
+          • Отдельная диагностическая сборка для Android TV Box и Stick. Версия 0.14.2-test.
+          • Проверяется локальное воспроизведение синтетического теста, включая звук и синхронизацию.
+          • Нативный AirPlay/Miracast и реальная трансляция по сети не подтверждены.
+          • Не заменяет LiquidGlassTV 0.14.1 и не участвует в стабильном автообновлении.
+          NOTES
+          # Create a draft first. Never overwrite an existing asset or release.
+          gh release create "$TAG" "$APK" "$SIDE" --repo "$REPO" --verify-tag             --draft --prerelease --latest=false             --title "LiquidCast 0.14.2 — диагностическая сборка"             --notes-file "$RUNNER_TEMP/notes.txt"
+          RELEASE_ID="$(gh release view "$TAG" --repo "$REPO" --json databaseId,isDraft,isPrerelease,tagName |
+            jq -er --arg tag "$TAG" 'select(.tagName == $tag and .isDraft == true and .isPrerelease == true) | .databaseId')"
+          assets_check() {
+            local draft="$1"
+            gh api "repos/$REPO/releases/$RELEASE_ID" |
+              jq -e --arg tag "$TAG" --arg apk "$APK_NAME" --arg sha "sha256:$APK_SHA256"                 --arg side_sha "sha256:$SIDE_SHA" --argjson size "$APK_SIZE" --argjson side_size "$SIDE_SIZE" --argjson draft "$draft" '
+                .tag_name == $tag and .prerelease == true and .draft == $draft and (.assets | length) == 2 and
+                any(.assets[]; .name == $apk and .state == "uploaded" and .size == $size and .digest == $sha) and
+                any(.assets[]; .name == ($apk + ".sha256") and .state == "uploaded" and .size == $side_size and .digest == $side_sha)'
+            gh api "repos/$REPO/git/ref/tags/$TAG" | jq -e --arg sha "$CANDIDATE_SHA" '.object.type == "commit" and .object.sha == $sha'
+          }
+          assets_check true
+          stable_check
+          # Publish only the draft just created and verified in this run.
+          gh api -X PATCH "repos/$REPO/releases/$RELEASE_ID" -F draft=false -F prerelease=true -f make_latest=false |
+            jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == true'
+          assets_check false
+          stable_check
+          gh release view "$TAG" --repo "$REPO" --json url,tagName,isPrerelease,isDraft
