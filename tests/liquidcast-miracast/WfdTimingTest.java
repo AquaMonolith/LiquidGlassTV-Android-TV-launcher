@@ -87,6 +87,32 @@ public final class WfdTimingTest{
         equal(q.dropped,0,"continuous PCM not skipped to catch wall clock");
         byte[] expected=new byte[8192];Arrays.fill(expected,(byte)47);yes(Arrays.equals(expected,out.toByteArray()),"exact PCM byte continuity");
     }
+    static void framePacingAndHistoricalTiming(){
+        VideoFramePacer p=new VideoFramePacer();
+        equal(p.plan(1000*MS,1100*MS),1100*MS,"overdue frame gets a render slot");
+        p.submitted(1100*MS);
+        long second=p.plan(1033*MS,1100*MS);
+        equal(second,1100*MS+VideoFramePacer.MIN_SLOT_NS,"overdue frame never shares a VSYNC slot");
+        p.submitted(second);
+        equal(p.plan(1066*MS,1100*MS),VideoFramePacer.WAIT,"third overdue frame waits rather than queueing same-vsync burst");
+        long third=p.plan(1066*MS,1105*MS);
+        equal(third,second+VideoFramePacer.MIN_SLOT_NS,"bounded catch-up preserves spacing");
+        p.submitted(third);
+        equal(p.plan(900*MS,1105*MS),VideoFramePacer.DROP,"genuinely late video still fails");
+        equal(p.plan(1500*MS,1105*MS),VideoFramePacer.WAIT,"future output waits");
+        equal(p.plan(2501*MS,1105*MS),VideoFramePacer.DROP,"impossible future timestamp remains bounded");
+        p.clear();
+        equal(p.plan(1200*MS,1190*MS),1200*MS,"new codec has no old release slot");
+        PlayoutClock c=new PlayoutClock(true,true);c.observe(1_000_000,0);c.decoderReady(false,100*MS);c.decoderReady(true,300*MS);
+        c.anchorAudio(460*MS,530*MS);
+        equal(c.measuredPresentationErrorNs(1_050_000,590*MS,false),PlayoutClock.INVALID,"wait for audio bracket");
+        c.anchorAudio(560*MS,640*MS);c.anchorAudio(660*MS,750*MS);c.anchorAudio(760*MS,880*MS);
+        equal(c.measuredPresentationErrorNs(1_050_000,590*MS,false),5*MS,"delayed callback uses historical actual audio bracket");
+        equal(c.measuredPresentationErrorNs(1_200_000,750*MS,false),0,"exact audio anchor");
+        equal(c.measuredPresentationErrorNs(1_320_000,908*MS,false),PlayoutClock.INVALID,"future sample not painted as measured");
+        equal(c.measuredPresentationErrorNs(1_320_000,908*MS,true),2*MS,"bounded final extrapolation from real neighboring anchors");
+        equal(c.measuredPresentationErrorNs(1_550_000,1200*MS,true),PlayoutClock.INVALID,"unobserved future audio cannot be claimed");
+    }
     static void queue(){
         PcmPlayoutQueue q=new PcmPlayoutQueue();
         byte[] payload=new byte[480*4];for(int i=0;i<payload.length;i++)payload[i]=(byte)i;
@@ -234,7 +260,7 @@ public final class WfdTimingTest{
         equal(videoIn.pendingUnits()+audioIn.pendingUnits()+q.pendingBytes(),0,"startup simulation drains all queues");
     }
     public static void main(String[] args)throws Exception{
-        clock();startup();strictPriming();audioMaster();queue();compressedQueue();mailbox();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
+        clock();startup();strictPriming();audioMaster();framePacingAndHistoricalTiming();queue();compressedQueue();mailbox();byte[] ts=Files.readAllBytes(Paths.get(args[0]));fixture(ts);slowStartupFixture(ts);
         System.out.println("PASS clock/PCM timing checks="+checks);
     }
 }

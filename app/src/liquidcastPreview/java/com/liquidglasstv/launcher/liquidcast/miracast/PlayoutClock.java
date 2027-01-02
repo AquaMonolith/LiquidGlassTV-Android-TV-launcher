@@ -13,6 +13,10 @@ final class PlayoutClock {
     private boolean audioMaster;
     private double masterSlope=1.0;
     private final java.util.ArrayDeque<long[]> audioSamples=new java.util.ArrayDeque<>();
+    // Delayed/batched frame callbacks need historical audio anchors, independent of the short live fit.
+    private final java.util.ArrayDeque<long[]> presentationSamples=new java.util.ArrayDeque<>();
+    private static final int PRESENTATION_HISTORY=128;
+    private static final long MAX_MEASURED_INTERVAL_NS=400_000_000L,MAX_END_EXTRAPOLATION_NS=100_000_000L;
 
     PlayoutClock(boolean audioExpected){this(audioExpected,false);}
     PlayoutClock(boolean audioExpected,boolean requirePrimed){this.audioExpected=audioExpected;this.requirePrimed=requirePrimed;}
@@ -59,7 +63,10 @@ final class PlayoutClock {
         if(audioMaster&&(nominalNs<=masterNominalNs||actualNs<=masterActualNs))
             throw new IllegalStateException("Non-monotonic audio presentation timestamps");
         long residual=audioMaster?actualNs-masterTime(nominalNs):0;
-        audioSamples.addLast(new long[]{nominalNs,actualNs});
+        long[] sample={nominalNs,actualNs};
+        audioSamples.addLast(sample);
+        presentationSamples.addLast(sample);
+        while(presentationSamples.size()>PRESENTATION_HISTORY)presentationSamples.removeFirst();
         while(audioSamples.size()>6)audioSamples.removeFirst();
         long[] oldest=audioSamples.peekFirst();
         long dn=nominalNs-oldest[0];
@@ -79,6 +86,42 @@ final class PlayoutClock {
         long nominal=nominalDelta(ptsUs,nowNs);
         if(nominal>EARLY_LIMIT_NS+500_000_000L)return INVALID;
         return nowNs+nominal;
+    }
+    /** Unclipped target for frame pacing: future frames wait, genuinely late frames fail/drop. */
+    synchronized long videoTarget(long ptsUs,long nowNs){
+        if(!started(nowNs)||ptsUs<0||(audioExpected&&!audioMaster))return INVALID;
+        return nowNs+delta(ptsUs,nowNs);
+    }
+    private long interpolate(long nominal,long[] lo,long[] hi){
+        long span=hi[0]-lo[0];
+        if(span<=0||span>MAX_MEASURED_INTERVAL_NS)return INVALID;
+        return lo[1]+Math.round((nominal-lo[0])*((double)(hi[1]-lo[1])/span));
+    }
+    /** A real video callback is compared to the measured audio-time bracket, not an affine
+     * prediction recomputed with a newer slope. Wait for a following audio anchor during play;
+     * use only a bounded two-anchor extrapolation at a session edge. No timestamp is synthesized. */
+    synchronized long measuredPresentationErrorNs(long ptsUs,long actualNs,boolean finishing){
+        if(!armed||ptsUs<0||actualNs<=0)return INVALID;
+        if(!audioExpected)return presentationErrorNs(ptsUs,actualNs);
+        if(presentationSamples.size()<2)return INVALID;
+        long nominal=actualNs+nominalDelta(ptsUs,actualNs);
+        long[] before=null,older=null,first=presentationSamples.peekFirst();
+        for(long[] sample:presentationSamples){
+            if(nominal==sample[0])return actualNs-sample[1];
+            if(nominal<sample[0]){
+                if(before==null){
+                    if(first[0]-nominal>MAX_END_EXTRAPOLATION_NS)return INVALID;
+                    // Need the first interval, not a projection from the latest anchor.
+                    java.util.Iterator<long[]> it=presentationSamples.iterator();before=it.next();sample=it.next();
+                }
+                long measured=interpolate(nominal,before,sample);
+                return measured==INVALID?INVALID:actualNs-measured;
+            }
+            older=before;before=sample;
+        }
+        if(!finishing||older==null||nominal-before[0]>MAX_END_EXTRAPOLATION_NS)return INVALID;
+        long measured=interpolate(nominal,older,before);
+        return measured==INVALID?INVALID:actualNs-measured;
     }
     synchronized long presentationErrorNs(long ptsUs,long nowNs){
         return armed&&ptsUs>=0?-delta(ptsUs,nowNs):INVALID;

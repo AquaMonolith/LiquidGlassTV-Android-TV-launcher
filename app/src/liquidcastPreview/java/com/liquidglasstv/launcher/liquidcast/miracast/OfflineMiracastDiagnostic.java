@@ -244,7 +244,7 @@ public final class OfflineMiracastDiagnostic {
             if(failure!=null)result=activity.getString(R.string.cast_diag_error,
                     failure.getMessage()==null?"codec":failure.getMessage());
             else if(finished&&running&&target.isValid()&&audio!=null){
-                android.util.Log.i("LiquidCastAudio",audioEvidence+" videoRendered="+decoder.rendered+" videoInvalid="+decoder.invalidTargets+" videoTimestampSamples="+decoder.actualRenderSamples.get()+" videoClockErrorMs="+(decoder.maxVideoClockErrorNs.get()/1_000_000));
+                android.util.Log.i("LiquidCastAudio",audioEvidence+" videoRendered="+decoder.rendered+" videoInvalid="+decoder.invalidTargets+" videoTimestampSamples="+decoder.actualRenderSamples.get()+" videoClockErrorMs="+(decoder.maxVideoClockErrorNs.get()/1_000_000)+" rawVideoCallbacks="+decoder.rawRenderCallbacks.get()+" unmeasuredVideoCallbacks="+decoder.unmeasuredRenderSamples.get()+" videoPredictionErrorMs="+(decoder.maxVideoPredictionErrorNs.get()/1_000_000));
                 result=activity.getString(R.string.cast_diag_result,decoder.rendered,audio.pcmFramesQueued,
                         audio.droppedTotal(),decoder.dropped,audio.codecStarts,decoder.codecStarts);
             }else result=activity.getString(R.string.cast_diag_stopped);

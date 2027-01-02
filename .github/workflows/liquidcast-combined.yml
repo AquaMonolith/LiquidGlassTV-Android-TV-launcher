@@ -1,7 +1,7 @@
-name: LiquidCast audio master development smoke
+name: LiquidCast AV sync development smoke
 on:
   push:
-    branches: [prototype/liquidcast-audio-master]
+    branches: [prototype/liquidcast-av-sync-rounds]
 permissions:
   contents: read
 jobs:
@@ -68,7 +68,7 @@ jobs:
           PY
           TEST_SRC=app/src/liquidcastPreview/java/com/liquidglasstv/launcher/liquidcast/miracast
           mkdir -p "$RUNNER_TEMP/miracast-model"
-          javac -source 8 -target 8 -d "$RUNNER_TEMP/miracast-model" "$TEST_SRC/PlayoutClock.java" "$TEST_SRC/PcmPlayoutQueue.java" "$TEST_SRC/EncodedInputQueue.java" "$TEST_SRC/DecoderMailbox.java" "$TEST_SRC/WfdDemux.java" "$TEST_SRC/AacAdts.java" tests/liquidcast-miracast/WfdTimingTest.java
+          javac -source 8 -target 8 -d "$RUNNER_TEMP/miracast-model" "$TEST_SRC/PlayoutClock.java" "$TEST_SRC/VideoFramePacer.java" "$TEST_SRC/PcmPlayoutQueue.java" "$TEST_SRC/EncodedInputQueue.java" "$TEST_SRC/DecoderMailbox.java" "$TEST_SRC/WfdDemux.java" "$TEST_SRC/AacAdts.java" tests/liquidcast-miracast/WfdTimingTest.java
           java -cp "$RUNNER_TEMP/miracast-model" com.liquidglasstv.launcher.liquidcast.miracast.WfdTimingTest app/src/liquidcastPreview/res/raw/liquidcast_wfd_selftest.ts
           bash tests/tv-smoke/build-fixture.sh "$RUNNER_TEMP/probe" tests/tv-smoke/probe
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/tv-smoke -p 'test_*.py'
