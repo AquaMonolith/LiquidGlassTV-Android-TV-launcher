@@ -80,8 +80,10 @@ public final class MainActivity extends Activity {
                     if(old instanceof X509Certificate && ((X509Certificate)old).getNotAfter().before(new Date()))ks.deleteEntry(stale);
                 }
                 KeyPairGenerator gen=KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC,"AndroidKeyStore");
+                // TLS signs the handshake digest using the ephemeral non-exportable key;
+                // AndroidKeyStore must permit NONEwithECDSA in addition to certificate digests.
                 gen.initialize(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN)
-                    .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1")).setDigests(KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512)
+                    .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1")).setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512)
                     .setCertificateSubject(new javax.security.auth.x500.X500Principal("CN=LiquidGlassTV Local Cast"))
                     .setCertificateNotBefore(new Date(System.currentTimeMillis()-60000))
                     .setCertificateNotAfter(new Date(System.currentTimeMillis()+3600000)).build());

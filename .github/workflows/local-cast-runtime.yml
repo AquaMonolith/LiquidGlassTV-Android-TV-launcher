@@ -92,7 +92,7 @@ jobs:
           adb -s "$SERIAL" install LGT-Local-Cast-0.2-dev.apk
           adb -s "$SERIAL" install build/runtime/runtime-test.apk
           timeout 160 adb -s "$SERIAL" shell am instrument -w -r com.liquidglasstv.localcast.runtime/.RuntimeSmoke | tee "$RUNNER_TEMP/local-cast-runtime.txt"
-          grep -F 'LGT_RUNTIME_PASS checks=7' "$RUNNER_TEMP/local-cast-runtime.txt"
+          grep -F 'LGT_RUNTIME_PASS checks=9' "$RUNNER_TEMP/local-cast-runtime.txt"
           grep -F 'INSTRUMENTATION_CODE: -1' "$RUNNER_TEMP/local-cast-runtime.txt"
       - name: Stop disposable emulator (no APK artifacts)
         if: always()
