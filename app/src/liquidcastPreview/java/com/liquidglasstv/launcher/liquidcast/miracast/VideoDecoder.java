@@ -7,13 +7,13 @@ import java.nio.ByteBuffer;
 import java.util.*;
 
 final class VideoDecoder implements WfdDemux.Video{
-        final Surface surface;final PlayoutClock clock;final Runnable started;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped,inputBusy,codecStarts,invalidTargets;
+        final Surface surface;final PlayoutClock clock;final Runnable started;final VideoProfile profile;MediaCodec codec;byte[] sps,pps;boolean awaitKey=true,first=true;int rendered,dropped,inputBusy,codecStarts,invalidTargets;
         final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
         private int primedOutput=-1;private long primedPts;
         final java.util.concurrent.atomic.AtomicInteger actualRenderSamples=new java.util.concurrent.atomic.AtomicInteger();
         final java.util.concurrent.atomic.AtomicLong maxVideoClockErrorNs=new java.util.concurrent.atomic.AtomicLong();
         final EncodedInputQueue encoded=new EncodedInputQueue(2*WfdDemux.MAX_PES,48);
-        VideoDecoder(Surface surface,PlayoutClock clock,Runnable started){this.surface=surface;this.clock=clock;this.started=started;}
+        VideoDecoder(Surface surface,PlayoutClock clock,Runnable started,VideoProfile profile){this.surface=surface;this.clock=clock;this.started=started;this.profile=profile;}
         private List<byte[]> units(byte[] a){
             List<byte[]> out=new ArrayList<>();int start=-1,startCode=0;
             for(int i=0;i+3<a.length;i++){
@@ -33,7 +33,7 @@ final class VideoDecoder implements WfdDemux.Video{
                 if(codec==null){
                     if(sps==null||pps==null||!surface.isValid())return;
                     clock.observe(pts,System.nanoTime());
-                    MediaFormat format=MediaFormat.createVideoFormat("video/avc",1280,720);
+                    MediaFormat format=MediaFormat.createVideoFormat("video/avc",profile.width,profile.height);
                     format.setByteBuffer("csd-0",ByteBuffer.wrap(sps));format.setByteBuffer("csd-1",ByteBuffer.wrap(pps));
                     format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,WfdDemux.MAX_PES);
                     MediaCodecList list=new MediaCodecList(MediaCodecList.REGULAR_CODECS);
@@ -77,7 +77,7 @@ final class VideoDecoder implements WfdDemux.Video{
                 int output=codec.dequeueOutputBuffer(info,0);
                 if(output==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
                     MediaFormat f=codec.getOutputFormat();
-                    if(f.getInteger(MediaFormat.KEY_WIDTH)>1280||f.getInteger(MediaFormat.KEY_HEIGHT)>720)throw new IllegalStateException("Неразрешённое разрешение");
+                    if(f.getInteger(MediaFormat.KEY_WIDTH)>profile.width||f.getInteger(MediaFormat.KEY_HEIGHT)>profile.height)throw new IllegalStateException("Неразрешённое разрешение");
                     continue;
                 }
                 if(output<0)break;

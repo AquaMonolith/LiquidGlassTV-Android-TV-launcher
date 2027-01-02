@@ -30,11 +30,11 @@ public final class OfflineMiracastDiagnostic {
     private final Activity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Dialog dialog;
-    private final TextView status;
+    private final TextView status,videoProfileStatus;
     private final SurfaceView surface;
     private final Button start, stop;
     private volatile Session session;
-    private boolean closed,registered;
+    private boolean closed,registered,probeDone;
     private final Application.ActivityLifecycleCallbacks lifecycle = new Application.ActivityLifecycleCallbacks(){
         public void onActivityCreated(Activity a, Bundle b){}
         public void onActivityStarted(Activity a){}
@@ -68,6 +68,7 @@ public final class OfflineMiracastDiagnostic {
         root.setPadding(dp(24),dp(16),dp(24),dp(16));root.setBackgroundColor(0xff101923);
         TextView title=new TextView(activity);title.setText(R.string.cast_diag_title);title.setTextColor(Color.WHITE);title.setTextSize(24);root.addView(title);
         TextView intro=new TextView(activity);intro.setText(R.string.cast_diag_intro);intro.setTextColor(0xffbdd6e9);intro.setTextSize(16);root.addView(intro);
+        videoProfileStatus=new TextView(activity);videoProfileStatus.setText(R.string.cast_profile_checking);videoProfileStatus.setTextColor(0xffbdd6e9);videoProfileStatus.setTextSize(14);root.addView(videoProfileStatus);
         status=new TextView(activity);status.setText(R.string.cast_diag_wait_surface);status.setTextColor(Color.WHITE);status.setTextSize(16);root.addView(status);
         LinearLayout row=new LinearLayout(activity);
         start=button(R.string.cast_diag_start);start.setEnabled(false);row.addView(start);
@@ -76,7 +77,7 @@ public final class OfflineMiracastDiagnostic {
         root.addView(row);
         surface=new SurfaceView(activity);root.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
         surface.getHolder().addCallback(new SurfaceHolder.Callback(){
-            public void surfaceCreated(SurfaceHolder h){if(!closed&&session==null){start.setEnabled(true);status.setText(R.string.cast_diag_idle);start.requestFocus();}}
+            public void surfaceCreated(SurfaceHolder h){if(!closed&&session==null&&probeDone){start.setEnabled(true);status.setText(R.string.cast_diag_idle);start.requestFocus();}}
             public void surfaceChanged(SurfaceHolder h,int f,int w,int height){}
             public void surfaceDestroyed(SurfaceHolder h){start.setEnabled(false);cancel();}
         });
@@ -91,14 +92,30 @@ public final class OfflineMiracastDiagnostic {
     private void show(){
         activity.getApplication().registerActivityLifecycleCallbacks(lifecycle);registered=true;
         dialog.show();
+        inspectVideoProfiles();
         if(dialog.getWindow()!=null){
             dialog.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT);
             dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
     }
+    private void inspectVideoProfiles(){
+        android.view.Display.Mode display=activity.getWindowManager().getDefaultDisplay().getMode();
+        int w=display.getPhysicalWidth(),h=display.getPhysicalHeight();float fps=display.getRefreshRate();
+        new Thread(()->{
+            String result;
+            try{
+                VideoProfileProbe.Result p=VideoProfileProbe.inspect(w,h,fps);
+                String unknown=activity.getString(R.string.cast_profile_unknown);
+                result=activity.getString(R.string.cast_profile_result,w,h,p.reported==null?unknown:p.reported.toString(),p.hardware==null?unknown:p.hardware.toString());
+            }catch(RuntimeException failure){result=activity.getString(R.string.cast_profile_unavailable);}
+            String message=result;main.post(()->{if(!closed){videoProfileStatus.setText(message);probeDone=true;
+                if(session==null&&surface.getHolder().getSurface().isValid()){start.setEnabled(true);status.setText(R.string.cast_diag_idle);start.requestFocus();}
+            }});
+        },"lgt-video-capabilities").start();
+    }
     private void begin(){
         Surface target=surface.getHolder().getSurface();
-        if(closed||session!=null||!target.isValid())return;
+        if(closed||session!=null||!probeDone||!target.isValid())return;
         Session current=new Session(target);session=current;
         start.setEnabled(false);stop.setEnabled(true);stop.requestFocus();
         status.setText(R.string.cast_diag_running);current.worker.start();
@@ -146,7 +163,7 @@ public final class OfflineMiracastDiagnostic {
         final Thread audioWorker=new Thread(this::audioLoop,"lgt-liquidcast-audio");
         Session(Surface target){
             this.target=target;
-            decoder=new VideoDecoder(target,clock,()->update(this,R.string.cast_diag_video));
+            decoder=new VideoDecoder(target,clock,()->update(this,R.string.cast_diag_video),VideoProfile.HD_30);
         }
         boolean active(){return running&&!shutdown&&target.isValid();}
         void failed(Exception e){if(failure==null)failure=e;running=false;}
