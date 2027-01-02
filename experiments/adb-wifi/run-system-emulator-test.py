@@ -40,7 +40,11 @@ def select_emulator():
     elif len(candidates) == 1: selected = candidates[0]
     else: raise RuntimeError("Select exactly one disposable emulator")
     SERIAL = selected
-    if shell("getprop","ro.kernel.qemu")!="1" or shell("getprop","ro.hardware") not in {"ranchu","goldfish"} \
+    require_disposable_emulator()
+
+
+def require_disposable_emulator():
+    if not SERIAL or not SERIAL.startswith("emulator-") or shell("getprop","ro.kernel.qemu")!="1" or shell("getprop","ro.hardware") not in {"ranchu","goldfish"} \
             or shell("getprop","ro.build.version.sdk")!="34":
         raise RuntimeError("Refusing non-disposable or non-API34 device")
     if "android.hardware.type.television" not in shell("pm","list","features"):
@@ -164,7 +168,7 @@ def disable_wifi_debug():
     except RuntimeError:
         pass
     if shell("settings","get","global","adb_wifi_enabled")=="1":
-        if shell("getprop","ro.kernel.qemu")!="1":raise RuntimeError("Refusing cleanup on physical device")
+        require_disposable_emulator()
         # Cleanup only, never automatic enable. No launcher, package or role changes.
         shell("settings","put","global","adb_wifi_enabled","0")
     if shell("settings","get","global","adb_wifi_enabled")=="1":
@@ -194,13 +198,29 @@ def unlock_developer_ui_if_needed():
 def actual():
     if shell("settings","get","global","adb_wifi_enabled")=="1":
         raise RuntimeError("Use a fresh emulator with wireless debugging initially off")
+    original_developer_flag=shell("settings","get","global","development_settings_enabled")
     try:
-        unlock_developer_ui_if_needed()
+        try:
+            unlock_developer_ui_if_needed()
+        except RuntimeError:
+            # The API34 TV CI image's About UI did not unlock on seven build-row taps.
+            # Seed the developer menu ONLY in this verified disposable test environment.
+            # This does not enable debugging or authorize any connection. The real radio
+            # choice, network consent, and short-lived code still have to appear in Settings.
+            require_disposable_emulator()
+            if shell("settings","get","global","adb_wifi_enabled")=="1":
+                raise RuntimeError("Wireless debugging unexpectedly enabled before consent")
+            shell("settings","put","global","development_settings_enabled","1")
+            if shell("settings","get","global","development_settings_enabled")!="1":
+                raise RuntimeError("Unable to seed disposable developer menu")
+            print("Developer menu seeded on verified disposable emulator after About UI unlock failed")
         shell("am","start","-W","-a","android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
         wait_for(in_settings,"Developer options unavailable; unlock via About UI manually if needed")
         find_and_open(["Wireless debugging","Wi-Fi debugging"])
-        root=wait_for(lambda r: in_settings(r) and any(x in strings(r) for x in ["Wireless debugging","Wi-Fi debugging"]),
-                      "Wireless debugging screen absent")
+        # AOSP TV initially hides all preferences until Wi-Fi or Ethernet is connected.
+        # Wait for the actual radio control rather than accepting the fragment title alone.
+        root=wait_for(lambda r: in_settings(r) and (enabled(r) or any(x in strings(r) for x in ["Enabled","On"])),
+                      "Wireless debugging screen has no enable control; connected Wi-Fi/Ethernet may be required")
         if not enabled(root):
             label=next((x for x in ["Enabled","On"] if x in strings(root)),None)
             if not label:raise RuntimeError("No explicit Wi-Fi debugging enable choice")
@@ -229,7 +249,15 @@ def actual():
         code=None;pair=None
     finally:
         try:disable_wifi_debug()
-        finally:adb("shell","rm","-f",HIERARCHY)
+        finally:
+            try:
+                # Restore only the developer-menu setup flag, not any other global setting.
+                require_disposable_emulator()
+                if original_developer_flag=="null":
+                    shell("settings","delete","global","development_settings_enabled")
+                elif original_developer_flag=="0":
+                    shell("settings","put","global","development_settings_enabled","0")
+            finally:adb("shell","rm","-f",HIERARCHY)
 
 
 def main():
