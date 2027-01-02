@@ -42,6 +42,7 @@ public final class LocalWebServer implements AutoCloseable {
         default byte[] openOptimizationCard(String body) throws Exception { throw new IllegalArgumentException("Optimization unavailable"); }
         default byte[] adbStatus() throws Exception { throw new IllegalArgumentException("ADB unavailable"); }
         default byte[] adbRequest(String body) throws Exception { throw new IllegalArgumentException("ADB unavailable"); }
+        default byte[] mediaDiagnostics() throws Exception { throw new IllegalArgumentException("Diagnostics unavailable"); }
         void closed();
     }
     private final Inet4Address address;
@@ -177,6 +178,11 @@ public final class LocalWebServer implements AutoCloseable {
                     respond(out, 415, "text/plain", bytes("JSON required")); return;
                 }
                 respond(out, 200, "application/json; charset=utf-8", host.adbRequest(new String(req.body, StandardCharsets.UTF_8)));
+            } else if ("POST".equals(req.method) && "/api/media-diagnostics".equals(req.path)) {
+                if (!"application/json".equals(req.headers.get("content-type")) || !"{}".equals(new String(req.body, StandardCharsets.UTF_8))) {
+                    respond(out, 400, "text/plain", bytes("Invalid report request")); return;
+                }
+                respond(out, 200, "application/json; charset=utf-8", host.mediaDiagnostics());
             } else if ("GET".equals(req.method) && "/api/frame".equals(req.path)) {
                 byte[] frame = host.frame();
                 respond(out, frame == null ? 204 : 200, "image/jpeg", frame == null ? new byte[0] : frame);

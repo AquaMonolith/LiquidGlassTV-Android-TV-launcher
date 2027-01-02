@@ -30,6 +30,7 @@
 
 @media(min-width:640px){.gallery{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-height:650px) and (orientation:landscape){.screen{position:relative}.frame{max-height:42vh}.frame img{position:absolute}}
+.media-diagnostics{margin:8px 0;padding:12px 14px;min-width:0}.media-diagnostics summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:650}.media-diagnostics-summary{color:var(--muted);font-size:12px;margin-left:auto}.media-diagnostics pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;font:inherit;font-size:13px;max-height:42vh;overflow:auto;padding:10px;margin:10px 0 0;background:#11192270;border-radius:12px}.media-diagnostics-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.media-diagnostics .compact-caption{margin-bottom:8px}
 </style>
 </head>
 <body><main>
@@ -38,7 +39,7 @@
 <div id="sessionInfo" class="compact-card session-info"><div class="compact-heading"><p id="note" class="compact-caption">10 мин · доверенная сеть</p></div><div id="sessionHelp"></div></div>
 <div role="status" id="status" class="status">Подключение…</div>
 <nav id="webTabs" class="tabs glass hidden" role="tablist"><button id="settingsTab" type="button" role="tab" aria-selected="true">Настройки</button><button id="optimizerTab" type="button" role="tab" aria-selected="false">Ускорить Android</button><button id="backupTab" type="button" role="tab" aria-selected="false">Копии</button></nav>
-<div id="controls" role="tabpanel"></div><section id="optimizer" class="hidden" role="tabpanel"><div id="optimizerHero" class="glass opt-hero compact-card"></div><section class="glass adb-card" aria-labelledby="adbTitle"><div class="adb-head"><h3 id="adbTitle">ADB</h3><span id="adbMode" class="opt-badge" aria-live="polite"></span></div><details id="adbInfo" class="adb-help"><summary><span aria-hidden="true">ⓘ</span><span id="adbInfoLabel" class="sr-only">Справка ADB</span></summary><div id="adbInfoBody" class="adb-help-body"></div></details><div id="adbPanel"><div class="adb-state"><div id="adbStatus" role="status">Проверка…</div><button id="adbRefresh" class="adb-refresh" type="button" aria-label="Обновить статус ADB" title="Обновить статус ADB"><span aria-hidden="true">↻</span></button></div><p id="adbDevice" class="adb-device"></p><div id="adbRows"></div></div></section><button id="optimizerRefresh" type="button" class="opt-button primary">Проверить состояние</button><div id="optimizerStatus" class="opt-status" role="status"></div><div id="optimizerGroups"></div></section><section id="backupPanel" class="hidden" role="tabpanel"><div id="backupHero" class="glass opt-hero compact-card"></div><button id="backupDownloadLast" type="button" class="opt-button primary" disabled>Скачать последнюю копию</button><button id="backupRefresh" type="button" class="opt-button">Обновить список копий</button><label class="opt-button" style="display:block;text-align:center" for="backupFile" id="backupFileLabel">Выбрать файл для проверки</label><input id="backupFile" type="file" accept=".json,application/json" style="max-width:100%;margin:8px 0"><div id="backupStatus" class="opt-status" role="status"></div><button id="backupApply" type="button" class="opt-button warn" disabled>Восстановить проверенную копию</button><div id="backupEntries"></div></section><footer>Liquid Glass TV · by AquaMonolith</footer>
+<details id="mediaDiagnosticsCard" class="glass media-diagnostics hidden"><summary><span id="mediaDiagnosticsTitle">Диагностика Dynamic Island</span><span class="media-diagnostics-summary" aria-hidden="true">ⓘ</span></summary><p id="mediaDiagnosticsIntro" class="compact-caption"></p><div class="media-diagnostics-actions"><button id="mediaDiagnosticsRefresh" class="opt-button primary" type="button"></button><button id="mediaDiagnosticsDownload" class="opt-button" type="button"></button></div><p id="mediaDiagnosticsStatus" class="opt-status" role="status"></p><pre id="mediaDiagnosticsReport" class="hidden" tabindex="0"></pre></details><div id="controls" role="tabpanel"></div><section id="optimizer" class="hidden" role="tabpanel"><div id="optimizerHero" class="glass opt-hero compact-card"></div><section class="glass adb-card" aria-labelledby="adbTitle"><div class="adb-head"><h3 id="adbTitle">ADB</h3><span id="adbMode" class="opt-badge" aria-live="polite"></span></div><details id="adbInfo" class="adb-help"><summary><span aria-hidden="true">ⓘ</span><span id="adbInfoLabel" class="sr-only">Справка ADB</span></summary><div id="adbInfoBody" class="adb-help-body"></div></details><div id="adbPanel"><div class="adb-state"><div id="adbStatus" role="status">Проверка…</div><button id="adbRefresh" class="adb-refresh" type="button" aria-label="Обновить статус ADB" title="Обновить статус ADB"><span aria-hidden="true">↻</span></button></div><p id="adbDevice" class="adb-device"></p><div id="adbRows"></div></div></section><button id="optimizerRefresh" type="button" class="opt-button primary">Проверить состояние</button><div id="optimizerStatus" class="opt-status" role="status"></div><div id="optimizerGroups"></div></section><section id="backupPanel" class="hidden" role="tabpanel"><div id="backupHero" class="glass opt-hero compact-card"></div><button id="backupDownloadLast" type="button" class="opt-button primary" disabled>Скачать последнюю копию</button><button id="backupRefresh" type="button" class="opt-button">Обновить список копий</button><label class="opt-button" style="display:block;text-align:center" for="backupFile" id="backupFileLabel">Выбрать файл для проверки</label><input id="backupFile" type="file" accept=".json,application/json" style="max-width:100%;margin:8px 0"><div id="backupStatus" class="opt-status" role="status"></div><button id="backupApply" type="button" class="opt-button warn" disabled>Восстановить проверенную копию</button><div id="backupEntries"></div></section><footer>Liquid Glass TV · by AquaMonolith</footer>
 </main>
 <script>
 'use strict';
@@ -111,7 +112,7 @@ let active=!!token, frameUrl='', saving=false, failures=0;
 const queued=new Map();
 const fields=new Map(), thumbs=new Map();
 function status(message,error=false){$('status').textContent=presentText(message);$('status').classList.toggle('error',error);}
-function end(message){active=false;updateRangeAvailability();$('backupApply').disabled=true;$('backupRefresh').disabled=true;$('backupFile').disabled=true;$('optimizer').classList.add('disabled');$('optimizerRefresh').disabled=true;token='';try{sessionStorage.removeItem('tv-session');}catch(_){}status(message,true);$('controls').classList.add('disabled');$('stop').disabled=true;showNoFrame(message);}
+function end(message){active=false;clearDiagnosticsView();diagnosticsAvailability();updateRangeAvailability();$('backupApply').disabled=true;$('backupRefresh').disabled=true;$('backupFile').disabled=true;$('optimizer').classList.add('disabled');$('optimizerRefresh').disabled=true;token='';try{sessionStorage.removeItem('tv-session');}catch(_){}status(message,true);$('controls').classList.add('disabled');$('stop').disabled=true;showNoFrame(message);}
 function showNoFrame(message){$('light').classList.remove('live');$('frameMessage').textContent=message;$('frameMessage').classList.remove('hidden');$('frame').removeAttribute('src');if(frameUrl){URL.revokeObjectURL(frameUrl);frameUrl='';}}
 async function api(path,method='GET',body){
  if(!active) throw Error(T.ended);
@@ -139,6 +140,7 @@ function infoDisclosure(label,texts){
 const sessionHelp=infoDisclosure(T.sessionHelp,[T.note]);$('sessionHelp').append(sessionHelp.details);
 function render(snapshot){
  if(active)$('webTabs').classList.remove('hidden');
+ if(active&&diagnosticsSettingsTab)$('mediaDiagnosticsCard').classList.remove('hidden');
  $('previewLabel').textContent=snapshot.preview==='screen'?T.screen:T.launcher;
  sessionHelp.content.replaceChildren(el('p','',T.note),el('p','',snapshot.preview==='screen'?T.screenNote:T.launcherNote));
  if(!fields.size){
@@ -266,6 +268,8 @@ function optAvailability(){
 function showWebTab(tab){
  const show=tab==='optimizer',backup=tab==='backup';
  optimizerOpen=show;
+ diagnosticsSettingsTab=!show&&!backup;
+ $('mediaDiagnosticsCard').classList.toggle('hidden',!diagnosticsSettingsTab||!active);clearDiagnosticsView();diagnosticsAvailability();
  $('settingsTab').setAttribute('aria-selected',String(!show&&!backup));
  $('backupTab').setAttribute('aria-selected',String(backup));
  $('backupPanel').classList.toggle('hidden',!backup);
@@ -281,6 +285,37 @@ $('settingsTab').addEventListener('click',()=>showWebTab('settings'));
 $('optimizerTab').addEventListener('click',()=>showWebTab('optimizer'));
 $('optimizerRefresh').addEventListener('click',()=>loadOptimizer());
 $('backupTab').addEventListener('click',()=>showWebTab('backup'));
+const D=en?{title:'Dynamic Island diagnostics',intro:'On TV: Settings → Home screen → Dynamic Island → Diagnostics. Start a 3-minute capture, play media, return Home. Then request a report here. Only selected apps and compatibility flags; no media content. Nothing is sent outside your paired local session.',refresh:'Get report',download:'Save text',waiting:'Requesting report…',empty:'No report. Start collection on TV first; it expires after 10 minutes.',ready:'Snapshot from TV. Request again after changing the app selection.',failed:'Could not get the report. Check the TV connection.',saved:'Text file prepared for download.'}:{title:'Диагностика Dynamic Island',intro:'На ТВ: Настройки → Главный экран → Dynamic Island → Диагностика. Начните сбор на 3 минуты, запустите видео или музыку и вернитесь домой. Затем запросите отчёт здесь. Только выбранные приложения и признаки совместимости, без медиаконтента. За пределы локального подключения ничего не отправляется.',refresh:'Получить',download:'Сохранить TXT',waiting:'Запрашиваем отчёт…',empty:'Отчёта нет. Начните сбор на ТВ; отчёт доступен до 10 минут.',ready:'Снимок отчёта с ТВ. После изменения выбора приложений запросите заново.',failed:'Не удалось получить отчёт. Проверьте подключение к ТВ.',saved:'Текстовый файл подготовлен к скачиванию.'};
+let diagnosticsSettingsTab=true,diagnosticsBusy=false,diagnosticsGeneration=0,diagnosticsExpiry=null;
+$('mediaDiagnosticsTitle').textContent=D.title;$('mediaDiagnosticsIntro').textContent=D.intro;
+$('mediaDiagnosticsRefresh').textContent=D.refresh;$('mediaDiagnosticsDownload').textContent=D.download;
+function diagnosticsAvailability(){for(const id of ['mediaDiagnosticsRefresh','mediaDiagnosticsDownload'])$(id).disabled=!active||diagnosticsBusy||!diagnosticsSettingsTab;}
+function clearDiagnosticsView(){diagnosticsGeneration++;diagnosticsBusy=false;clearTimeout(diagnosticsExpiry);diagnosticsExpiry=null;$('mediaDiagnosticsReport').textContent='';$('mediaDiagnosticsReport').classList.add('hidden');$('mediaDiagnosticsStatus').textContent='';}
+async function requestMediaDiagnostics(download=false){
+ if(!active||diagnosticsBusy||!diagnosticsSettingsTab)return;
+ clearDiagnosticsView();const generation=diagnosticsGeneration;diagnosticsBusy=true;diagnosticsAvailability();$('mediaDiagnosticsStatus').textContent=D.waiting;
+ try{
+  const response=await(await api('/api/media-diagnostics','POST',{})).json();
+  if(!active||generation!==diagnosticsGeneration)return;
+  const report=typeof response.report==='string'?response.report:'';
+  if(!report){$('mediaDiagnosticsStatus').textContent=D.empty;return;}
+  if(download){
+   const url=URL.createObjectURL(new Blob([report],{type:'text/plain;charset=utf-8'}));
+   const link=document.createElement('a');link.href=url;link.download='LiquidGlassTV-media-diagnostics.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   $('mediaDiagnosticsStatus').textContent=D.saved;
+  }else{
+   $('mediaDiagnosticsReport').textContent=report;$('mediaDiagnosticsReport').classList.remove('hidden');$('mediaDiagnosticsStatus').textContent=D.ready;
+   diagnosticsExpiry=setTimeout(()=>{if(generation===diagnosticsGeneration){clearDiagnosticsView();diagnosticsAvailability();}},60000);
+  }
+ }catch(_){if(active&&generation===diagnosticsGeneration)$('mediaDiagnosticsStatus').textContent=D.failed;}
+ finally{if(generation===diagnosticsGeneration){diagnosticsBusy=false;diagnosticsAvailability();}}
+}
+$('mediaDiagnosticsRefresh').addEventListener('click',()=>requestMediaDiagnostics());
+$('mediaDiagnosticsDownload').addEventListener('click',()=>requestMediaDiagnostics(true));
+$('mediaDiagnosticsCard').addEventListener('toggle',()=>{if(!$('mediaDiagnosticsCard').open){clearDiagnosticsView();diagnosticsAvailability();}});
+if(document.addEventListener)document.addEventListener('visibilitychange',()=>{if(document.hidden){clearDiagnosticsView();diagnosticsAvailability();}});
+diagnosticsAvailability();
+
 function actionLabel(action){return action==='disable'?O.disable:action==='restore'?O.restore:action==='uninstall'?O.removeUser:O.updates;}
 function actionConfirm(action){return action==='disable'?O.confirmDisable:action==='restore'?O.confirmRestore:action==='uninstall'?O.removeWarning:O.confirmUpdates;}
 function recommendation(pkg){return pkg==='com.google.android.feedback'?O.feedback:pkg==='com.miui.tv.analytics'?O.analytics:O.stats;}

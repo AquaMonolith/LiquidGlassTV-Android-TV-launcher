@@ -21,7 +21,7 @@
     <string name="di_media_playing">Playing</string>
     <string name="di_media_paused">Paused</string>
     <string name="di_diag_title">Dynamic Island diagnostics</string>
-    <string name="di_diag_intro">Collects a report for selected apps only for 3 minutes. Apps selected during collection are included from that point; deselection erases the app’s diagnostic observations. Movie or track titles, artwork and messages are not recorded or transmitted. Start collection, open the player, play something, return Home and reopen this report. It stays in memory for up to 10 minutes.</string>
+    <string name="di_diag_intro">Collects a report for selected apps only for 3 minutes. Apps selected during collection are included from that point; deselection erases the app’s diagnostic observations. Movie or track titles, artwork and messages are not recorded or transmitted. Start collection, open the player, play something, return Home and reopen this report. It stays in memory for up to 10 minutes. You can also request and save the report as a TXT file in the Dynamic Island diagnostics section of phone settings after QR pairing. The report is never sent automatically.</string>
     <string name="di_diag_start">Start collection</string>
     <string name="di_diag_restart">Start again</string>
     <string name="di_diag_clear">Clear</string>

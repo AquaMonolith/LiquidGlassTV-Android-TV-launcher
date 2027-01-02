@@ -5173,7 +5173,7 @@ public class MainActivity extends Activity {
         GlassToast.makeText(this, R.string.di_diag_started, Toast.LENGTH_LONG).show();
     }
 
-    /** Explicitly started, screen-only report. No export/upload and no media content. */
+    /** Explicitly started only on TV; the paired local phone session may request the same flags-only report. */
     private void showMediaDiagnostics() {
         AlertDialog.Builder builder = launcherDialogs.builder(this).setTitle(R.string.di_diag_title);
         if (!MediaDiagnostics.hasReport()) {
