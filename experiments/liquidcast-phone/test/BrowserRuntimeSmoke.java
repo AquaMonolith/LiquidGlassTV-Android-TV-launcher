@@ -9,6 +9,7 @@ import android.os.*;
 import android.view.*;
 import android.widget.*;
 import com.google.zxing.*;
+import com.liquidglasstv.launcher.R;
 import com.google.zxing.common.*;
 import java.io.*;
 import java.net.*;
@@ -30,23 +31,30 @@ public final class BrowserRuntimeSmoke extends Instrumentation {
     public void onCreate(Bundle b){super.onCreate(b);start();}
     private void check(boolean yes,String msg){if(!yes)throw new AssertionError(msg);}
     private void report(String msg){Bundle b=new Bundle();b.putString("stream","PASS "+msg+"\n");sendStatus(0,b);checks++;}
-    private boolean ui(BooleanSupplier c){AtomicBoolean r=new AtomicBoolean();runOnMainSync(()->r.set(c.getAsBoolean()));return r.get();}
+    /** Propagate UI-test assertions to instrumentation instead of crashing the app main thread. */
+    private void uiSync(Runnable action){
+        AtomicReference<Throwable> failure=new AtomicReference<>();
+        super.runOnMainSync(()->{try{action.run();}catch(Throwable e){failure.set(e);}});
+        Throwable e=failure.get();
+        if(e instanceof Error)throw (Error)e;
+        if(e instanceof RuntimeException)throw (RuntimeException)e;
+        if(e!=null)throw new RuntimeException(e);
+    }
+    private boolean ui(BooleanSupplier c){AtomicBoolean r=new AtomicBoolean();uiSync(()->r.set(c.getAsBoolean()));return r.get();}
     private void waitFor(BooleanSupplier c,long millis,String msg)throws Exception{
         long end=SystemClock.elapsedRealtime()+millis;while(SystemClock.elapsedRealtime()<end){if(c.getAsBoolean())return;Thread.sleep(100);}throw new IOException(msg);
     }
     private void controls(){
-        String p=getTargetContext().getPackageName();
-        android.content.res.Resources r=activity.getResources();
-        start=activity.findViewById(r.getIdentifier("liquidcast_phone_start_button","id",p));
-        stop=activity.findViewById(r.getIdentifier("liquidcast_phone_stop_button","id",p));
-        status=activity.findViewById(r.getIdentifier("liquidcast_phone_status","id",p));
-        image=activity.findViewById(r.getIdentifier("liquidcast_phone_image","id",p));
-        video=activity.findViewById(r.getIdentifier("liquidcast_phone_video","id",p));
+        start=activity.findViewById(R.id.liquidcast_phone_start_button);
+        stop=activity.findViewById(R.id.liquidcast_phone_stop_button);
+        status=activity.findViewById(R.id.liquidcast_phone_status);
+        image=activity.findViewById(R.id.liquidcast_phone_image);
+        video=activity.findViewById(R.id.liquidcast_phone_video);
     }
-    private void click(Button b){runOnMainSync(()->check(b.performClick(),"click"));}
+    private void click(Button b){uiSync(()->check(b.performClick(),"click"));}
     private String qr()throws Exception{
         click(start);waitFor(()->ui(()->status.getText().toString().startsWith("120 ")&&image.getDrawable() instanceof BitmapDrawable),15000,"QR ready");
-        AtomicReference<Bitmap> ref=new AtomicReference<>();runOnMainSync(()->ref.set(((BitmapDrawable)image.getDrawable()).getBitmap()));
+        AtomicReference<Bitmap> ref=new AtomicReference<>();uiSync(()->ref.set(((BitmapDrawable)image.getDrawable()).getBitmap()));
         Bitmap m=ref.get();int w=m.getWidth(),h=m.getHeight(),px[]=new int[w*h];m.getPixels(px,0,w,0,0,w,h);
         return new MultiFormatReader().decode(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(w,h,px)))).getText();
     }
@@ -97,18 +105,18 @@ public final class BrowserRuntimeSmoke extends Instrumentation {
             cache=getTargetContext().getCacheDir();media=new File(cache,"liquidcast-phone");
             Intent intent=new Intent(Intent.ACTION_MAIN).setClassName("com.liquidglasstv.launcher","com.liquidglasstv.launcher.liquidcast.pc.PhoneCastActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             activity=startActivitySync(intent);waitForIdleSync();
-            runOnMainSync(()->{controls();check(start!=null&&stop!=null&&status!=null&&image!=null&&video!=null,"UI controls");check((activity.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0,"secure QR");});
+            uiSync(()->{controls();check(start!=null&&stop!=null&&status!=null&&image!=null&&video!=null,"UI controls");check((activity.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0,"secure QR");});
             report("integrated phone receiver controls and FLAG_SECURE");
             stage="PNG";
             try(Relay relay=announce(1)){
                 waitFor(()->ui(()->(status.getText().toString().equals("Image received.")||status.getText().toString().equals("Получено изображение."))&&image.getDrawable() instanceof BitmapDrawable),100000,"PNG receive");
-                exact("fixture.png");runOnMainSync(()->{Bitmap b=((BitmapDrawable)image.getDrawable()).getBitmap();check(b.getWidth()==320&&b.getHeight()==180,"PNG dimensions");check(b.getPixel(100,80)==Color.rgb(104,160,215),"PNG pixel");});
+                exact("fixture.png");uiSync(()->{Bitmap b=((BitmapDrawable)image.getDrawable()).getBitmap();check(b.getWidth()==320&&b.getHeight()==180,"PNG dimensions");check(b.getPixel(100,80)==Color.rgb(104,160,215),"PNG pixel");});
                 report("browser ciphertext received on Android private listener, exact PNG bytes/pixel/dimensions");
             }
             cleanup();report("Stop removes private file and image");
             stage="MP4";
             AtomicBoolean rendered=new AtomicBoolean();
-            runOnMainSync(()->video.setOnInfoListener((mp,w,e)->{if(w==MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START)rendered.set(true);return false;}));
+            uiSync(()->video.setOnInfoListener((mp,w,e)->{if(w==MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START)rendered.set(true);return false;}));
             try(Relay relay=announce(2)){
                 waitFor(()->rendered.get()&&ui(()->video.getVisibility()==View.VISIBLE&&video.isPlaying()&&video.getCurrentPosition()>200),100000,"MP4 render/time");
                 exact("fixture.mp4");report("browser MP4 exact bytes, Android MediaPlayer rendered and position advanced");
@@ -117,18 +125,18 @@ public final class BrowserRuntimeSmoke extends Instrumentation {
             stage="HEIC";
             try(Relay relay=announce(3)){
                 waitFor(()->ui(()->(status.getText().toString().equals("Image received.")||status.getText().toString().equals("Получено изображение."))&&image.getDrawable() instanceof BitmapDrawable),100000,"HEIC decode");
-                exact("fixture.heic");runOnMainSync(()->{Bitmap b=((BitmapDrawable)image.getDrawable()).getBitmap();check(b.getWidth()==320&&b.getHeight()==180,"HEIC dimensions");int px=b.getPixel(100,80);check(Math.abs(Color.red(px)-104)<20&&Math.abs(Color.green(px)-160)<20&&Math.abs(Color.blue(px)-215)<20,"HEIC pixel");});
+                exact("fixture.heic");uiSync(()->{Bitmap b=((BitmapDrawable)image.getDrawable()).getBitmap();check(b.getWidth()==320&&b.getHeight()==180,"HEIC dimensions");int px=b.getPixel(100,80);check(Math.abs(Color.red(px)-104)<20&&Math.abs(Color.green(px)-160)<20&&Math.abs(Color.blue(px)-215)<20,"HEIC pixel");});
                 report("browser HEIC exact bytes, Android ImageDecoder dimensions/pixel");
             }
             cleanup();report("Stop removes private HEIC and image");
             stage="MOV";rendered.set(false);
-            runOnMainSync(()->video.setOnInfoListener((mp,w,e)->{if(w==MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START)rendered.set(true);return false;}));
+            uiSync(()->video.setOnInfoListener((mp,w,e)->{if(w==MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START)rendered.set(true);return false;}));
             try(Relay relay=announce(4)){
                 waitFor(()->rendered.get()&&ui(()->video.getVisibility()==View.VISIBLE&&video.isPlaying()&&video.getCurrentPosition()>200),100000,"MOV render/time");
                 exact("fixture.mov");report("browser QuickTime MOV exact bytes, Android MediaPlayer rendered and position advanced");
             }
             cleanup();report("Stop removes private MOV and file");
-            stage="exit";runOnMainSync(()->activity.finish());waitFor(this::empty,8000,"exit cleanup");report("exit retains no private media");
+            stage="exit";uiSync(()->activity.finish());waitFor(this::empty,8000,"exit cleanup");report("exit retains no private media");
             result.putString("stream","PHONE_BROWSER_ANDROID_PASS checks="+checks+"\n");finish(Activity.RESULT_OK,result);
         }catch(Throwable e){String m=e.getMessage();String detail=java.util.Arrays.asList("UI controls","secure QR","QR ready","fixture sender origin","QR capability version","RFC1918 endpoint","announce QR","exact file bytes","one private file","PNG receive","PNG dimensions","PNG pixel","MP4 render/time","media cleanup","HEIC decode","HEIC dimensions","HEIC pixel","MOV render/time","exit cleanup").contains(m)?m:"redacted";result.putString("stream","PHONE_BROWSER_ANDROID_FAIL stage="+stage+" type="+e.getClass().getSimpleName()+" detail="+detail+"\n");finish(Activity.RESULT_CANCELED,result);}
         finally{if(cache!=null)for(int i=1;i<=4;i++){new File(cache,"phone-ci-"+i).delete();new File(cache,"phone-ci-"+i+".tmp").delete();}}
