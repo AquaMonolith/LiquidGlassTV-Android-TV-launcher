@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="liquidcast_title">LiquidCast</string>
+    <string name="liquidcast_preview">Эксперимент</string>
+    <string name="liquidcast_intro">Встроенный центр трансляций · предварительная версия</string>
+    <string name="liquidcast_airplay">AirPlay</string>
+    <string name="liquidcast_airplay_unverified">Нативный приём и зеркалирование iPhone не подтверждены.</string>
+    <string name="liquidcast_miracast">Miracast</string>
+    <string name="liquidcast_miracast_unverified">Wi-Fi Direct есть. Нативное обнаружение и приём не подтверждены.</string>
+    <string name="liquidcast_miracast_unavailable">Wi-Fi Direct недоступен на устройстве.</string>
+    <string name="liquidcast_files">Фото и видео по QR</string>
+    <string name="liquidcast_files_unconnected">Собственный приёмник пока не подключён к оболочке.</string>
+    <string name="liquidcast_not_ready">Встроенный приёмник пока недоступен.</string>
+    <string name="liquidcast_ready">Встроенный приёмник готов.</string>
+    <string name="liquidcast_open">Открыть приёмник</string>
+    <string name="liquidcast_failed">Приёмник недоступен. Подключение не начато.</string>
+    <string name="liquidcast_miracast_diagnostic">Проверить видео и звук локально</string>
+    <string name="liquidcast_miracast_diagnostic_note">Офлайн-проверка декодеров. Подключение телефона не запускается.</string>
+</resources>

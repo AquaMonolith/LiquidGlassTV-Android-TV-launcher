@@ -1,0 +1,54 @@
+package com.liquidglasstv.launcher;
+
+import java.util.EnumMap;
+import java.util.Map;
+
+/** Fail-closed in-process receiver boundary for the development-only casting center.
+ * A transport module must supply its own verified readiness and native session UI.
+ * Being installed, supporting Wi-Fi Direct or decoding a test clip is NOT a ready receiver.
+ * No package lookup, external Intent, download, network probe or root action belongs here.
+ */
+final class LiquidCastCapabilities {
+    enum Mode { AIRPLAY, MIRACAST, LOCAL_FILES }
+    enum Status { NOT_INTEGRATED, NOT_VERIFIED, NO_WIFI_DIRECT, READY }
+
+    interface Receiver {
+        /** True only if this integrated adapter is verified and usable on this device. */
+        boolean isReady();
+        /** Opens this adapter's own in-app session UI and returns whether it actually opened. */
+        boolean open();
+    }
+
+    private final boolean wifiDirect;
+    private final EnumMap<Mode, Receiver> receivers = new EnumMap<>(Mode.class);
+
+    LiquidCastCapabilities(boolean wifiDirect, Map<Mode, Receiver> integratedReceivers) {
+        this.wifiDirect = wifiDirect;
+        receivers.putAll(integratedReceivers);
+    }
+
+    static LiquidCastCapabilities withoutReceivers(boolean wifiDirect) {
+        return new LiquidCastCapabilities(wifiDirect, java.util.Collections.emptyMap());
+    }
+
+    Status status(Mode mode) {
+        if (mode == Mode.MIRACAST && !wifiDirect) return Status.NO_WIFI_DIRECT;
+        Receiver receiver = receivers.get(mode);
+        if (receiver == null) return mode == Mode.LOCAL_FILES ? Status.NOT_INTEGRATED : Status.NOT_VERIFIED;
+        try {
+            return receiver.isReady() ? Status.READY : Status.NOT_VERIFIED;
+        } catch (RuntimeException inaccessible) {
+            return Status.NOT_VERIFIED;
+        }
+    }
+
+    boolean open(Mode mode) {
+        // Re-check at invocation; a once-ready adapter may now be unavailable.
+        if (status(mode) != Status.READY) return false;
+        try {
+            return receivers.get(mode).open();
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+}

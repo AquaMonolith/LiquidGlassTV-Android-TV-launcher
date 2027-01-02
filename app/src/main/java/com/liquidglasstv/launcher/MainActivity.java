@@ -588,7 +588,7 @@ public class MainActivity extends Activity {
         migrateLegacyPrefs();
         migrateWallpaperSelection();
         registerPackageChanges();
-        prefetchReceiverApk();
+        if (!BuildConfig.LIQUID_CAST_PREVIEW) prefetchReceiverApk();
         
         // This is a foreground UI timer, not a persisted device-power schedule.
         prefs.edit().remove(KEY_SLEEP_STATUS).apply();
@@ -743,7 +743,7 @@ public class MainActivity extends Activity {
 
     private void continueInitialPrompts() {
         if (isFinishing() || isDestroyed()) return;
-        ensureReceiverInstalled();
+        if (!BuildConfig.LIQUID_CAST_PREVIEW) ensureReceiverInstalled();
         final long request = homeGeneration;
         handler.postDelayed(() -> { if (request == homeGeneration) maybeAskDynamicIslandPermission(); }, 1200L);
     }
@@ -783,8 +783,10 @@ public class MainActivity extends Activity {
         applyNightDim();
         applyWeatherLayout();
         scheduleAmbient();
-        checkReceiverInstallResult();
-        resumeReceiverInstallAfterPermission();
+        if (!BuildConfig.LIQUID_CAST_PREVIEW) {
+            checkReceiverInstallResult();
+            resumeReceiverInstallAfterPermission();
+        }
         refreshIslandAfterHome();
         resumeHomeEffects();
         startAmbientMotion();
@@ -1483,8 +1485,7 @@ public class MainActivity extends Activity {
         bindControlCenterTile(panel, R.id.ccSystem, R.id.ccGlyphSystem, ControlCenterMotion.Motion.GEAR,
                 getString(R.string.cc_system_sub));
         bindControlCenterTile(panel, R.id.ccSleep, R.id.ccGlyphSleep, ControlCenterMotion.Motion.SLEEP, null);
-        bindControlCenterTile(panel, R.id.ccAirPlay, R.id.ccGlyphAirPlay, ControlCenterMotion.Motion.AIRPLAY,
-                getString(R.string.cc_airplay_sub));
+        bindCastTile(panel);
 
         panel.findViewById(R.id.ccWifi).setOnClickListener(v -> openSettingsIntent(Settings.ACTION_WIFI_SETTINGS));
         panel.findViewById(R.id.ccBluetooth).setOnClickListener(v -> openBluetoothSettings(null));
@@ -1500,7 +1501,8 @@ public class MainActivity extends Activity {
                 GlassToast.makeText(this, getString(R.string.lgt_163), Toast.LENGTH_LONG).show());
         panel.findViewById(R.id.ccSleep).setOnClickListener(v -> openScreensaverSettings());
         panel.findViewById(R.id.ccAirPlay).setOnClickListener(v -> openAirPlay());
-        if (!DeviceQuirks.hasWifiDirect(this)) panel.findViewById(R.id.ccAirPlay).setVisibility(View.GONE);
+        if (!BuildConfig.LIQUID_CAST_PREVIEW && !DeviceQuirks.hasWifiDirect(this))
+            panel.findViewById(R.id.ccAirPlay).setVisibility(View.GONE);
         refreshHomeFocusLinks();
     }
 
@@ -5268,7 +5270,7 @@ public class MainActivity extends Activity {
         ControlCenterSsid.set(ccWifiStatus, wifiText != null && !android.text.TextUtils.isEmpty(wifiText.getText())
                 && !"Wi-Fi".contentEquals(wifiText.getText()) ? wifiText.getText()
                 : getString(R.string.cc_wifi_settings));
-        if (!DeviceQuirks.hasWifiDirect(this)) {
+        if (!BuildConfig.LIQUID_CAST_PREVIEW && !DeviceQuirks.hasWifiDirect(this)) {
             View castTile = view.findViewById(R.id.ccAirPlay);
             if (castTile != null) castTile.setVisibility(View.GONE);
         }
@@ -5330,7 +5332,7 @@ public class MainActivity extends Activity {
         bindControlCenterTile(view, R.id.ccUpdates, R.id.ccGlyphUpdates, ControlCenterMotion.Motion.UPDATE, getString(R.string.cc_updates_sub));
         bindControlCenterTile(view, R.id.ccSystem, R.id.ccGlyphSystem, ControlCenterMotion.Motion.GEAR, getString(R.string.cc_system_sub));
         bindControlCenterTile(view, R.id.ccSleep, R.id.ccGlyphSleep, ControlCenterMotion.Motion.SLEEP, null);
-        bindControlCenterTile(view, R.id.ccAirPlay, R.id.ccGlyphAirPlay, ControlCenterMotion.Motion.AIRPLAY, getString(R.string.cc_airplay_sub));
+        bindCastTile(view);
 
         setControlAction(view, R.id.ccWifi, dialog, Settings.ACTION_WIFI_SETTINGS);
         view.findViewById(R.id.ccBluetooth).setOnClickListener(v -> openBluetoothSettings(dialog));
@@ -5522,7 +5524,34 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void bindCastTile(View root) {
+        if (BuildConfig.LIQUID_CAST_PREVIEW) {
+            root.findViewById(R.id.ccAirPlay).setContentDescription(getString(R.string.liquidcast_title));
+        }
+        bindControlCenterTile(root, R.id.ccAirPlay, R.id.ccGlyphAirPlay, ControlCenterMotion.Motion.AIRPLAY,
+                getString(BuildConfig.LIQUID_CAST_PREVIEW ? R.string.liquidcast_preview : R.string.cc_airplay_sub));
+    }
+
+    void showLiquidCastPreview() {
+        if (!BuildConfig.LIQUID_CAST_PREVIEW || isFinishing() || isDestroyed()) return;
+        // Do not attach unverified protocol prototypes or fall back to an installed APK.
+        LiquidCastCapabilities capabilities = LiquidCastCapabilities.withoutReceivers(DeviceQuirks.hasWifiDirect(this));
+        final AlertDialog dialog = LiquidCastCenter.create(this, launcherDialogs.builder(this), capabilities);
+        lastModalDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (lastModalDialog == dialog) lastModalDialog = null;
+            if (!settingsDialogOpen && hubDialog == null) resumeEffectsAfterDialog();
+        });
+        pauseEffectsForDialog();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus();
+    }
+
     private void openAirPlay() {
+        if (BuildConfig.LIQUID_CAST_PREVIEW) {
+            showLiquidCastPreview();
+            return;
+        }
         if (launchMiracastReceiver()) return;
         showReceiverInstallDialog(true);
     }

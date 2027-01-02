@@ -16,6 +16,15 @@ android {
         targetSdk 34
         versionCode 221
         versionName '0.14.1'
+        buildConfigField 'boolean', 'LIQUID_CAST_PREVIEW', 'false'
+    }
+
+    // Opt in explicitly on development builds; release builds always keep the existing flow.
+    buildTypes {
+        debug {
+            buildConfigField 'boolean', 'LIQUID_CAST_PREVIEW',
+                    (project.findProperty('liquidCastPreview') == 'true').toString()
+        }
     }
 
     sourceSets {

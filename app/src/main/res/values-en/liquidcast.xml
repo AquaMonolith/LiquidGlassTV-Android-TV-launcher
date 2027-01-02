@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="liquidcast_title">LiquidCast</string>
+    <string name="liquidcast_preview">Experimental</string>
+    <string name="liquidcast_intro">Built-in casting center · development preview</string>
+    <string name="liquidcast_airplay">AirPlay</string>
+    <string name="liquidcast_airplay_unverified">Native reception and iPhone screen mirroring are not verified.</string>
+    <string name="liquidcast_miracast">Miracast</string>
+    <string name="liquidcast_miracast_unverified">Wi-Fi Direct is present. Native discovery and reception are not verified.</string>
+    <string name="liquidcast_miracast_unavailable">Wi-Fi Direct is unavailable on this device.</string>
+    <string name="liquidcast_files">Photos and videos by QR</string>
+    <string name="liquidcast_files_unconnected">Our own receiver is not yet integrated into the launcher.</string>
+    <string name="liquidcast_not_ready">The built-in receiver is not available.</string>
+    <string name="liquidcast_ready">The built-in receiver is ready.</string>
+    <string name="liquidcast_open">Open receiver</string>
+    <string name="liquidcast_failed">Receiver unavailable. No connection started.</string>
+    <string name="liquidcast_miracast_diagnostic">Run offline video/audio test</string>
+    <string name="liquidcast_miracast_diagnostic_note">Offline decoder test. No phone connection is started.</string>
+</resources>

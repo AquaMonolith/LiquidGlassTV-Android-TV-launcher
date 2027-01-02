@@ -1,0 +1,41 @@
+# LiquidCast — development-only built-in casting center
+
+The launcher owns the UI, not an external receiver APK. This is **not a receiver release**.
+
+`./gradlew :app:assembleDebug -PliquidCastPreview=true --no-daemon`
+
+The flag defaults to false; release configuration cannot enable it with this property.
+When explicitly enabled in development, both the Control Center cast tile and
+Settings → General → LiquidCast open the same in-app screen. The cast tile is
+available even without Wi-Fi Direct so the screen can explain capability status.
+The existing third-party startup prompt, prefetch, deferred install and launch
+route are not used in the preview. The normal build retains its prior behavior.
+
+Three independent modes are listed:
+
+* **AirPlay** — native reception and screen mirroring are not verified.
+* **Miracast** — Wi-Fi Direct presence is only a hardware indication; the device
+  cannot be marked ready based on it. Firmware/system native discovery remains
+  a separate gate.
+* **Photos and videos by QR** — a different, own transport, not AirPlay or video
+  mirroring. Receiver module integration and physical Safari/TV validation are
+  still pending; no test site or APK is published.
+
+Unverified modes are informational text, not fake launch/connect buttons. An
+explicitly ready in-process receiver adapter can later supply its own native
+session UI through `LiquidCastCapabilities.Receiver` (`isReady`, `open`).
+The enum registry is copied at creation; unavailable modes, adapter exceptions
+and readiness changes fail closed. No adapter is registered in this preview.
+The independent optional Miracast offline diagnostic callback (not registered here)
+may add a clearly-labelled local decoder test without declaring receive readiness.
+The adapter contract does not establish any transport capability or permission,
+and must not be implemented by redirecting users to an unrelated APK.
+
+The scoped branch workflow builds flag-off and flag-on debug APKs, checks both
+actual remote entry points with input/window evidence in disposable Android TV 14,
+verifies no available-mode actions, no legacy package/download, and captures a
+real UI screenshot. Only UI evidence is uploaded, not an APK or key. Tests use an
+explicit activity entry, not default HOME or any actual cast session.
+
+Do not merge or release this experimental branch as casting support without
+verified in-app adapters and separate real-device tests and authorization.

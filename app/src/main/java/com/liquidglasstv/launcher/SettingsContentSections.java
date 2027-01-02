@@ -203,8 +203,14 @@ final class SettingsContentSections {
                 new String[]{"system", "ru", "en"},
                 new String[]{host.getString(R.string.lang_system), host.getString(R.string.lang_ru),
                         host.getString(R.string.lang_en)}, changeLanguage);
-        host.settingsRow(general, host.getString(R.string.lgt_107), receiverName,
-                R.drawable.ic_cc_airplay, true, dialog, showReceiverName);
+        if (BuildConfig.LIQUID_CAST_PREVIEW) {
+            host.settingsRow(general, host.getString(R.string.liquidcast_title),
+                    host.getString(R.string.liquidcast_preview), R.drawable.ic_cc_airplay,
+                    true, dialog, host::showLiquidCastPreview);
+        } else {
+            host.settingsRow(general, host.getString(R.string.lgt_107), receiverName,
+                    R.drawable.ic_cc_airplay, true, dialog, showReceiverName);
+        }
         host.settingsRow(general, host.getString(R.string.lgt_110), null,
                 R.drawable.ic_cc_settings, true, dialog, openAppDetails);
 
