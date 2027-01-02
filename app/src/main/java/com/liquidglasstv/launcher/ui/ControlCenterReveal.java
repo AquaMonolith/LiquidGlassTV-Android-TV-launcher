@@ -47,7 +47,9 @@ public final class ControlCenterReveal {
 
         boolean animate = AnimPolicy.enabled(host.getContext());
         openness = animate ? 0f : 1f;
-        panel.setAlpha(openness);
+        // The caller opens the reveal only once the initial tile style is fixed.
+        // Even when animations are disabled the preparation frame stays invisible.
+        panel.setAlpha(0f);
         panelLayout = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> startWhenLaidOut();
     }
 
@@ -70,6 +72,8 @@ public final class ControlCenterReveal {
     }
 
     public boolean isClosing() { return closing; }
+
+    public boolean isPreparing() { return panelBounds == null; }
 
     /** Freeze current progress while the system temporarily takes the launcher away. */
     public void suspendMotion() {

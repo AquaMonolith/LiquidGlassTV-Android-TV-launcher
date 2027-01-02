@@ -76,7 +76,9 @@ public final class MediaHistoryStore {
 
     public static Record read(Context context) {
         Record record = readRaw(context, System.currentTimeMillis());
-        if (record != null && selected(context).contains(record.packageName)) return record;
+        if (record != null && selected(context).contains(record.packageName)
+                && MediaTimeline.meaningfulTitle(record.title, record.packageName,
+                        appLabel(context, record.packageName))) return record;
         if (prefs(context).contains(LAST)) prefs(context).edit().remove(LAST).apply();
         return null;
     }
@@ -123,6 +125,14 @@ public final class MediaHistoryStore {
         } catch (Exception ignored) { return null; }
     }
 
+    static String appLabel(Context context, String pkg) {
+        if (context == null || pkg == null) return pkg == null ? "" : pkg;
+        try {
+            android.content.pm.PackageManager pm = context.getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception unavailable) { return pkg; }
+    }
+
     private static String bounded(String value) {
         if (value == null) return "";
         String text = value.trim();
@@ -147,7 +157,8 @@ public final class MediaHistoryStore {
     public static void save(Context context, String pkg, String title, String artist, String id,
                             long position, long duration, long now, Bitmap artwork, boolean refreshArt) {
         String cleanTitle = bounded(title), cleanId = bounded(id);
-        if (!selected(context).contains(pkg) || cleanTitle.isEmpty()) return;
+        if (!selected(context).contains(pkg)
+                || !MediaTimeline.meaningfulTitle(cleanTitle, pkg, appLabel(context, pkg))) return;
         try {
             Record old = readRaw(context, now);
             boolean same = old != null && old.packageName.equals(pkg) && old.title.equals(cleanTitle)

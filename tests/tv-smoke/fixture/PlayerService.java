@@ -12,6 +12,8 @@ import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 
 /** Real framework media playback service and MediaStyle notification. No audio or fake launcher metadata. */
@@ -22,6 +24,7 @@ public final class PlayerService extends Service {
     private long startedAt;
     private boolean playing;
     private int track = 0;
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     private void publishState(boolean play) {
         long now = SystemClock.elapsedRealtime();
@@ -70,9 +73,34 @@ public final class PlayerService extends Service {
                 new Intent(this, PlayerActivity.class), PendingIntent.FLAG_IMMUTABLE);
         session.setSessionActivity(open);
         session.setCallback(new TransportCallback(this));
-        publishTrack();
-        basePosition = 15000L;
-        publishState(true);
+        String late = intent == null ? null : intent.getStringExtra("late_mode");
+        if (late == null || late.isEmpty()) {
+            publishTrack();
+            basePosition = 15000L;
+            publishState(true);
+        } else if ("brief".equals(late) || "display".equals(late) || "generic".equals(late)) {
+            // A real paused player exposes a title with no resume point, then
+            // disappears shortly after Home. Never claims it was playing.
+            MediaMetadata.Builder metadata = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "smoke-" + late)
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, "brief".equals(late) ? "Smoke Brief Paused"
+                            : "display".equals(late) ? "Smoke Real Title" : "TV SMOKE PLAYER");
+            if (!"brief".equals(late)) metadata.putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, "TV smoke player");
+            if (!"generic".equals(late)) metadata.putLong(MediaMetadata.METADATA_KEY_DURATION, 120000L);
+            session.setMetadata(metadata.build());
+            session.setPlaybackState(new PlaybackState.Builder()
+                    .setActions(PlaybackState.ACTION_PLAY)
+                    .setState(PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                            0f, SystemClock.elapsedRealtime()).build());
+        } else {
+            // Real media identity and PLAYING state, but no title until the
+            // player pauses with zero/unknown position. No launcher state injected.
+            session.setMetadata(new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "smoke-late-" + late).build());
+            session.setPlaybackState(new PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                            1f, SystemClock.elapsedRealtime()).build());
+        }
         session.setActive(true);
         NotificationManager notifications = getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "Smoke media",
@@ -89,14 +117,43 @@ public final class PlayerService extends Service {
         } else {
             startForeground(1, notification);
         }
+        if ("brief".equals(late) || "display".equals(late) || "generic".equals(late)) {
+            handler.postDelayed(this::releaseLateSession, 2800L);
+        } else if (late != null && !late.isEmpty()) {
+            handler.postDelayed(() -> {
+                if (session == null) return;
+                session.setPlaybackState(new PlaybackState.Builder()
+                        .setState(PlaybackState.STATE_PAUSED, "zero".equals(late) ? 0
+                                : PlaybackState.PLAYBACK_POSITION_UNKNOWN, 0f, SystemClock.elapsedRealtime()).build());
+            }, 1700L);
+            handler.postDelayed(() -> {
+                if (session == null) return;
+                String id = "conflict".equals(late) ? "smoke-unrelated-item" : "smoke-late-" + late;
+                String title = "zero".equals(late) ? "Smoke Late Zero"
+                        : "unknown".equals(late) ? "Smoke Late Unknown" : "Smoke Wrong Item";
+                session.setMetadata(new MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, id)
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                        .putLong(MediaMetadata.METADATA_KEY_DURATION, 120000L).build());
+            }, 2050L);
+            handler.postDelayed(this::releaseLateSession, 2550L);
+        }
         // Keep a genuine session and its token available after Home. force-stop
         // in the smoke deliberately destroys this separate app and its session.
         return START_NOT_STICKY;
     }
 
+    private void releaseLateSession() {
+        if (session == null) return;
+        session.setActive(false);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
         if (session != null) session.release();
         session = null;
         super.onDestroy();

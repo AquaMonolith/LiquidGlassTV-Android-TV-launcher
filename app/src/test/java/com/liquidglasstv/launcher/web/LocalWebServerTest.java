@@ -16,7 +16,7 @@ import static org.junit.Assert.*;
 public class LocalWebServerTest {
     private static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }
     private static class Host implements LocalWebServer.Host {
-        final AtomicInteger updates = new AtomicInteger(), frames = new AtomicInteger(), cards = new AtomicInteger(), backups = new AtomicInteger();
+        final AtomicInteger updates = new AtomicInteger(), frames = new AtomicInteger(), cards = new AtomicInteger(), backups = new AtomicInteger(), adb = new AtomicInteger();
         final CountDownLatch ended = new CountDownLatch(1);
         public byte[] settings() { return bytes("{}"); }
         public byte[] update(String body) {
@@ -34,6 +34,11 @@ public class LocalWebServerTest {
         public byte[] openOptimizationCard(String body) {
             if (!"confirmed-card".equals(body)) throw new IllegalArgumentException();
             cards.incrementAndGet(); return bytes("{}");
+        }
+        public byte[] adbStatus() { return bytes("{}"); }
+        public byte[] adbRequest(String body) {
+            if (!"confirmed-adb".equals(body)) throw new IllegalArgumentException();
+            adb.incrementAndGet(); return bytes("{}");
         }
         public void closed() { ended.countDown(); }
     }
@@ -132,6 +137,23 @@ public class LocalWebServerTest {
             status(200, request(server,"POST","/api/backup",token,origin,null,body));
             status(200, request(server,"POST","/api/backup",token,origin,null,"confirmed-backup"));
             assertEquals(2,host.backups.get());
+        }
+    }
+
+    @Test public void adbNeverBypassesPairingOriginOrExactEndpoint() throws Exception {
+        Host host = new Host();
+        try(LocalWebServer server=server(host,60_000)){
+            String origin=server.addressUrl(),token=URI.create(server.pairingUrl()).getFragment();
+            status(401,request(server,"GET","/api/adb",null,null,null,null));
+            status(401,request(server,"POST","/api/adb",null,origin,null,"confirmed-adb"));
+            status(403,request(server,"POST","/api/adb",token,null,null,"confirmed-adb"));
+            status(403,request(server,"POST","/api/adb",token,"http://evil.example",null,"confirmed-adb"));
+            status(404,request(server,"POST","/api/adb/shell",token,origin,null,"confirmed-adb"));
+            status(400,request(server,"POST","/api/adb",token,origin,null,"raw shell"));
+            assertEquals(0,host.adb.get());
+            status(200,request(server,"GET","/api/adb",token,null,null,null));
+            status(200,request(server,"POST","/api/adb",token,origin,null,"confirmed-adb"));
+            assertEquals(1,host.adb.get());
         }
     }
 

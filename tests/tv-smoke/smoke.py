@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real Android TV input smoke; run only on a fresh isolated debug emulator."""
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -608,6 +609,48 @@ def check_media():
     print("PASS: whole island, real timeline and skip/play callbacks, Back/Up/Right routes, history OK opens app", flush=True)
 
 
+def check_delayed_title_history():
+    # Normal test ended after actually opening this opted-in package from its
+    # history tile. Now exercise two short real sessions that provide the title
+    # only after PAUSED (no positive resume point), plus a mismatching item.
+    key(3, FIXTURE)
+    wait_input_focus()
+    adb("shell", "am", "force-stop", FIXTURE)
+    for mode, expected in (("zero", "Smoke Late Zero"), ("unknown", "Smoke Late Unknown"),
+                           ("brief", "Smoke Brief Paused"), ("conflict", "Smoke Brief Paused"),
+                           ("display", "Smoke Real Title"), ("generic", "Smoke Real Title")):
+        shell("am", "start", "-W", "-n", FIXTURE + "/.PlayerActivity", "--es", "late_mode", mode)
+        wait_input_focus(FIXTURE)
+        if mode == "brief":
+            wait_fixture_state(2, "Smoke Brief Paused")
+        elif mode in ("display", "generic"):
+            # Framework's summary favors DISPLAY_TITLE; launcher must distinguish the
+            # real TITLE in display mode and never save the app-label-only generic mode.
+            wait_fixture_state(2, "TV smoke player")
+        key(3, FIXTURE)
+        wait_input_focus()
+        # The service emits real delayed metadata and releases the session itself.
+        time.sleep(3)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if "LiquidGlassTVSmokeSession " + FIXTURE not in shell("dumpsys", "media_session"):
+                break
+            time.sleep(.5)
+        else:
+            raise AssertionError("Late-title fixture did not release its real media session")
+        result = wait_for(lambda x: expected in all_text(x) and "Last media" in all_text(x)
+                          and not has_desc(x, "Play") and not has_desc(x, "Pause"),
+                          "Late title history not preserved or conflicting item replaced real history: " + mode)
+        island = next(n for n in result.iter("node") if n.get("resource-id", "").endswith("/dynamicIsland"))
+        assert "Position" not in all_text(island) and not re.search(r"\d+:\d+ /", all_text(island)), \
+            "Unknown/zero terminal position must not be invented as progress"
+        saved = json.loads(read_pref("shared_prefs/local_media_history_v1.xml", "last") or "{}")
+        assert saved.get("package") == FIXTURE and saved.get("title") == expected and saved.get("position") == -1, \
+            "Late title was not saved as genuine title-only history"
+        adb("shell", "am", "force-stop", FIXTURE)
+    print("PASS: delayed and briefly visible paused real titles, generic display fallback, conflicting/app-only items rejected", flush=True)
+
+
 def main():
     global PROBE_AVAILABLE
     parser = argparse.ArgumentParser(description=__doc__)
@@ -637,6 +680,7 @@ def main():
     check_update()
     if args.fixture_apk and default_home:
         check_media()
+        check_delayed_title_history()
     elif args.fixture_apk:
         print("NOT TESTED: media return via real Home; image refused default HOME", flush=True)
     if not default_home:

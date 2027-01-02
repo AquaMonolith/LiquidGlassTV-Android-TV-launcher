@@ -16,4 +16,8 @@
     <string name="web_projection_error">Could not start screen sharing. Check your Android permission.</string>
     <string name="web_starting">Connecting…</string>
     <string name="web_clock">Clock</string>
+    <string name="adb_title">ADB · experimental connection</string>
+    <string name="adb_connect_warning">Trusted home network only. Enable Android debugging manually. Authorize the new key for this session only, do not choose permanent authorization. Disable debugging and revoke authorization after use. Match the key fingerprint in the subsequent Android dialog: %1$s. Deny a different key.</string>
+    <string name="adb_disable_warning">Disable %1$s? Its functions will be unavailable. A state backup will be created before the action.</string>
+    <string name="adb_restore_warning">Restore the original state of %1$s from the saved journal?</string>
 </resources>

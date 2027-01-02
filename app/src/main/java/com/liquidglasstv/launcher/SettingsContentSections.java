@@ -52,7 +52,8 @@ final class SettingsContentSections {
                            int clockDefault, int clockMin, int clockMax, String weatherLocation,
                            Runnable changeLayout, Runnable resetPositions, Runnable changeClockStyle,
                            Runnable updateLayout, Runnable changeWeatherStyle, Runnable showWeather,
-                           Runnable openMediaPermission, Runnable showMediaHistory, Runnable clearHistory) {
+                           Runnable openMediaPermission, Runnable showMediaHistory, Runnable clearHistory,
+                           Runnable showMediaDiagnostics) {
         LinearLayout layout = host.settingsGroup(content, host.getString(R.string.home_layout_title));
         host.settingsStringChooser(layout, host.getString(R.string.home_layout_title), KEY_HOME_LAYOUT, "cinematic",
                 new String[]{"cinematic", "control_center", "islands", "classic", "compact", "focus"},
@@ -112,6 +113,8 @@ final class SettingsContentSections {
         if (MediaHistoryStore.read(host) != null || MediaHistoryStore.readOpened(host) != null) {
             host.settingsRow(media, host.getString(R.string.di_history_clear), null, 0, false, dialog, clearHistory);
         }
+        host.settingsRow(media, host.getString(R.string.di_diag_title), null,
+                R.drawable.ic_cc_settings, true, dialog, showMediaDiagnostics);
     }
 
     static void renderDock(MainActivity host, LinearLayout content, AlertDialog dialog,

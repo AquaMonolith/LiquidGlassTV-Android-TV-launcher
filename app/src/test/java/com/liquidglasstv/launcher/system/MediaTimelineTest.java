@@ -60,6 +60,57 @@ public class MediaTimelineTest {
         assertFalse(MediaTimeline.canRememberResumePoint(false, true, PlaybackState.STATE_PAUSED, 12000, true));
         assertFalse(MediaTimeline.canRememberResumePoint(true, false, PlaybackState.STATE_PAUSED, 12000, true));
     }
+    @Test public void artworkRereadCannotDiscardEarlierRealPlaybackEvidence() {
+        assertTrue(MediaTimeline.keepFirstHistorySample(true, -1, false, -1));
+        assertTrue(MediaTimeline.keepFirstHistorySample(true, 1000, false, 0));
+        assertTrue(MediaTimeline.keepFirstHistorySample(false, 1000, false, -1));
+        assertFalse(MediaTimeline.keepFirstHistorySample(false, -1, false, -1));
+        assertFalse(MediaTimeline.keepFirstHistorySample(true, 1000, false, 2000));
+    }
+
+    @Test public void appLabelPlaceholderIsNotARealMediaTitleAndCannotHideActualTitle() {
+        assertFalse(MediaTimeline.meaningfulTitle(" VK   видео ", "ru.vk.video", "VK Видео"));
+        assertFalse(MediaTimeline.meaningfulTitle("ru.vk.video", "ru.vk.video", "VK Видео"));
+        assertFalse(MediaTimeline.meaningfulTitle("", "ru.vk.video", "VK Видео"));
+        assertTrue(MediaTimeline.meaningfulTitle("A real video episode", "ru.vk.video", "VK Видео"));
+        assertEquals("A real video episode", MediaTimeline.firstMeaningfulTitle(
+                "VK Видео", "A real video episode", "ru.vk.video", "VK Видео"));
+        assertEquals("", MediaTimeline.firstMeaningfulTitle(
+                "VK Видео", "VK видео", "ru.vk.video", "VK Видео"));
+    }
+
+    @Test public void visiblePausedTitleCanBeRememberedWithoutInventingViewingOrProgress() {
+        assertTrue(MediaTimeline.canRememberVisiblePausedTitle(true, true, PlaybackState.STATE_PAUSED, true, true));
+        assertFalse(MediaTimeline.canRememberVisiblePausedTitle(false, true, PlaybackState.STATE_PAUSED, true, true));
+        assertFalse(MediaTimeline.canRememberVisiblePausedTitle(true, false, PlaybackState.STATE_PAUSED, true, true));
+        assertFalse(MediaTimeline.canRememberVisiblePausedTitle(true, true, PlaybackState.STATE_PAUSED, false, true));
+        assertFalse(MediaTimeline.canRememberVisiblePausedTitle(true, true, PlaybackState.STATE_PAUSED, true, false));
+        assertFalse(MediaTimeline.canRememberVisiblePausedTitle(true, true, PlaybackState.STATE_STOPPED, true, true));
+    }
+
+    @Test public void delayedGenuineTitleNeedsRecentMovingEvidenceAndSameOpenedAppAndExactItem() {
+        assertTrue(MediaTimeline.canCaptureLateTitle(true, true, true, PlaybackState.STATE_STOPPED,
+                1000, 1900, "item", "item", -1, -1));
+        assertTrue(MediaTimeline.canCaptureLateTitle(true, true, true, PlaybackState.STATE_PAUSED,
+                1000, 1900, "", "item", 7, 7));
+        assertFalse(MediaTimeline.canCaptureLateTitle(true, true, true, PlaybackState.STATE_STOPPED,
+                1000, 1900, "", "item", -1, -1));
+        assertFalse(MediaTimeline.canCaptureLateTitle(true, true, true, PlaybackState.STATE_STOPPED,
+                1000, 1900, "old", "new", 7, 7));
+        assertFalse(MediaTimeline.canCaptureLateTitle(true, true, true, PlaybackState.STATE_STOPPED,
+                1000, 1900, "item", "item", 7, 8));
+        assertFalse(MediaTimeline.canCaptureLateTitle(true, true, true, PlaybackState.STATE_STOPPED,
+                1000, 4500, "item", "item", -1, -1));
+        assertFalse(MediaTimeline.canCaptureLateTitle(false, true, true, PlaybackState.STATE_STOPPED,
+                1000, 1900, "item", "item", -1, -1));
+        assertFalse(MediaTimeline.canCaptureLateTitle(true, false, true, PlaybackState.STATE_STOPPED,
+                1000, 1900, "item", "item", -1, -1));
+        assertFalse(MediaTimeline.canCaptureLateTitle(true, true, false, PlaybackState.STATE_STOPPED,
+                1000, 1900, "item", "item", -1, -1));
+        assertFalse(MediaTimeline.canCaptureLateTitle(true, true, true, PlaybackState.STATE_NONE,
+                1000, 1900, "item", "item", -1, -1));
+    }
+
     @Test public void queueMetadataMustMatchExactActiveId() {
         assertTrue(MediaTimeline.activeQueueItem(8, 8));
         assertFalse(MediaTimeline.activeQueueItem(8, 9));

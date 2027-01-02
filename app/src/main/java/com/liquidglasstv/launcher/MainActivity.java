@@ -74,6 +74,7 @@ import com.liquidglasstv.launcher.compat.DeviceQuirks;
 import com.liquidglasstv.launcher.compat.RootShell;
 import com.liquidglasstv.launcher.perf.DeviceProfile;
 import com.liquidglasstv.launcher.system.MediaIslandListener;
+import com.liquidglasstv.launcher.system.MediaDiagnostics;
 import com.liquidglasstv.launcher.system.MediaHistoryStore;
 import com.liquidglasstv.launcher.ui.AnimPolicy;
 import com.liquidglasstv.launcher.ui.AppArtworkLoader;
@@ -4191,7 +4192,7 @@ public class MainActivity extends Activity {
                         if (dynamicIsland != null) dynamicIsland.refresh();
                         refreshSettingsSection();
                         GlassToast.makeText(this, R.string.di_history_cleared, Toast.LENGTH_SHORT).show();
-                    });
+                    }, this::showMediaDiagnostics);
 
         } else if (currentSection == SettingsSection.DOCK) {
             SettingsContentSections.renderDock(this, content, dialog,
@@ -5106,6 +5107,30 @@ public class MainActivity extends Activity {
         picker.show();
     }
 
+    private void startMediaDiagnostics() {
+        if (MediaHistoryStore.selected(this).isEmpty()) {
+            GlassToast.makeText(this, R.string.di_diag_select_first, Toast.LENGTH_LONG).show();
+            return;
+        }
+        MediaDiagnostics.start(this);
+        MediaIslandListener.refreshNow(this);
+        GlassToast.makeText(this, R.string.di_diag_started, Toast.LENGTH_LONG).show();
+    }
+
+    /** Explicitly started, screen-only report. No export/upload and no media content. */
+    private void showMediaDiagnostics() {
+        AlertDialog.Builder builder = launcherDialogs.builder(this).setTitle(R.string.di_diag_title);
+        if (!MediaDiagnostics.hasReport()) {
+            builder.setMessage(R.string.di_diag_intro)
+                    .setPositiveButton(R.string.di_diag_start, (d, w) -> startMediaDiagnostics());
+        } else {
+            builder.setMessage(MediaIslandListener.diagnosticsReport(this))
+                    .setPositiveButton(R.string.di_diag_restart, (d, w) -> startMediaDiagnostics())
+                    .setNeutralButton(R.string.di_diag_clear, (d, w) -> MediaDiagnostics.clear());
+        }
+        builder.setNegativeButton(android.R.string.cancel, null).show();
+    }
+
     private void maybeAskDynamicIslandPermission() {
         if (MediaIslandListener.hasNotificationAccess(this)) return;
         if (prefs.getBoolean(KEY_DI_PROMPTED, false)) return;
@@ -5236,8 +5261,8 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
-            // Prevent starting an action from a held remote key while the popup is flowing shut.
-            return hubReveal != null && hubReveal.isClosing();
+            // Prevent remote actions while the tile style is being prepared or flowing shut.
+            return hubReveal != null && (hubReveal.isPreparing() || hubReveal.isClosing());
         });
 
         bindControlCenterTile(view, R.id.ccWifi, R.id.ccGlyphWifi, ControlCenterMotion.Motion.WIFI, ccWifiStatus.getText());
@@ -5331,12 +5356,16 @@ public class MainActivity extends Activity {
             ((ViewGroup) view).setClipToPadding(false);
             w.setAttributes(wlp);
         }
-        dialog.show();
-        if (dialog.getWindow() != null) dialog.getWindow().setLayout(visibleWidth, visibleHeight);
+        // Install the final tile backgrounds before showing the window, then
+        // reveal only after the first capture or the bounded, session-stable tint fallback.
         ControlCenterBackdrop.attach(getWindow(), rootView, view,
                 new int[]{R.id.ccLauncher, R.id.ccWifi, R.id.ccBluetooth, R.id.ccSound, R.id.ccSleep},
-                new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay});
-        hubReveal.open();
+                new int[]{R.id.ccSystem, R.id.ccMemory, R.id.ccChannels, R.id.ccUpdates, R.id.ccAirPlay},
+                () -> {
+                    if (hubDialog == dialog && hubReveal != null) hubReveal.open();
+                });
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().setLayout(visibleWidth, visibleHeight);
         android.view.Window shownWindow = dialog.getWindow();
         if (shownWindow != null && shownWindow.getDecorView() instanceof ViewGroup) {
             disableClippingRecursively((ViewGroup) shownWindow.getDecorView());

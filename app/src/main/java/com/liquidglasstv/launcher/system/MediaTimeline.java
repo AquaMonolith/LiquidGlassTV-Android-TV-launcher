@@ -42,6 +42,71 @@ public final class MediaTimeline {
                 && (playbackState == PlaybackState.STATE_PAUSED || playbackState == PlaybackState.STATE_STOPPED);
     }
 
+    /** A real, currently observed paused session can expose its media title
+     * even if it gives no resume point. This is last media, not proof of viewing.
+     * Only the expressly opened, selected app may contribute that history. */
+    public static boolean canRememberVisiblePausedTitle(boolean selected, boolean realTitle,
+                                                         int state, boolean sameOpenedApp,
+                                                         boolean sessionObserved) {
+        return selected && realTitle && sameOpenedApp && sessionObserved
+                && state == PlaybackState.STATE_PAUSED;
+    }
+
+    static final long LATE_TITLE_WINDOW_MS = 3000L;
+
+    /** A title that arrives a little after the observed moving state can belong
+     * to that same session. Require an opted-in, explicitly opened app; never
+     * attach a previous item's position or accept conflicting explicit IDs. */
+    public static boolean canCaptureLateTitle(boolean selected, boolean sameOpenedApp,
+                                               boolean realTitle, int state,
+                                               long movingAt, long now,
+                                               String movingId, String titleId,
+                                               long movingQueueId, long titleQueueId) {
+        if (!selected || !sameOpenedApp || !realTitle) return false;
+        if (state != PlaybackState.STATE_PAUSED && state != PlaybackState.STATE_STOPPED) return false;
+        return recentExactItem(movingAt, now, movingId, titleId, movingQueueId, titleQueueId);
+    }
+
+    static boolean recentExactItem(long movingAt, long now, String movingId, String titleId,
+                                   long movingQueueId, long titleQueueId) {
+        return movingAt >= 0 && now >= movingAt && now - movingAt <= LATE_TITLE_WINDOW_MS
+                && sameExactItem(movingId, titleId, movingQueueId, titleQueueId);
+    }
+
+    /** At least one real identity must agree, and neither may contradict it. */
+    public static boolean sameExactItem(String firstId, String secondId, long firstQueue, long secondQueue) {
+        boolean haveIds = firstId != null && !firstId.isEmpty() && secondId != null && !secondId.isEmpty();
+        boolean haveQueue = firstQueue != -1L && secondQueue != -1L;
+        if (haveIds && !firstId.equals(secondId)) return false;
+        if (haveQueue && firstQueue != secondQueue) return false;
+        return haveIds || haveQueue;
+    }
+
+    /** The artwork reread may race the terminal state and lose the only
+     * moving/resume evidence. Keep the genuine earlier sample in that case. */
+    public static boolean keepFirstHistorySample(boolean firstPlaying, long firstPosition,
+                                                  boolean rereadPlaying, long rereadPosition) {
+        return rereadPosition <= 0 && (firstPosition > 0 || (firstPlaying && !rereadPlaying));
+    }
+
+    /** A player may publish its own app label as a placeholder, not a media title. */
+    public static boolean meaningfulTitle(String title, String packageName, String appLabel) {
+        String value = normalizedLabel(title);
+        return !value.isEmpty() && !value.equals(normalizedLabel(packageName))
+                && !value.equals(normalizedLabel(appLabel));
+    }
+
+    public static String firstMeaningfulTitle(String displayTitle, String title,
+                                               String packageName, String appLabel) {
+        if (meaningfulTitle(displayTitle, packageName, appLabel)) return displayTitle.trim();
+        return meaningfulTitle(title, packageName, appLabel) ? title.trim() : "";
+    }
+
+    private static String normalizedLabel(String value) {
+        return value == null ? "" : value.trim().replaceAll("[\\s\\p{Z}]+", " ")
+                .toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** The queue fallback is only the exact active item, never a guess at the next/first entry. */
     public static boolean activeQueueItem(long activeId, long candidateId) {
         return activeId != -1L && activeId == candidateId;
